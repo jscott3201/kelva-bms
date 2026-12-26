@@ -26,6 +26,7 @@ mod building;
 mod core_fault;
 mod ending;
 mod failure_outlasts_delay;
+mod frozen_services;
 mod going_on;
 mod looking_ahead;
 #[path = "../../src/node/tests/made_up_zones.rs"]

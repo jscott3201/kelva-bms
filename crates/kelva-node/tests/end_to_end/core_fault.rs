@@ -14,8 +14,8 @@ use crate::site::{LONG, Node, PAUSE, Site};
 const ENDS_NOW: &str = "the node cannot go on without a part that failed";
 
 /// Two parts. The fault finds them by the order in which the node starts its parts.
-const COMMANDS: Fails = Fails(3, "command authority");
-const COLLECTION: Fails = Fails(4, "collection");
+const COMMANDS: Fails = Fails(5, "command authority");
+const COLLECTION: Fails = Fails(6, "collection");
 
 /// The number of the heartbeat of a part, and the name of that part in the log.
 #[derive(Clone, Copy)]
@@ -24,11 +24,16 @@ struct Fails(u8, &'static str);
 impl Fails {
     /// A site whose nodes have the fault in this part, once [`now`] says so.
     async fn at_a_site(self, fault: &str) -> Site {
-        let mut site = Site::new().await;
-        let file = site.folder.join("fail");
-        site.fault = Some(format!("{} {fault} {}", self.0, file.display()));
-        site
+        a_site_that(self.0, fault).await
     }
+}
+
+/// A site whose nodes have the fault at the heartbeat with this number, once [`now`] says so.
+pub async fn a_site_that(heartbeat: u8, fault: &str) -> Site {
+    let mut site = Site::new().await;
+    let file = site.folder.join("fail");
+    site.fault = Some(format!("{heartbeat} {fault} {}", file.display()));
+    site
 }
 
 /// Makes the part fail, and waits until it has.
@@ -96,6 +101,34 @@ async fn a_command_authority_that_hangs_ends_the_node_with_3_and_the_next_start_
     let line = ended_itself(&node, COMMANDS.1);
     assert!(line.contains("cause=\"silent\""), "{line}");
     the_next_start_has_the_claim(&site, &claim).await;
+}
+
+/// The part takes every other worker of its runtime with it, in the middle of its work. Whichever of the two is silent for
+/// ten seconds first, the line names the runtime.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_core_runtime_that_freezes_ends_the_node_with_3_and_the_line_says_that_it_was_the_runtime()
+ {
+    for part in [COMMANDS, COLLECTION] {
+        let site = part.at_a_site("freeze").await;
+        let mut node = site.start();
+        let claim = node.turn_on_the_fan();
+        // The part is silent before the last worker is blocked, and marks at least every two seconds before that.
+        let began = Instant::now();
+        now(&site);
+        assert_eq!(node.end_within(LONG), Some(3), "{:#?}", node.log);
+        let took = began.elapsed().as_secs();
+        assert!((8..=17).contains(&took), "{took}");
+        let told = node.lines_with(ENDS_NOW);
+        let [line] = *told else {
+            panic!("{:#?}", node.log);
+        };
+        let is_named = line.contains("part=core_runtime ")
+            || line.contains("cause=\"silent\" also_silent=\"core_runtime\" ");
+        assert!(is_named, "{line}");
+        let answers = "core_runtime_answers=false service_runtime_answers=true";
+        assert!(line.contains(answers), "{line}");
+        the_next_start_has_the_claim(&site, &claim).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

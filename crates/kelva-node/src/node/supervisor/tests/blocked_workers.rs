@@ -287,7 +287,7 @@ fn block_the_core((site, running): (Site, Running)) {
     let blocked = site.core.block_all();
     // A look that is asked for has the answers of the one before it.
     wait_until("the core is known to be silent", || {
-        lock(&looker.children).answers.core == Some(false)
+        lock(&looker.children).answers.core == Some(Answer::Nothing)
     });
     let mut looks = 0;
     while looker.look_after(SECOND, &building.clock, &building.exits) {
@@ -295,10 +295,13 @@ fn block_the_core((site, running): (Site, Running)) {
         assert!(looks <= 15, "the process goes on");
     }
     let exits = building.exits.take();
-    let [CoreFault::Silent(part)] = *exits else {
-        panic!("{exits:?}");
+    // Each of them was silent first by chance.
+    let is_of_the_core = match *exits {
+        [CoreFault::Silent(part)] => CORE.contains(&part),
+        [CoreFault::CoreRuntime] => true,
+        _ => false,
     };
-    assert!(CORE.contains(&part), "{part}");
+    assert!(is_of_the_core, "{exits:?}");
     drop(blocked);
     site.core.runtime.block_on(async {
         running.crash().await;
@@ -318,10 +321,15 @@ fn block_the_services((site, running): (Site, Running)) {
     let supervisor = &running.node.parts.supervisor;
     supervisor.judge_only(&[Part::Api]);
     let looker = supervisor.looker();
-    let answers = |services_do| {
+    let answers = |services| {
+        let of_another = if site.has_one_runtime() {
+            services
+        } else {
+            Answer::InTime
+        };
         let expected = Answers {
-            core: Some(services_do || !site.has_one_runtime()),
-            services: Some(services_do),
+            core: Some(of_another),
+            services: Some(services),
         };
         wait_until("a look has asked the runtimes", || {
             lock(&looker.children).answers == expected
@@ -331,14 +339,14 @@ fn block_the_services((site, running): (Site, Running)) {
         assert!(looker.look_after(SECOND, &building.clock, &building.exits));
         lock(&looker.children).child(Part::Api).state == ChildState::Running
     };
-    answers(true);
+    answers(Answer::InTime);
     let blocked = site.services().block_all();
-    answers(false);
+    answers(Answer::Nothing);
     for look in 0..100 {
         assert!(runs_after_a_look(), "{look}");
     }
     drop(blocked);
-    answers(true);
+    answers(Answer::InTime);
     assert!(runs_after_a_look());
     let stopped = site.core.runtime.block_on(running.node.stop());
     assert!(stopped.is_in_order(), "{:?}", stopped.steps);
@@ -437,30 +445,71 @@ fn a_stop_that_never_ends_is_ended_at_its_limit_and_the_claims_are_kept() {
 fn a_wake_up_runs_while_a_worker_is_free_and_is_dropped_by_a_runtime_that_is_gone() {
     let runtime = Runtime::new().unwrap();
     let mut wake = Wake::of(runtime.handle().clone());
-    assert!(wake.has_run(), "none was sent");
+    assert_eq!(wake.answer(), Answer::InTime, "none was sent");
     wake.send();
-    wait_until("it has run", || wake.has_run());
+    wait_until("it has run", || wake.answer() == Answer::InTime);
 
     let one = Builder::new_multi_thread()
         .worker_threads(1)
         .build()
         .unwrap();
     let mut held_up = Wake::of(one.handle().clone());
+    let lets_go = block_the_one_of(&one);
+    for _ in 0..2 {
+        held_up.send();
+    }
+    assert_eq!(held_up.answer(), Answer::Nothing);
+    drop(lets_go);
+    wait_until("both have run", || held_up.answer() == Answer::InTime);
+
+    runtime.shutdown_background();
+    wake.send();
+    assert_eq!(wake.answer(), Answer::Nothing);
+}
+
+/// A worker that is blocked until what this gives is dropped.
+fn block_the_one_of(runtime: &Runtime) -> Sender<()> {
     let (lets_go, held) = channel::<()>();
     let (tell, told) = channel();
-    one.spawn(async move {
+    runtime.spawn(async move {
         tell.send(()).unwrap();
         let _ = held.recv();
     });
     told.recv().unwrap();
-    for _ in 0..2 {
-        held_up.send();
-    }
-    assert!(!held_up.has_run());
-    drop(lets_go);
-    wait_until("both have run", || held_up.has_run());
+    lets_go
+}
 
-    runtime.shutdown_background();
+#[test]
+fn a_runtime_that_has_run_an_older_wake_up_only_is_late_and_not_silent() {
+    let one = Workers::new(1).runtime;
+    let mut wake = Wake::of(one.handle().clone());
+    let ran = |wake: &Wake| wake.ran.count.load(Ordering::Relaxed);
     wake.send();
-    assert!(!wake.has_run());
+    wait_until("the first one has run", || ran(&wake) == 1);
+    let blocked = block_the_one_of(&one);
+    wake.send();
+    assert_eq!(wake.answer(), Answer::Late);
+    wake.send();
+    assert_eq!(wake.answer(), Answer::Nothing);
+    drop(blocked);
+    wait_until("all have run", || ran(&wake) == 3);
+    assert_eq!(wake.answer(), Answer::InTime);
+}
+
+/// It may do nothing for days before a person starts the node again.
+#[test]
+fn no_more_than_thirty_wake_ups_wait_in_a_runtime_that_does_nothing_and_each_look_sends_one_again_after_that()
+ {
+    let one = Workers::new(1).runtime;
+    let mut wake = Wake::of(one.handle().clone());
+    for time in 1..=2 {
+        let blocked = block_the_one_of(&one);
+        for _ in 0..100 {
+            wake.send();
+        }
+        assert_eq!(one.metrics().global_queue_depth(), 30, "{time}");
+        assert_eq!(wake.answer(), Answer::Nothing, "{time}");
+        drop(blocked);
+        wait_until("they have run", || wake.answer() == Answer::InTime);
+    }
 }

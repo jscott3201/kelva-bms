@@ -483,9 +483,20 @@ impl Node {
 
     /// The same as a request with this key. A second one with the same key gets the claim of the first.
     pub fn turn_on_the_fan_once(&self, key: &str) -> String {
+        self.command_the_fan(key, &Json::Null)
+    }
+
+    /// The same, and the claim ends by itself after this time.
+    pub fn turn_on_the_fan_for(&self, time: Duration) -> String {
+        let after_ms = u64::try_from(time.as_millis()).unwrap();
+        self.command_the_fan("timed", &json!({"after_ms": after_ms}))
+    }
+
+    fn command_the_fan(&self, key: &str, ends: &Json) -> String {
         let value = json!({"kind": "boolean", "boolean": true});
-        let body =
-            json!({"value": value, "level": "operator", "by": "Ada", "reason": "Filter change"});
+        let body = json!({
+            "value": value, "level": "operator", "by": "Ada", "reason": "Filter change", "ends": ends,
+        });
         let body = body.to_string();
         let fan: PointId = id(1);
         let head = format!(

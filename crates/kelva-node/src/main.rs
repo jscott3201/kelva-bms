@@ -10,6 +10,7 @@ compile_error!("this build aborts on a panic. The library beside it says why no 
 mod boot;
 mod log;
 mod run;
+mod runtimes;
 
 use std::ffi::OsString;
 use std::fmt::Write as _;

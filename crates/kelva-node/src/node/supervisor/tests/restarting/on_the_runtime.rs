@@ -13,19 +13,22 @@ const TASK: ChildSpec = ChildSpec {
 
 impl Tried {
     /// What the looks from here on know of the runtime of the services.
-    fn the_services_answer(&mut self, does: bool) {
-        self.watched.children.answers.services = Some(does);
+    fn the_services_answer(&mut self, answer: Answer) {
+        self.watched.children.answers.services = Some(answer);
     }
 
-    /// Looks a second apart while the runtime does nothing, for much longer than any limit. The child stays as it is.
+    /// Looks a second apart while the runtime does nothing and then everything late, for much longer than any limit. The
+    /// child stays as it is.
     fn while_the_runtime_is_silent(&mut self) {
         let (state, begun, given_up) = (self.state(), self.begun(), self.given_up());
-        self.the_services_answer(false);
-        for _ in 0..100 {
-            assert_eq!(self.look_after(SECOND), state);
+        for answer in [Answer::Nothing, Answer::Late] {
+            self.the_services_answer(answer);
+            for _ in 0..100 {
+                assert_eq!(self.look_after(SECOND), state);
+            }
         }
         assert_eq!((self.begun(), self.given_up()), (begun, given_up));
-        self.the_services_answer(true);
+        self.the_services_answer(Answer::InTime);
     }
 
     fn given_up(&self) -> usize {
@@ -55,7 +58,7 @@ fn a_service_on_the_runtime_is_no_more_silent_when_the_runtime_was_than_it_was_b
 #[test]
 fn a_service_with_threads_of_its_own_and_a_core_part_are_judged_while_the_runtime_is_silent() {
     let mut tried = Tried::new(SPEC);
-    tried.the_services_answer(false);
+    tried.the_services_answer(Answer::Nothing);
     for _ in 1..SPEC.stall_limit.as_secs() {
         assert_eq!(tried.look_after(SECOND), ChildState::Running);
     }
@@ -63,7 +66,7 @@ fn a_service_with_threads_of_its_own_and_a_core_part_are_judged_while_the_runtim
 
     let (mut watched, _silent) = Watched::with_driver();
     assert_eq!(specs::DRIVER.runs_on, RunsOn::ItsRuntime);
-    watched.children.answers.services = Some(false);
+    watched.children.answers.services = Some(Answer::Nothing);
     assert!(watched.stalls_after(Part::Driver).is_some());
 }
 
@@ -72,8 +75,8 @@ fn a_service_with_threads_of_its_own_and_a_core_part_are_judged_while_the_runtim
 fn a_service_on_the_runtime_of_the_services_is_judged_while_that_of_the_core_is_silent() {
     let mut tried = Tried::new(TASK);
     tried.watched.children.answers = Answers {
-        core: Some(false),
-        services: Some(true),
+        core: Some(Answer::Nothing),
+        services: Some(Answer::InTime),
     };
     tried.falls_silent();
 }
@@ -131,7 +134,7 @@ fn a_start_is_given_up_when_a_stop_begins_also_while_the_runtime_is_silent() {
     let lets_go = tried.next(Way::Elsewhere);
     tried.ends();
     tried.backs_off(1);
-    tried.the_services_answer(false);
+    tried.the_services_answer(Answer::Nothing);
     tried.is_asked = true;
     assert_eq!(tried.look_after(SECOND), ChildState::Starting);
     assert_eq!(tried.given_up(), 2);

@@ -6,8 +6,9 @@ use crate::core_fault::now;
 use crate::recording::journal;
 use crate::site::{LONG, Site};
 
-/// The heartbeats of the loader: the first one that the node makes, and one for each start after the eight of its parts.
-const LOADERS: &str = "1,9,10,11";
+/// The heartbeats of the loader: the first one after those of the two runtimes, and one for each
+/// start after the eight of the parts.
+const LOADERS: &str = "3,11,12,13";
 
 /// The waits between its starts are the real ones, seven seconds in all.
 #[tokio::test(flavor = "multi_thread")]

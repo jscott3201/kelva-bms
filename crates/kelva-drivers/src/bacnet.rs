@@ -236,7 +236,7 @@ where
     let (stop, stopped) = oneshot::channel();
     let task = tokio::spawn(supervise(Arc::clone(&network), connect, stopped));
     Ok(Driver {
-        read: Arc::new(Reader(Arc::clone(&network))),
+        read: Arc::new(Reader::new(Arc::clone(&network))),
         write: Box::new(Writer::new(Arc::clone(&network))),
         diagnose: Arc::new(Diagnoser(network)),
         task: DriverTask::new(stop, task),

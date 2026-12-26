@@ -396,7 +396,7 @@ part of the node itself.
 | `the API listens` | `api` is the address of the API. The API answers from this line on. |
 | `the API takes connections again` | The API failed, and another one answers now at `address`. `bound_anew=true` means that the port itself had failed and the node has opened it again. |
 | `the API cannot go on` | The API ends, and `error` says why. The node [starts another one](#when-a-part-fails). |
-| `a request keeps a worker of the runtime past its deadline` | A request to the API has hung for more than a minute, and nothing can end it. `operation` names what was asked for. The API goes on, but the node has one thread less for its work. It is a defect of the node: report the line. If there are more of them, [stop the node](#stop-the-node) and start it again: it [ends itself](#when-the-node-ends-itself) when no thread is left. |
+| `a request keeps a worker of the runtime past its deadline` | A request to the API has hung for more than a minute, and nothing can end it. `operation` names what was asked for. The API goes on, but it has one thread less for its work. It is a defect of the node: report the line. If there are more of them, [stop the node](#stop-the-node) and start it again. When no thread is left, [the API answers nobody](#when-the-api-no-longer-answers). |
 | `a request that kept a worker of the runtime has ended, and the worker is free again` | The request came to its end after all. |
 | `network` | Whether the BACnet/IP port is open: `starting`, `up`, `degraded` or `down`. |
 | `device` | Whether the device answers: `not asked`, `online`, `offline`, or `replaced` by another device. `points_down` counts the points without a usable answer. |
@@ -440,11 +440,14 @@ part of the node itself.
 | `a part was not started` | The next start of the API, the `loader`, the `state writer` or the event recorder failed, and `cause` says why. It counts as a failure of the part. |
 | `a part fails more often than a service may, and is started again all the same` | The API has failed a fourth time in 10 minutes. The node goes on starting it, and [you can look for the reason](#when-a-part-fails). The line comes once, and again only when the API was well for 10 minutes in between. |
 | `the store holds up the start of a part, and no other start begins before it is free` | `part` is the API, the event recorder or the `state writer`. It is being started again, and has waited 30 seconds for the disk. The node goes on waiting. Without the event recorder no fault event is stored until then. |
-| `a task that was given up does not end, and keeps a worker of the runtime` | The API hung and was given up, and it still holds a thread of the node. Its connections have ended, but a client that connected in the moment when it hung may still wait: let it connect again. The node [starts another API](#when-a-part-fails). As for a request that hangs, the node has one thread less for its work: report the line, and start the node again if there are more of them. |
+| `a task that was given up does not end, and keeps a worker of the runtime` | The API hung and was given up, and it still holds a thread of the node. Its connections have ended, but a client that connected in the moment when it hung may still wait: let it connect again. The node [starts another API](#when-a-part-fails). As for a request that hangs, the API has one thread less for its work: report the line, and start the node again if there are more of them. |
 | `a task that was given up has ended, and its worker of the runtime is free again` | The old API came to its end after all. It has begun no write since it was given up. |
+| `the runtime of the services does nothing any more, so the API answers nobody` | Every thread that the API could run on has hung for `silent_s` seconds. The node goes on with its automation, and [a restart brings the API back](#when-the-api-no-longer-answers). The line comes once. |
+| `the runtime of the services goes on, and the API can answer again` | One of these threads is free again. |
+| `the runtime of the services does everything late` | The API had too much to do for `late_s` seconds in a row. It may still answer, but slowly. If it ends meanwhile, the node starts no other one before this is over. The line comes once, and again only when the API was in time in between. Send it fewer requests at a time. If nobody sends many, report the line. |
 | `a part ended without being asked` | A part failed that the node cannot go on without. `cause` says why, and `before` is the state that the part had. The node [ends itself](#when-the-node-ends-itself). |
-| `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. `core_runtime_answers=false` means that not only this part hung: the node could not run anything else that reads the equipment and commands it either. `service_runtime_answers=false` says the same of its services, such as the API. |
-| `the stop does not come to its end` | A stop took longer than `limit_s` seconds. The node ends itself with 3. `part` is the part that was being stopped. |
+| `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. With `part=core_runtime`, or with `also_silent="core_runtime"` beside another part, not only one part hung: nothing went on any more that reads the equipment and commands it. `core_runtime_answers=false` says the same of the last second, and `service_runtime_answers=false` says it of the API. `core_runtime_late_ms` and `service_runtime_late_ms` are how many milliseconds late each of the two was with what it does once a second. |
+| `the stop does not come to its end` | A stop took longer than `limit_s` seconds. The node ends itself with 3. `part` is the part that was being stopped. The other fields say the same as in the line `the node cannot go on without a part that failed`, one row up. |
 | `nobody watches the parts of the node any more` | What looks for parts that hang has failed. The node [ends itself](#when-the-node-ends-itself) with 3. |
 | `the task that runs the node failed` | What starts and stops the parts has failed. The node [ends itself](#when-the-node-ends-itself) with 3. |
 | `the ledger of the claims cannot be read` | Command authority hung during the stop. Nobody knows how many values are left, and `claims_left` is `"not known"`. |
@@ -624,15 +627,17 @@ asked, the node reports it with an `ERROR` line.
 - **The driver, command authority, the collection or a scan thread:** the node cannot go on without it. It
   [ends itself](#when-the-node-ends-itself): at once after an end, and after 10 seconds when the part hangs.
 - **The API, the `loader`, the `state writer` or the event recorder:** the node starts another one, after 1 second at
-  first. The wait doubles with each failure, up to a minute. One that hangs is replaced after 30 seconds. The node goes on
-  all the time and keeps its values.
+  first. The wait doubles with each failure, up to a minute. One that hangs is replaced after 30 seconds, but not the API
+  when [no thread is left](#when-the-api-no-longer-answers) for the next one. The node goes on all the time and keeps its
+  values.
 
 After its fourth failure in 10 minutes the `loader`, the `state writer` or the event recorder is **parked**: it stays down
 until you start the node again. It is parked as well when two of its threads hang at the same time, whatever they wait for.
 The event recorder is also parked when it holds the store for too long twice in 10 minutes.
 
 The API is never parked. While it is down, nobody can see a point, write a value or end a write. The node keeps its port,
-so a request that you send then waits for the next API. A request or a stream that was under way ends without a word, but
+so a request that you send then waits for the next API. If the node starts none, the request [gets no
+answer](#when-the-api-no-longer-answers). A request or a stream that was under way ends without a word, but
 a write that had begun goes on and can still come into force. Send a command again with the same key then: it is never
 written twice. If a client still waits, such as one that connected in the moment when the API hung, let it connect again.
 
@@ -678,6 +683,24 @@ If the `loader`, the `state writer` or the event recorder is `parked`, or the AP
 3. If the part fails again, report it as a defect of the node. Add the lines with its name, such as `part=loader`. For the
    `loader`, add the names of the rules that say `loading` or `parked` too.
 
+### When the API no longer answers
+
+The API takes your connection and never answers, and the log has the line
+`the runtime of the services does nothing any more, so the API answers nobody`. Something hangs in every thread that the
+API could run on, and the node starts no other API then. That is a defect of the node.
+
+**The building is not affected.** The fault rules go on, the node reads the equipment, and each value that it holds stays until
+its time is over. But nobody can write a value or end one before that.
+
+1. [Stop the node](#stop-the-node). That works as always, and releases every value that the node holds. The exit code is 1,
+   because the API did not stop in time.
+2. Start it again. The API is back.
+3. Write the values again that you still need.
+4. Report it, with the lines of the log from before that line.
+
+If the log does not have the line, the API may still come back by itself. Wait a minute, and look for
+[a part that fails](#when-a-part-fails).
+
 ### When the node ends itself
 
 The node ends itself with exit code 3 when it cannot go on. It releases nothing then, because the part that failed may be
@@ -712,6 +735,10 @@ If the node ends with 3 again and again, it cannot take care of its values:
 3. Release each of these values on the device yourself. Leave out a write that has the line `a write has ended` with the
    same `claim`.
 4. Report it as a defect of the node, with the last lines of the log.
+
+If these lines have `part=scan thread` and `cause="silent"` each time, the fault rule hangs in its computing. The node runs
+only [one rule](/configure/write-the-configuration-file/#rule) so far and does not start without it, so no change of the
+configuration file helps. Say in the report which rule it is, and what its points read at that time.
 
 ### Follow a write
 

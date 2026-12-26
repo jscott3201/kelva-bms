@@ -4,7 +4,6 @@ use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process;
-use std::thread;
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
@@ -12,10 +11,10 @@ use kelva_base::meter::Source;
 use kelva_drivers::bacnet;
 use kelva_node::configuration::{AppliedDefault, Configuration};
 use kelva_node::node::{
-    ClaimsNotKnown, Exit, LAST_LINES, LAST_WORK, LastLine, Node, Outside, ServiceRuntime,
-    StartFailed, Stopped, Timekeeping, Why, bind,
+    ClaimsNotKnown, Exit, LAST_LINES, LastLine, Node, Outside, ServiceRuntime, StartFailed,
+    Stopped, Timekeeping, Why, bind,
 };
-use tokio::runtime::{Builder, Runtime};
+use tokio::runtime::Runtime;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout_at};
@@ -23,6 +22,7 @@ use tracing::{error, info, warn};
 
 use crate::boot::{Boot, OF_LINUX, boot};
 use crate::log::Log;
+use crate::runtimes::Runtimes;
 
 /// How long after the first signal others still belong to it. A program around the node may pass on what its terminal
 /// has sent to both already.
@@ -48,21 +48,18 @@ pub fn run(file: &Path, configuration: Configuration) -> Result<bool, String> {
 }
 
 fn run_logged(file: &Path, configuration: Configuration, log: &Log) -> bool {
-    // With only one, a task that blocks it would keep the node from hearing a signal.
-    let threads = thread::available_parallelism().map_or(2, |count| count.get().max(2));
-    let mut runtime = Builder::new_multi_thread();
-    let runtime = { runtime.enable_all().worker_threads(threads) }
-        .thread_name("kelva-node")
-        .build();
-    let runtime = match runtime {
-        Ok(runtime) => runtime,
+    let runtimes = match Runtimes::start() {
+        Ok(runtimes) => runtimes,
         Err(error) => return refuse(&format!("there are no threads: {error}")),
     };
-    // The core parts are on it as well.
-    let services = ServiceRuntime::of(runtime.handle().clone());
-    let node = run_to_the_end(file, configuration, services, log);
-    let stopped = run_on(&runtime, node, log);
-    runtime.shutdown_timeout(LAST_WORK);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the node makes the production clock here, once, and hands it on"
+    )]
+    let clock = Clock::system();
+    let node = run_to_the_end(file, configuration, clock.clone(), runtimes.services(), log);
+    let stopped = run_on(&runtimes.core, node, log);
+    runtimes.shut_down(&clock);
     // Only now nothing can write to the store any more, and the next node may have it.
     let Some((was_asked, stopped)) = stopped else {
         return false;
@@ -150,6 +147,7 @@ fn refuse(cause: &str) -> bool {
 async fn run_to_the_end(
     file: &Path,
     configuration: Configuration,
+    clock: Clock,
     services: ServiceRuntime,
     log: &Log,
 ) -> Option<(bool, Stopped)> {
@@ -162,13 +160,9 @@ async fn run_to_the_end(
         }
     };
     let (ask, asked) = watch::channel(false);
+    // On the runtime of this task, so that no service can keep the node from hearing one.
     tokio::spawn(follow_signals(signals, ask, log.clone()));
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the node makes the production clock here, once, and hands it on"
-    )]
-    let clock = Clock::system();
     let boot = match boot(Path::new(OF_LINUX), &clock) {
         Ok(boot) => boot,
         Err(error) => {
@@ -306,6 +300,7 @@ mod tests {
     use std::io::{Read, pipe};
     use std::process::{Command, Stdio};
     use std::sync::Arc;
+    use std::thread;
 
     use kelva_node::node::{ClaimsLeft, Ended, Part};
     use tokio::sync::oneshot;

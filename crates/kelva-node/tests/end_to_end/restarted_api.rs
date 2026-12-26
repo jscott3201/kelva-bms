@@ -6,8 +6,8 @@ use crate::core_fault::now;
 use crate::recording::journal;
 use crate::site::{LONG, Site};
 
-/// The heartbeats of the API: the last one of the eight parts, and that of its next start.
-const APIS: &str = "8,9";
+/// The heartbeats of the API: the last one of those of the two runtimes and the eight parts, and that of its next start.
+const APIS: &str = "10,11";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_api_that_dies_is_back_on_its_port_and_the_node_holds_its_claim_and_stops_with_0() {

@@ -93,6 +93,10 @@
 //! own](ServiceRuntime), when whoever starts the node gives them another one. So no service that blocks its worker, and no
 //! flood of requests, holds up a claim or a release.
 //!
+//! When every worker of the services is blocked, nobody serves the API any more. The node goes on, and its log says after
+//! thirty seconds that a restart brings the API back. When the runtime of the core does nothing for ten seconds, the
+//! process [ends](CoreFault::CoreRuntime) as for a core part that hangs.
+//!
 //! # A part that hangs
 //!
 //! A supervisor on a thread of its own has the state of every part, and looks at a [heartbeat](Heartbeat) that each of
@@ -424,8 +428,9 @@ impl Node {
         &self.metering.meter
     }
 
-    /// How the parts are doing now. This waits for the lock of nearly every part, so do not call it where a part that
-    /// hangs may hold you up.
+    /// How the parts are doing now, for a test. This waits for the lock of nearly every part, that of the driver too, and one
+    /// that hangs would hold up whoever asks. So nothing in the product may call it: the log of the node asks past the
+    /// driver, and a service never has the node.
     #[must_use]
     pub fn health(&self) -> Health {
         self.health.sources.health()
