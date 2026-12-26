@@ -34,8 +34,8 @@ lead moves the rules in when the release opens.
 - Every running part is a child of the one supervisor in `kelva-node`, declared with its class
   (core, service or job), restart rule, restart limit, back-off, stall limit, stop limit and group.
   The figures (3 restarts in 10 minutes, 1 s to 60 s, and the rest) are defaults: each is a box
-  setting with bounds, listed in the note's "Settings" table, read at each decision. The stall and stop limits
-  of the core parts are constants. A child marks progress on its heartbeat; a silent child is
+  setting with bounds, listed in the note's "Settings" table, read at each decision. The stall limits
+  of the core parts, and until AIO-553 the stop limits of all parts and the store lock guard, are constants. A child marks progress on its heartbeat; a silent child is
   stalled. An idle wait marks at least every 2 s; a core part's stall limit is 10 s, a service's 30 s. The store has no heartbeat.
 - `node.part.changed` journals a part's change of state, except those of an ordinary start or stop. An entry the
   store cannot take is logged and counted in the next one; a minute later one with the state of then is tried
@@ -72,10 +72,10 @@ lead moves the rules in when the release opens.
   its key is free again (AIO-1111). What waits for a service outlives its thread (AIO-756, AIO-1115). A job is cancelled at its deadline. Never release claims on a self-restart.
 - Claims are kept only when the node ends the process itself after an in-band request:
   `node.restart` (its own exit code; the unit restarts it) or the updater's console stop for an
-  update. A return stop releases those whose value was sent since the switch; a restore or rollback stop releases all. A stop signal is always a
+  update. A return from an update releases those whose value was sent since the switch; a restore, a rollback and a return from one release all. A stop signal is always a
   planned shutdown: release automation claims, list operator overrides. Never read intent from
-  the signal. One `end` line per start: the node writes it when it exits itself, else
-  `ExecStopPost=`.
+  the signal. One `end` line per start: the node writes it when it exits itself or stops for a signal, else
+  `ExecStopPost=`. A person's stop through the node that leaves a value or is not done has an exit code of its own, in `RestartPreventExitStatus=`.
 - A lease renewal never writes the store.
 - Three unclean ends in 30 minutes start the node restricted, with Stop all automation tripped by
   the node. In a restricted start, record the stop and run the release sweep with only the driver

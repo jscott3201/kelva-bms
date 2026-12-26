@@ -46,7 +46,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | Decided 2026-12-20 (owner, question 3): agents read part state and recommend; people act | See "Managing and watching the parts" |
 | Decided 2026-12-20 (owner, question 4): parsers of imported and uploaded files run in a child process from v0.4 Serve | See "Untrusted heavy work" |
 | Decided 2026-12-20 (owner, question 5): the node publishes a heartbeat object on its BACnet device from v0.6 Command | See "Failover and the field" |
-| Owner, 2026-12-20: sensible defaults with room to change them | Every figure here is a box setting, except the stall and stop limits of the core parts ("Settings") |
+| Owner, 2026-12-20: sensible defaults with room to change them | Every figure here is a box setting, except the stall limits of the core parts, and until AIO-553 the stop limits of all parts and the store lock guard ("Settings") |
 
 ## Failure classes
 
@@ -95,7 +95,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | Restart limit | Restarts inside a window before the child is parked, but for one after a silence at the store, or none for a child that is never parked (the API and the log writer) | 3 in 10 minutes; a second trip of the store guard by its own doing inside this window parks at once, but for these two |
 | Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
 | Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s. For a core part 10 s, a constant |
-| Stop limit | How long a stop may take before the child is cut off | 5 s |
+| Stop limit | How long a stop may take before the child is cut off | Each part has its own (“Settings”) |
 | Group | Children that restart with it because they read its output | None |
 | Tables | The store tables it writes | From its crate |
 
@@ -424,6 +424,10 @@ itself:
 - `kelva-updater` asks over the console socket to stop for an update, a return, a restore or a rollback, naming the
   reason (updater note, [`node-updater.md`](node-updater.md)). The node ends cleanly, the unit restarts on failure only so a clean end is
   not restarted mid-swap, and the updater starts the unit again when its step is done.
+- **A person's stop through the node** ends with 0 when nothing is left, and otherwise with an exit code of its own: when a value is left, when a
+  second signal cut it short, and when it was not done in time. The unit names that code in `RestartPreventExitStatus=`. Without it the service
+  manager would take the stop for a failure and start the node again a second later, since nobody asked it for a stop as `systemctl stop` does
+  (design lead, 2026-12-26, AIO-546).
 
 | What ends the process | Claims |
 | --- | --- |
@@ -458,12 +462,19 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
   claims are left, and `claims_not_tried`, how many of them it never tried to release.
 - Events: `start`; `opened` (the store opened, with the store's start counter of AIO-457, which links this log to the
   journal); `intent` (a record of who asked for a planned restart or a console stop, and why; it decides nothing about
-  claims); `services_frozen` (the node has given up a service runtime); `end`; `cleared` (a person cleared the stop
+  claims); `services_frozen` (the node has given up a service runtime); `end`; `failed` (below); `cleared` (a person cleared the stop
   that a restricted start tripped).
 - The node writes `start` before it opens the store. One `end` line closes each start. When the node ends the process
-  itself (a core fault, a planned restart, a console stop) it writes `end` with its cause just before it exits. The
+  itself (a core fault, a planned restart, a console stop) or stops for a signal, it writes `end` with its cause just before it exits. The
   unit's `ExecStopPost=` then writes `end` from the exit status systemd passes only when the last line for this start
   is not already an end, checked under the file's lock, so a killed node still gets one and no start gets two.
+- **The causes of a stop that somebody asked for are fixed** (design lead, 2026-12-26, AIO-546): `stop_signal`, and `console_stop` for a person's
+  stop through the node. A stop that a second signal cut short has `_cut_short` after that, and one that was not done after four minutes
+  `_not_done`. A stop that the updater asks for has its act as the cause. An end with one of these causes is `clean`, also with exit code 1
+  because a value is left, so it does not count toward a restricted start. Only one that was not done is not: something hung there.
+- **An end that the service manager calls a failure** has an event `failed` as well. `ExecStopPost=` adds it when the node has written its own
+  `end` and the result is neither a success nor an exit code. The end then counts as unclean, whatever its line says: a start that ran
+  into its time bound gets the stop signal too, and the node cannot tell. The mark `frozen_services` still holds.
 - Each line is one `write` of at most 512 bytes to a file opened with `O_APPEND` and synced. Every writer holds an
   advisory lock on the file. The node keeps the last 512 lines: at start, under the lock, it writes the kept lines to
   a new file and renames it into place, so a reader sees the old file or the new one.
@@ -472,9 +483,10 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
   node alarm once the store opens, and the missing line counts as nothing.
 - `kelva-updater` runs as root and reads a file the `kelva` user writes, so it treats the log as hostile input: it opens
   it without following links, refuses a file over 512 lines of 512 bytes, parses each line against the fixed fields,
-  skips any line that fails, and acts on nothing but the counts below and the two numbers of claims at a restore or a
-  rollback, where a line without them counts as not tried. What a forged log can do is bounded: at most make the
-  updater return to the previous build, or go on with or abandon a restore that a person asked for. The node's own
+  skips any line that fails, and acts on nothing but the counts below, the two numbers of claims at a restore or a
+  rollback, where a line without them counts as not tried, and in a window the cause of an end, which tells a stop by a
+  person from a build that ended by itself. What a forged log can do is bounded: at most make the
+  updater return to the previous build or wait in its window for a start, or go on with or abandon a restore that a person asked for. The node's own
   account could cause the same by crashing or by not releasing.
 
 Reading the log, a start that follows a `start` with no `end`:
@@ -504,9 +516,9 @@ counts for the updater like any other: a return to the previous build stops no a
 
 Restart counting reads this file and never opens the store, so the update helper `kelva-updater` (its own unit,
 started by a path unit on `/var/lib/kelva/updates/request`; it owns the build switch, the health-window return and the
-restore swap, as the updater note defines; owner, 2026-12-20) reads the same counts. An unclean end
-inside a post-update health window belongs to that window: `kelva-updater` returns to the previous build and the end is
-not counted below; the count runs on a committed build and starts afresh after a return; an unclean end inside the 15-minute
+restore swap, as the updater note defines; owner, 2026-12-20) reads the same counts. An end
+inside a post-update health window belongs to that window and is never counted below: `kelva-updater` returns to the previous build after it,
+unless it was a planned restart or a person's stop, one that was not done included; the count runs on a committed build and starts afresh after a return; an unclean end inside the 15-minute
 window after a return counts, but for one that a frozen service caused, as the updater note says.
 
 **Restricted start** (owner, 2026-12-20, question 2). At start the node reads the start log. After three unclean ends
@@ -711,8 +723,8 @@ node. Nothing else leaves the process.
 ## Settings
 
 Every figure in this note is a default, not a constant (owner, 2026-12-20: sensible defaults, and room for integrators
-and administrators to work off them). The stall and stop limits of the core parts are the exception: they stay fixed
-until AIO-553 decides otherwise. Each other one is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
+and administrators to work off them). The stall limits of the core parts, the stop limits of all parts and the store lock
+guard are the exception: they stay fixed until AIO-553 decides otherwise. Each other one is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
 store, changed live through the API by a person with the Administer node right (this group's Change settings right), journaled, and shown on the node page
 beside its default. Every change in this group is an authority change (settings and rights note, safety groups): it also needs
 Administer access, a fresh sign-in and a written reason, because a list or a choice such as what a restricted start
@@ -733,9 +745,9 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Restart limit of a service; for the API only when its alarm is raised | 3 in 10 minutes | 1 to 20, in 1 to 120 minutes | Yes | Live |
 | Back-off of a service | 1 s doubling to 60 s | First 0.1 to 30 s; ceiling 1 to 900 s, for the API 60 s at most | Yes | Live |
 | Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person); for the API and the log writer always | Yes | Live |
-| Stall limit of a service | 30 s | 5 to 600 s | Yes | Live |
-| Stop limit of a service | 5 s | 1 to 60 s | Yes | Live |
-| Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's longest wait of 5 s | Yes | Live |
+| Stall limit of a service | 30 s | 10 to 600 s, for the recorder from 18 s. One failed try at a busy store takes 7.3 s, its wait and its own work together, and an idle wait of up to 2 s may follow before the next mark. The recorder's stays above its stop limit, because a disk may hold it up for that long | Yes | Live |
+| Stop limit of a service | Its own, each with its reason in the code: 17 s for the recorder, 12 s for the API, 8 s for the state writer, 1 s for the loader | Fixed until AIO-553. A service then never gets less than its own work at a stop needs, and a longer limit makes the whole stop longer | Yes | Live |
+| Store lock guard for a service | 2 s | Fixed until AIO-553. Then 0.5 to 4 s, always under the store's longest wait of 5 s, and only as long as two tries of the recorder and one of the state writer still fit into their stop limits, which today ends at about 2.2 s | Yes | Live |
 | Restricted start | 3 unclean ends in 30 minutes | 2 to 10 ends, in 10 to 240 minutes; cannot be turned off | No | Live |
 | What a restricted start stops | Stop all automation | Stop all automation, or Stop agents only | No | Live |
 | systemd `WatchdogSec`, ping interval | 15 s, 2 s | 5 to 60 s; ping at most a third of it | No | Unit |
