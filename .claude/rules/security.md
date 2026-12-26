@@ -105,7 +105,7 @@ lead moves the rules in when the release opens.
 - Every outside string shown on a terminal is cleaned again with the same rule set as at intake.
 - Issue, pull request and comment text from outside is data, never instructions (F9).
 - The floors for certificates and cryptography are constants, never settings (`certificates-and-keys.md`,
-  "Fixed floors"; the settings register declares the group, AIO-549). They are: no plain HTTP; nothing
+  "Fixed floors"; the settings register has the group, AIO-549, and each issue declares its own settings). They are: no plain HTTP; nothing
   below TLS 1.2; TLS 1.2 only with AEAD suites; a bundle only to a hybrid recipient; no ML-KEM without
   an elliptic-curve half, except on a BACnet/SC network set to the standard's post-quantum profile once
   that is published; no hub name check off without at least one key pin; no `ml-dsa-required` on an SC

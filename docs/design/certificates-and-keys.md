@@ -304,7 +304,7 @@ Nothing is asked of the engine, library or ontology.
 
 | Milestone | Issue | Change |
 | --- | --- | --- |
-| v0.2 Core | AIO-549 settings register | The certificates and cryptography group and its floors |
+| v0.2 Core | AIO-549 settings register | The certificates and cryptography group as a safety group. Its settings, its floors and the presets come with their own issues |
 | v0.4 Serve | New: one crypto policy for every TLS surface | Lists per policy, TLS 1.3 only by default, session counts, the algorithm table; blocks AIO-264 |
 | v0.4 Serve | AIO-264 HTTPS listener | Uses the policy; its certificate is in the key register |
 | v0.4 Serve | New: the key register | `ky_` and `ce_`, read operation, `kelva certs list` and `show` |

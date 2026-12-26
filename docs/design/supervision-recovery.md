@@ -91,7 +91,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | Field | Meaning | Default for a service |
 | --- | --- | --- |
 | Class | Core, service or job | |
-| Restart rule | Always, only after an unasked end, or never | Always |
+| Restart rule | Always, or by a person. A core part has neither: it is never started again in place | Always |
 | Restart limit | Restarts inside a window before the child is parked, but for one after a silence at the store, or none for a child that is never parked (the API and the log writer) | 3 in 10 minutes; a second trip of the store guard by its own doing inside this window parks at once, but for these two |
 | Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
 | Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s. For a core part 10 s, a constant |
@@ -702,6 +702,7 @@ or stopped by a person.
 | Stalled | Marks progress again before it is being stopped | Running |
 | Backing off | Its wait ends | Starting |
 | Backing off | The restart limit is reached, or it was the second trip of the store guard by its own doing inside the window of the restart limit (never the API or the log writer) | Parked by the supervisor, with a High node alarm |
+| Running, stalled or starting | It fails in any way, and only a person starts it again (from AIO-553) | Parked by the supervisor, with a High node alarm |
 | Backing off | The API or the log writer has reached the restart limit of a service | Stays backing off, 60 s at most; for the API a High node alarm |
 | Any but stopped | A person parks it (never the API or the log writer) | Parked by a person: it stays down across a restart of the node |
 | Running | A person stops it (never the API or the log writer) | Stopped by a person: down until a person starts it or the node restarts |
@@ -812,9 +813,9 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 
 | Setting | Default | Bounds | Per part | Takes effect |
 | --- | --- | --- | --- | --- |
-| Restart limit of a service; for the API only when its alarm is raised | 3 in 10 minutes | 1 to 20, in 1 to 120 minutes | Yes | Live |
+| Restart limit of a service; for the API only when its alarm is raised | 3 in 10 minutes | 1 to 20, in 1 to 120 minutes, and only so that a service which keeps failing is parked: with the stall limit and the back-off they keep a rule ([settings-and-rights.md](settings-and-rights.md), “Rules over several settings”), so with the other defaults 20 restarts need more than 30 minutes | Yes | Live |
 | Back-off of a service | 1 s doubling to 60 s | First 0.1 to 30 s; ceiling 1 to 900 s, for the API 60 s at most | Yes | Live |
-| Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person); for the API and the log writer always | Yes | Live |
+| Restart rule of a service | Always | Always, or by a person; for the API and the log writer always (“A service that only a person starts again” below) | Yes | Live, from AIO-553 |
 | Stall limit of a service | 30 s | 10 to 600 s, for the recorder from 18 s. One failed try at a busy store takes 7.3 s, its wait and its own work together, and an idle wait of up to 2 s may follow before the next mark. The recorder's stays above its stop limit, because a disk may hold it up for that long | Yes | Live |
 | Stop limit of a service | Its own, each with its reason in the code: 17 s for the recorder, 12 s for the API, 8 s for the state writer, 1 s for the loader | Fixed until AIO-553. A service then never gets less than its own work at a stop needs, and a longer limit makes the whole stop longer | Yes | Live |
 | Store lock guard for a service | 2 s | Fixed until AIO-553. Then 0.5 to 4 s, always under the store's longest wait of 5 s, and only as long as two tries of the recorder and one of the state writer still fit into their stop limits, which today ends at about 2.2 s | Yes | Live |
@@ -827,6 +828,14 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Overload limit for the API | Service runtime late by 250 ms | 50 ms to 5 s; the reserved lane cannot be turned off | No | Live |
 | `MemoryHigh`, `MemoryMax` | From the hardware class (performance budget) | `MemoryHigh` below `MemoryMax` | No | Unit |
 | Parser child limits | 512 MB, 60 s, no network | Memory 64 MB to 4 GB, time 5 to 600 s; network never | Per parser | Live: sent to the child with each file |
+
+**A service that only a person starts again** (design lead, 2026-12-26, AIO-549). With the restart rule “by a person” the first
+failure parks the service, with the High node alarm, and the node goes on. That holds for a failure of any kind, one at the
+store too: the choice gives up that a slow disk parks nothing. A restart of the node starts the service too, whoever or
+whatever restarted it, as it does with every part that the supervisor parked; who wants it down for longer parks it. When the service runtime is replaced, the service is started on
+the new one like the others, because that is no failure of its own, unless it is parked or stopped already. AIO-553 declares
+the setting and builds this. Until then no service may have the rule `Never` that the core parts have, because the node stops when such a part
+ends. A third choice, “only after an unasked end”, is gone: a service that ends when it was asked to stays down anyway.
 
 A part parked by a person stays parked across a restart of the node; a part parked by the supervisor gets a fresh
 start, because the restart is its new chance.

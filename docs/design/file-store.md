@@ -59,7 +59,7 @@ Left out of the first release: video, HEIC and SVG images, office documents, sea
 
 **Strays.** At start the node empties `incoming/`. A file that no row names is kept for 7 days of trusted time and then deleted. The wait matters: a return from an update puts back an older store, and going forward again must still find the newer files. A file whose only rows say “removed” is deleted at once, which also finishes a removal that a crash cut short.
 
-**Checking.** The daily store check hashes part of the files, so that each is read at least every 30 days. A missing or changed file raises a Medium node alarm that names the attachment, and the page says “file damaged” or “file missing” in its place, never a blank. Rows marked “not on this box” are skipped: after a restore they are expected, and one alarm each would be a flood.
+**Checking.** Once a day, in a check of its own and not in that of the node store, the node hashes part of the files, so that each is read at least every 30 days. A missing or changed file raises a Medium node alarm that names the attachment, and the page says “file damaged” or “file missing” in its place, never a blank. Rows marked “not on this box” are skipped: after a restore they are expected, and one alarm each would be a flood.
 
 **Layout.** The directory layout, the bundle's file part and the floor plan images in the site directory belong to the set the one layout number names, so they are frozen from the first candidate of v0.12 and change only with a forward conversion ([data-and-service-patterns.md](data-and-service-patterns.md), “What the freeze covers”). A conversion moves files and never rewrites one.
 
