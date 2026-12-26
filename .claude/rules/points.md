@@ -89,6 +89,8 @@ lead moves the rules in when the release opens.
   becomes a boot deadline, or a duration when the clock is untrusted.
 - On a virtual machine without the clock profile, refuse claims and renewals at every level except a
   person's. Releases and expiries always go ahead.
+- From v0.6 a release waits for no reader (AIO-1279): the path publishes a finished copy, readers take its
+  pointer, and nobody copies, allocates, asks the disk or logs while holding a lock on the way of a release.
 - Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. A virtual
   array writes its next resolved value only over one of the node's values.
 - A timed-out write is never replayed. A write with no answer whose slot still looks as before is

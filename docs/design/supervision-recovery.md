@@ -313,8 +313,10 @@ services; the core keeps that rule. A child is declared once, when the node is w
   second for them and goes on marking, so a disk that hangs does not end the node that way (AIO-540).
 - **A core write that has to wait.** Writers take turns in one queue inside the process, and the claim ledger's lane goes first ([data-and-service-patterns.md](data-and-service-patterns.md), "One writer per crate, short transactions"), so it waits for the change under way and not for a whole bulk job. A write that would raise authority (a new claim, a higher level)
   waits at most its own short limit, 800 ms for its turn and the lock together, and then fails with a typed busy error: the write is
-  not sent, and the caller sees why. The ledger starts no pause for it, because the disk did not fail. A release never waits on the store: it goes to the device from memory and is
-  recorded when its turn comes, as data patterns pattern 10 says. A lease renewal never touches the store: it is an update in memory, with no
+  not sent, and the caller sees why. The ledger starts no pause for it, because the disk did not fail. A release never depends on the store: it goes to the device from memory and is
+  recorded when its turn comes, as data patterns pattern 10 says. It does give the disk a moment first: 1 s at most for one
+  call, and no further call once the ends that are due have waited 1 s together, so just under 2 s at most on a slow disk. Calls of
+  0.1 s or less do not count towards that second, so of many ends that are due together the last one goes after the changes of all of them (corrected 2026-12-26, AIO-667). A lease renewal never touches the store: it is an update in memory, with no
   database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. The residual path, stated plainly: a
   service statement that SQLite cannot interrupt in time, or a commit that a slow disk holds up, still keeps the lock
   from core writes, and a raising write is then refused as busy at its limit. So does a change of a service that holds
@@ -380,6 +382,13 @@ services; the core keeps that rule. A child is declared once, when the node is w
   it too early and leave a value on the equipment (design lead, 2026-12-26, AIO-539). No answer in that time is never taken for
   "no device can answer": the stop goes on releasing.
   What a stop could not read in time is "not known" in its last line and in its journal entry.
+- **What a reader must not hold up** (design lead, 2026-12-26, AIO-1279, v0.6). A core part shares its state as a finished
+  copy. Whoever reads takes the pointer to it, and the lock is held for as long as a pointer or a number takes to change
+  hands. Nobody copies, allocates, asks the disk or writes a line while holding a lock that a core part takes on the way of a
+  release. The time limit of the core for the disk does not cover a wait for a lock, so a reader that is held up for memory or
+  for a processor would hold the release up with it. Until AIO-1279 the list of the open claims is still copied under its lock. A
+  reader that hangs with it for good ends the process, which keeps its claims. The core's own threads still wait when the
+  machine gives them no memory or no processor: this rule takes away only the wait for others.
 - **A stop that was asked for goes before the exit.** From then on a silent part does not end the process: the stop
   goes on, gives up at its limit what hangs, and releases every claim that it still can. The supervisor counts the whole
   stop, from the look that sees the request, also when the node is still starting. At its limit, which is the
@@ -945,6 +954,7 @@ A core part that ends or hangs ends the process with its claims kept (AIO-758).
 | AIO-541 | Crash records, the start log, the start order and restricted start | v0.6 Command |
 | AIO-1264 | The release of the claims from before when a start is refused | v0.6 Command |
 | AIO-1274 | One lock for the whole box, and the name in it | v0.6 Command |
+| AIO-1279 | No release waits for somebody who reads the claims | v0.6 Command |
 | AIO-1273 | A start of the node that goes on when its API cannot open | v0.6 Command |
 | AIO-547 | The node heartbeat object | v0.6 Command |
 | AIO-545 | The node page in the workspace | v0.8.1 Operate |
