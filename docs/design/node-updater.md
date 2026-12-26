@@ -629,8 +629,8 @@ again by itself, and that one waits for the lock. So no window stays open with n
 - The node's own `end` line in the start log has one of the fixed causes of a stop signal or of a console stop ([supervision-recovery.md](supervision-recovery.md),
   “The start log”). That includes a stop that a second signal cut short, and one that was not done after four minutes: a person wanted the node
   down, and what it left on the equipment is there as after the same stop outside a window.
-- The service manager's result is a success or an exit code. A stop that leaves a value on a silent device ends with exit code 1, and one that is
-  not done with 3. A time bound, a kill, a crash and the watchdog are not a person's.
+- The service manager's result is a success or an exit code. A stop for a signal that leaves a value on a silent device ends with exit code 1, and one that is
+  not done with 3; a person's stop through the node has an exit code of its own for both. A time bound, a kill, a crash and the watchdog are not a person's.
 
 Neither is enough alone. A start or a stop that ran into its time bound gets the same signal and may end cleanly too, but the result stays that
 of the time bound. A build that ends by itself with exit code 0 has no such line, and the window returns it like any other that failed.
@@ -674,8 +674,8 @@ One lock, `updater/lock`, is held by every run of the request, recovery and wind
 
 ## The seam with restricted start
 
-An unclean end inside the window belongs to the updater: it returns to the previous build, and that end does not
-count toward restricted start. The count of three unclean ends in 30 minutes runs only on a committed build and
+An end inside the window belongs to the updater and never counts toward restricted start. The updater returns to the previous build after it,
+unless it was a planned restart or a person's stop, one that was not done included. The count of three unclean ends in 30 minutes runs only on a committed build and
 starts afresh after a return. An unclean end in the return window counts, but for one that a frozen service caused (supervision note, "Restarting the
 process").
 

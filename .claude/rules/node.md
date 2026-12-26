@@ -75,7 +75,7 @@ lead moves the rules in when the release opens.
   update. A return from an update releases those whose value was sent since the switch; a restore, a rollback and a return from one release all. A stop signal is always a
   planned shutdown: release automation claims, list operator overrides. Never read intent from
   the signal. One `end` line per start: the node writes it when it exits itself or stops for a signal, else
-  `ExecStopPost=`.
+  `ExecStopPost=`. A person's stop through the node that leaves a value or is not done has an exit code of its own, in `RestartPreventExitStatus=`.
 - A lease renewal never writes the store.
 - Three unclean ends in 30 minutes start the node restricted, with Stop all automation tripped by
   the node. In a restricted start, record the stop and run the release sweep with only the driver

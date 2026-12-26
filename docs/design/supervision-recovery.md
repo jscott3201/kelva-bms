@@ -424,6 +424,10 @@ itself:
 - `kelva-updater` asks over the console socket to stop for an update, a return, a restore or a rollback, naming the
   reason (updater note, [`node-updater.md`](node-updater.md)). The node ends cleanly, the unit restarts on failure only so a clean end is
   not restarted mid-swap, and the updater starts the unit again when its step is done.
+- **A person's stop through the node** ends with 0 when nothing is left, and otherwise with an exit code of its own: when a value is left, when a
+  second signal cut it short, and when it was not done in time. The unit names that code in `RestartPreventExitStatus=`. Without it the service
+  manager would take the stop for a failure and start the node again a second later, since nobody asked it for a stop as `systemctl stop` does
+  (design lead, 2026-12-26, AIO-546).
 
 | What ends the process | Claims |
 | --- | --- |
@@ -458,7 +462,7 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
   claims are left, and `claims_not_tried`, how many of them it never tried to release.
 - Events: `start`; `opened` (the store opened, with the store's start counter of AIO-457, which links this log to the
   journal); `intent` (a record of who asked for a planned restart or a console stop, and why; it decides nothing about
-  claims); `services_frozen` (the node has given up a service runtime); `end`; `cleared` (a person cleared the stop
+  claims); `services_frozen` (the node has given up a service runtime); `end`; `failed` (below); `cleared` (a person cleared the stop
   that a restricted start tripped).
 - The node writes `start` before it opens the store. One `end` line closes each start. When the node ends the process
   itself (a core fault, a planned restart, a console stop) or stops for a signal, it writes `end` with its cause just before it exits. The
@@ -468,6 +472,9 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
   stop through the node. A stop that a second signal cut short has `_cut_short` after that, and one that was not done after four minutes
   `_not_done`. A stop that the updater asks for has its act as the cause. An end with one of these causes is `clean`, also with exit code 1
   because a value is left, so it does not count toward a restricted start. Only one that was not done is not: something hung there.
+- **An end that the service manager calls a failure** has an event `failed` as well. `ExecStopPost=` adds it when the node has written its own
+  `end` and the result is neither a success nor an exit code. The end then counts as unclean, whatever its line says: a start that ran
+  into its time bound gets the stop signal too, and the node cannot tell. The mark `frozen_services` still holds.
 - Each line is one `write` of at most 512 bytes to a file opened with `O_APPEND` and synced. Every writer holds an
   advisory lock on the file. The node keeps the last 512 lines: at start, under the lock, it writes the kept lines to
   a new file and renames it into place, so a reader sees the old file or the new one.
@@ -509,9 +516,9 @@ counts for the updater like any other: a return to the previous build stops no a
 
 Restart counting reads this file and never opens the store, so the update helper `kelva-updater` (its own unit,
 started by a path unit on `/var/lib/kelva/updates/request`; it owns the build switch, the health-window return and the
-restore swap, as the updater note defines; owner, 2026-12-20) reads the same counts. An unclean end
-inside a post-update health window belongs to that window: `kelva-updater` returns to the previous build and the end is
-not counted below; the count runs on a committed build and starts afresh after a return; an unclean end inside the 15-minute
+restore swap, as the updater note defines; owner, 2026-12-20) reads the same counts. An end
+inside a post-update health window belongs to that window and is never counted below: `kelva-updater` returns to the previous build after it,
+unless it was a planned restart or a person's stop, one that was not done included; the count runs on a committed build and starts afresh after a return; an unclean end inside the 15-minute
 window after a return counts, but for one that a frozen service caused, as the updater note says.
 
 **Restricted start** (owner, 2026-12-20, question 2). At start the node reads the start log. After three unclean ends
