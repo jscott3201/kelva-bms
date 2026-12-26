@@ -148,7 +148,13 @@ where
 {
     // Made before the task is, because nothing in the task runs before its first poll.
     let end = Ending(network);
-    async move { watch_over(&end.0, Arc::new(connect), stop).await }
+    async move {
+        tokio::select! {
+            biased;
+            () = watch_over(&end.0, Arc::new(connect), stop) => {}
+            never = end.0.board.leave_copies() => match never {},
+        }
+    }
 }
 
 async fn watch_over<T, C>(

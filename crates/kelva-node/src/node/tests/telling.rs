@@ -12,7 +12,7 @@ use kelva_base::store::{Checkpoints, LongHold, Shape, Store, StoreError};
 use kelva_bench_device::{DeviceOptions, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
 use kelva_drivers::contract::{
-    CallError, Cause, CollectionState, DeviceState, FoundDevice, Inventory, LastError,
+    CallError, Cause, CollectionState, DeviceState, FoundDevice, HealthCopy, Inventory, LastError,
     NetworkHealth, NetworkState, Pending, PointSource, ReadHalf, Sample, ScanScope, Updates,
     WatchRefused,
 };
@@ -293,6 +293,36 @@ async fn a_device_that_is_lost_and_comes_back_has_a_line_each_time() {
     node.end().await;
 }
 
+/// An order that hangs in the driver can hold its lock for good, and whoever asks the driver itself waits for that.
+#[tokio::test(start_paused = true)]
+async fn the_log_tells_of_the_driver_by_the_copy_that_it_leaves_and_never_asks_it() {
+    let log = Log::new();
+    let building = Building::new().await;
+    let asked = Arc::new(AtomicU64::new(0));
+    let (connect, asks) = (building.connect(), Arc::clone(&asked));
+    let connect = move |port, settings, clock, heartbeat| {
+        let mut driver = connect(port, settings, clock, heartbeat)?;
+        let count = move |health| {
+            asks.fetch_add(1, Ordering::Relaxed);
+            health
+        };
+        driver.read = answered(driver.read, count, |copy| copy);
+        Ok(driver)
+    };
+    let (ask, asked_to_stop) = watch::channel(false);
+    let node = building.start_with("first", connect, ask, asked_to_stop);
+    let mut node = node.await.unwrap();
+    node.until_it_has_read().await;
+    node.run_for(10).await;
+    building.device.stop_answering();
+    node.run_for(60).await;
+    assert_eq!(log.with("state=\"offline\"").len(), 1);
+    assert_eq!(asked.load(Ordering::Relaxed), 0);
+    // The end of a part goes by what the driver says itself.
+    node.end().await;
+    assert_eq!(asked.load(Ordering::Relaxed), 1);
+}
+
 #[tokio::test(start_paused = true)]
 async fn another_device_in_the_place_of_the_configured_one_is_named() {
     let log = Log::new();
@@ -349,22 +379,39 @@ async fn a_store_that_is_gone_has_a_line_for_each_part_that_stores() {
 const FLAP: Duration = Duration::from_millis(100);
 
 /// The read half of a driver that a test answers for when it is asked how it is.
-struct Answered<Health> {
+struct Answered<Health, Copied> {
     read: Arc<dyn ReadHalf>,
     health: Health,
+    copied: Copied,
 }
 
-/// This read half, with `health` in the place of its own answer, which `health` gets.
+/// This read half, with `health` in the place of its own answer, which `health` gets, and `copied` in the same way for the
+/// copy that the driver leaves of it.
 pub fn answered(
     read: Arc<dyn ReadHalf>,
     health: impl Fn(NetworkHealth) -> NetworkHealth + Send + Sync + 'static,
+    copied: impl Fn(NetworkHealth) -> NetworkHealth + Send + Sync + 'static,
 ) -> Arc<dyn ReadHalf> {
-    Arc::new(Answered { read, health })
+    Arc::new(Answered {
+        read,
+        health,
+        copied,
+    })
 }
 
-impl<Health: Fn(NetworkHealth) -> NetworkHealth + Send + Sync> ReadHalf for Answered<Health> {
+impl<Health, Copied> ReadHalf for Answered<Health, Copied>
+where
+    Health: Fn(NetworkHealth) -> NetworkHealth + Send + Sync,
+    Copied: Fn(NetworkHealth) -> NetworkHealth + Send + Sync,
+{
     fn health(&self) -> NetworkHealth {
         (self.health)(self.read.health())
+    }
+
+    fn health_copy(&self) -> Arc<HealthCopy> {
+        let HealthCopy { health, at } = HealthCopy::clone(&self.read.health_copy());
+        let health = (self.copied)(health);
+        Arc::new(HealthCopy { health, at })
     }
 
     fn scan(
@@ -421,7 +468,7 @@ impl Building {
         let (from, told) = (Arc::clone(from), Arc::clone(told));
         let connect = move |port, settings, clock: Clock, heartbeat| {
             let mut driver = connect(port, settings, clock.clone(), heartbeat)?;
-            driver.read = answered(driver.read, move |mut health| {
+            let flaps = Arc::new(move |mut health: NetworkHealth| {
                 let Some(from) = *from.lock().unwrap() else {
                     return health;
                 };
@@ -440,6 +487,12 @@ impl Building {
                 health.devices[0].changes += flaps;
                 health
             });
+            let is_the_same = Arc::clone(&flaps);
+            driver.read = answered(
+                driver.read,
+                move |health| flaps(health),
+                move |copy| is_the_same(copy),
+            );
             Ok(driver)
         };
         let (ask, asked) = watch::channel(false);

@@ -2,6 +2,7 @@
 
 use std::any::Any;
 use std::fmt;
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,6 +23,7 @@ use super::aside::{READ, aside};
 use super::claims::{ClaimsLeft, Ledger, release_all};
 use super::journal::{self, Cause};
 use super::lock::StoreLock;
+use super::runtimes::{CoreRuntime, OneOfTheTwo};
 use super::supervisor::{End, Running, Service, Start, Supervisor};
 use super::{Ended, Part, StepEnd, Stopped, snapshots, specs};
 
@@ -43,7 +45,7 @@ pub(super) struct Parts {
     pub(super) store: Option<Store>,
     pub(super) driver: Option<RunningDriver>,
     pub(super) authority: Option<Authority>,
-    pub(super) collection: Option<Task>,
+    pub(super) collection: Option<Task<CoreRuntime>>,
     /// The fault events that wait, with the end of the queue of the frames. They outlive the recorder, so that another one
     /// goes on with them. The supervisor has the recorder itself.
     pub(super) fault_events: Option<Backlog>,
@@ -71,24 +73,32 @@ pub(super) struct Authority {
     /// Who releases the claims at the stop.
     pub(super) by: Writer,
     /// The one command path. It never ends by itself. `None` until it runs.
-    pub(super) path: Option<Task>,
+    pub(super) path: Option<Task<CoreRuntime>>,
 }
 
-/// A task of a part. It is cut off when this is dropped, so nothing of a node goes on without it.
+/// A task of a part, `On` one of the [two runtimes](super::runtimes). It is cut off when this is dropped, so nothing of a node
+/// goes on without it.
 #[derive(Debug)]
-pub(super) struct Task {
+pub(super) struct Task<On> {
     running: JoinHandle<Result<(), String>>,
     ended: Option<Result<(), String>>,
+    on: PhantomData<On>,
 }
 
-impl Task {
-    pub(super) fn spawn(work: impl Future<Output = Result<(), String>> + Send + 'static) -> Self {
+impl<On: OneOfTheTwo> Task<On> {
+    pub(super) fn spawn(
+        on: &On,
+        work: impl Future<Output = Result<(), String>> + Send + 'static,
+    ) -> Self {
         Self {
-            running: tokio::spawn(work),
+            running: on.handle().spawn(work),
             ended: None,
+            on: PhantomData,
         }
     }
+}
 
+impl<On> Task<On> {
     /// Waits for the end of the task, and says the same each time that it is asked. An error says why the task did
     /// not come to its own end, or what it ended with.
     pub(super) async fn end(&mut self) -> Result<(), String> {
@@ -110,7 +120,7 @@ impl Task {
     }
 }
 
-impl Drop for Task {
+impl<On> Drop for Task<On> {
     fn drop(&mut self) {
         self.cut_off();
     }
@@ -183,7 +193,8 @@ impl Parts {
         }
         if let Some(RunningDriver { read, task }) = self.driver {
             let stop = async {
-                // Its task does not tell that when it is stopped. A driver that hangs and does not say it runs.
+                // Its task does not tell that when it is stopped, so this asks the driver and takes no older copy of what
+                // it said. A driver that hangs and does not say it runs.
                 let had_ended =
                     aside(READ, move || read.health().state == NetworkState::Stopped).await;
                 task.stop().await;
@@ -569,6 +580,7 @@ mod tests {
         authority.path = Some(Task {
             running: spawn_blocking(hangs),
             ended: None,
+            on: PhantomData,
         });
         // One that no thread has taken yet is over as soon as it is cut off.
         begun.await.unwrap();

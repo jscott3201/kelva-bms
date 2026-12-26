@@ -87,6 +87,12 @@
 //! The store cannot be closed while a part can still write to it: each part that writes holds it open. One
 //! that was given up may do so until the process ends, and that is the same as a loss of power at that moment.
 //!
+//! # Two runtimes
+//!
+//! The core parts run where [`Node::start`] is called, and the services that are tasks on a [runtime of their
+//! own](ServiceRuntime), when whoever starts the node gives them another one. So no service that blocks its worker, and no
+//! flood of requests, holds up a claim or a release.
+//!
 //! # A part that hangs
 //!
 //! A supervisor on a thread of its own has the state of every part, and looks at a [heartbeat](Heartbeat) that each of
@@ -147,6 +153,7 @@ mod lock;
 mod metering;
 mod parts;
 mod records;
+mod runtimes;
 mod snapshots;
 mod specs;
 mod start;
@@ -172,7 +179,6 @@ use kelva_points::command::StartRefused;
 use kelva_points::table::InvalidPoint;
 use kelva_runtime::binding::BindingError;
 use tokio::net::TcpSocket;
-use tokio::runtime::Handle;
 use tokio::select;
 use tokio::sync::watch;
 
@@ -188,6 +194,8 @@ pub use self::lock::NotLocked;
 use self::metering::Metering;
 use self::parts::Parts;
 pub use self::records::NotRecorded;
+use self::runtimes::CoreRuntime;
+pub use self::runtimes::ServiceRuntime;
 pub use self::specs::{LAST_LINES, LAST_WORK};
 pub(crate) use self::start::{NO_LONGER, TABLES};
 use self::supervisor::Supervisor;
@@ -209,6 +217,8 @@ pub struct Outside<Connect> {
     pub port: TcpSocket,
     /// Starts the driver of the network on a UDP port of the node. It marks the heartbeat that it gets. It is called once.
     pub connect: Connect,
+    /// Where the services of the node run that are tasks, such as the API. The core of the node needs nothing from it.
+    pub services: ServiceRuntime,
     /// Ends the process when the node cannot go on.
     pub exit: Exit,
 }
@@ -343,7 +353,8 @@ impl Node {
     ///
     /// The device need not be there. The node waits for it, as it does when the device is lost later.
     ///
-    /// Call it in the runtime that the node is to have. The supervisor keeps its timers going.
+    /// The runtime that this is called in is the one of the core parts, and [`Outside::services`] that of the services. They
+    /// may be the same. The supervisor keeps the timers of both going.
     ///
     /// # Errors
     ///
@@ -359,14 +370,15 @@ impl Node {
     {
         let clock = outside.clock.clone();
         let meter = Meter::new(clock.clone());
-        let (runtime, exit) = (Handle::current(), outside.exit.clone());
-        let supervisor = Supervisor::start(clock.clone(), runtime, asked.clone(), exit);
+        let (core, services) = (CoreRuntime::of_this_task(), &outside.services);
+        let exit = outside.exit.clone();
+        let supervisor = Supervisor::start(clock.clone(), &core, services, asked.clone(), exit);
         let supervisor = supervisor.map_err(|error| NotStarted {
             why: StartFailed::Supervisor(error),
             stopped: Box::default(),
         })?;
         let mut parts = Parts::under(supervisor);
-        match start::start(configuration, outside, &asked, &mut parts).await {
+        match start::start(configuration, outside, &core, &asked, &mut parts).await {
             Ok(sources) => {
                 parts.supervisor.is_up();
                 Ok(Self {
@@ -414,7 +426,7 @@ impl Node {
     /// hangs may hold you up.
     #[must_use]
     pub fn health(&self) -> Health {
-        (self.health.ask)()
+        self.health.sources.health()
     }
 
     /// Stops every part in [order](self), and says how that went. It takes about four minutes at most, and the supervisor

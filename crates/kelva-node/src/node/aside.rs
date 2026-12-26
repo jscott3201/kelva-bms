@@ -9,7 +9,8 @@
 //! events that wait at the stop, one by the look at the driver before its step, and four in the step of command authority:
 //! two by looks at the ledger while the releases are waited for, one by a look at the device, which is the last one of its
 //! kind then, and one by the last look at the ledger. While a node starts, two more can be held by its two questions of
-//! [who has changed the head](crate::head::who_changed), each of which has a limit of its own. The runtime has room for 512.
+//! [who has changed the head](crate::head::who_changed), each of which has a limit of its own. The core
+//! runtime, on which all of them are, has room for 512.
 
 use std::time::Duration;
 

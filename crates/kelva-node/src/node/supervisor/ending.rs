@@ -9,6 +9,7 @@ use tracing::error;
 
 use super::super::start::LONGEST_STEP;
 use super::super::{Part, specs};
+use super::Answers;
 
 /// Why the process ends at once. Every claim stays in the ledger and on the equipment, and the next start goes on with
 /// them.
@@ -25,9 +26,10 @@ pub enum CoreFault {
 }
 
 impl CoreFault {
-    /// Says it in the one line that the log has of it. `runtime_answers` is whether the runtime of the parts still ran
-    /// something at the last look, for whoever looks for the cause.
-    pub(in crate::node) fn tell(self, runtime_answers: Option<bool>) {
+    /// Says it in the one line that the log has of it. `answers` is whether each runtime still ran something at the last look,
+    /// for whoever looks for the cause.
+    pub(in crate::node) fn tell(self, answers: Answers) {
+        let (core_runtime_answers, service_runtime_answers) = (answers.core, answers.services);
         match self {
             Self::Silent(part) | Self::Ended(part) => {
                 let cause = match self {
@@ -35,7 +37,7 @@ impl CoreFault {
                     _ => super::Cause::EndedUnasked,
                 };
                 error!(
-                    %part, cause = cause.code(), runtime_answers,
+                    %part, cause = cause.code(), core_runtime_answers, service_runtime_answers,
                     "the node cannot go on without a part that failed, so it ends now and keeps its claims; start it again"
                 );
             }
@@ -45,7 +47,8 @@ impl CoreFault {
                 error!(
                     part,
                     limit_s,
-                    runtime_answers,
+                    core_runtime_answers,
+                    service_runtime_answers,
                     "the stop does not come to its end, so the node ends now and keeps the claims that are left; start it again"
                 );
             }

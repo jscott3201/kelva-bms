@@ -39,6 +39,15 @@ pub struct NetworkHealth {
     pub devices: Vec<DeviceHealth>,
 }
 
+/// The health of a network as its driver has left it for whoever may [not wait for it](super::ReadHalf::health_copy).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HealthCopy {
+    /// How the network was then.
+    pub health: NetworkHealth,
+    /// When that was.
+    pub at: Moment,
+}
+
 /// What a network does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkState {

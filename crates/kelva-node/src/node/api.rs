@@ -1,8 +1,9 @@
 //! The API as a service: the socket that the node keeps for it, and how another one takes its place.
 //!
 //! The supervisor starts it again after every failure and [never parks it](super::specs::API). Each API is a task on the
-//! runtime. What it answers from, the count of the commands in a minute and the socket are those of the node, and go on
-//! with the next one. Its connections, its streams and the turns of its commands end with it.
+//! [runtime of the services](ServiceRuntime), and so is all that it begins. What it answers from, the count of the commands
+//! in a minute and the socket are those of the node, and go on with the next one. Its connections, its streams and the
+//! turns of its commands end with it.
 //!
 //! # What an API that is over can order
 //!
@@ -43,11 +44,11 @@ use kelva_base::supervision::{Fence, Heartbeat, Pass, let_go};
 use kelva_faults::reader::EventReader;
 use kelva_points::command::{Commands, NodeCommands};
 use tokio::net::{TcpListener, TcpSocket};
-use tokio::runtime::Handle;
 use tokio::sync::{Notify, oneshot};
 use tracing::{error, info};
 
 use super::parts::{Task, words_of};
+use super::runtimes::ServiceRuntime;
 use super::supervisor::{End, Running, Service, Start};
 use super::{Part, StartFailed, bind};
 
@@ -80,7 +81,7 @@ fn listen(socket: TcpSocket) -> io::Result<net::TcpListener> {
 }
 
 impl Port {
-    /// Gives a handle for the next API. This needs the runtime around it.
+    /// Gives a handle for the next API. This needs the runtime of the services around it.
     fn take(&self) -> io::Result<Taken> {
         let mut socket = self.socket.lock().unwrap_or_else(PoisonError::into_inner);
         let is_free = Arc::strong_count(&self.handles) == 1;
@@ -110,7 +111,7 @@ type MakesState = Arc<dyn Fn(EventReader, Commands, Pass) -> State + Send + Sync
 /// What every API of the node is started with. A clone is what one start works with.
 #[derive(Clone)]
 pub(super) struct ApiService {
-    runtime: Handle,
+    runtime: ServiceRuntime,
     port: Arc<Port>,
     /// The file of the store.
     file: Arc<Path>,
@@ -123,13 +124,14 @@ pub(super) struct ApiService {
 impl ApiService {
     /// Nobody can connect yet. `address` is that of the socket, which is bound.
     pub(super) fn new(
+        runtime: ServiceRuntime,
         address: SocketAddr,
         file: Arc<Path>,
         commands: NodeCommands,
         state: impl Fn(EventReader, Commands, Pass) -> State + Send + Sync + 'static,
     ) -> Self {
         Self {
-            runtime: Handle::current(),
+            runtime,
             port: Arc::new(Port {
                 address,
                 socket: Mutex::default(),
@@ -153,7 +155,8 @@ impl ApiService {
         Ok((self.state)(events, commands, pass))
     }
 
-    /// Listens on `socket` and makes the first API, which answers when it is told to begin.
+    /// Listens on `socket` and makes the first API, which answers when it is told to begin. This may be called on any
+    /// runtime: the handle of the API to the socket is made on that of the services.
     pub(super) fn first(
         &self,
         socket: TcpSocket,
@@ -178,7 +181,7 @@ impl ApiService {
         heartbeat: Heartbeat,
         tell: impl FnOnce(bool) + Send + 'static,
     ) -> io::Result<ApiRun> {
-        // The helper of a start is a plain thread.
+        // The first one is made on the runtime of the core, and the helper of a start is a plain thread.
         let _entered = self.runtime.enter();
         let Taken {
             listener,
@@ -209,7 +212,7 @@ impl ApiService {
         Ok(ApiRun {
             begins,
             stop: Some(stop),
-            task: Task::spawn(contained(serving)),
+            task: Task::spawn(&self.runtime, contained(serving)),
             _closes: Closes(Arc::clone(&self.fence)),
         })
     }
@@ -274,7 +277,7 @@ pub(super) struct ApiRun {
     begins: Arc<Notify>,
     /// `None` once it was told to stop.
     stop: Option<oneshot::Sender<()>>,
-    task: Task,
+    task: Task<ServiceRuntime>,
     /// The task closes the fence as well, but not one that hangs.
     _closes: Closes,
 }

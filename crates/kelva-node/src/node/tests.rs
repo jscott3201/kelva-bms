@@ -18,7 +18,7 @@ mod looking_ahead;
 pub mod made_up_zones;
 mod metering;
 mod off_loopback;
-mod order;
+pub mod order;
 pub mod publishing;
 pub mod recording;
 mod records;

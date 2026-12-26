@@ -198,12 +198,13 @@ async fn a_stop_releases_every_claim_while_the_driver_holds_its_lock() {
 async fn stop_past_a_driver_that_does_not_answer(mut node: Node) -> (Stopped, Vec<time::Instant>) {
     let driver = node.parts.driver.as_mut().unwrap();
     let (tell, mut looks) = unbounded_channel();
-    driver.read = answered(Arc::clone(&driver.read), move |health| {
+    let hangs = move |health| {
         let (lets_go, held) = channel::<()>();
         tell.send(lets_go).unwrap();
         let _ = held.recv();
         health
-    });
+    };
+    driver.read = answered(Arc::clone(&driver.read), hangs, |copy| copy);
     let mut asked = Vec::new();
     let gives_up = async {
         while let Some(_waits) = looks.recv().await {
