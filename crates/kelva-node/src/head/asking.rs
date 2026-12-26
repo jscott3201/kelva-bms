@@ -14,7 +14,7 @@ use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
-use kelva_base::store::{Store, StoreError};
+use kelva_base::store::{ReadTables, StoreError};
 use kelva_model::revision::{ChangedBy, Digests, LastChange, last_changes};
 use kelva_model::rows::{HeadRows, RowId};
 use tokio::task::spawn_blocking;
@@ -36,14 +36,13 @@ pub const LONGEST_QUESTION: Duration = Duration::from_secs(10);
 /// [`NobodySays`]. Whoever asks goes on as with [`ChangedBy::NobodyCanSay`](kelva_model::revision::ChangedBy::NobodyCanSay),
 /// and says why.
 pub async fn who_changed(
-    store: &Store,
+    store: &impl ReadTables,
     head: &Digests,
     rows: Vec<RowId>,
 ) -> Result<BTreeMap<RowId, LastChange>, NobodySays> {
     let (store, head) = (store.clone(), head.clone());
     let question = move || {
-        let mut writer = store.writer(&TABLES)?;
-        writer.read(|moment| {
+        store.read_tables(&TABLES, |moment| {
             let answers = last_changes(moment, &head, &rows)?;
             let answers = answers.into_iter().map(|(row, last)| (row.clone(), last));
             Ok(answers.collect())
@@ -66,7 +65,7 @@ pub async fn who_changed(
 /// [`NobodySays`]. The zone of the head stays then, as with `None` for
 /// [`Wanted::of`](crate::configuration::Wanted::of), and the start says why.
 pub async fn who_set_the_zone(
-    store: &Store,
+    store: &impl ReadTables,
     file: &Configuration,
     head: &HeadRows,
 ) -> Result<Option<LastChange>, NobodySays> {

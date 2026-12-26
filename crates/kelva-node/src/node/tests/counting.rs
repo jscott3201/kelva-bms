@@ -41,7 +41,7 @@ async fn start_of_a_sample(node: &Running) -> u64 {
 }
 
 /// Every file beside the store and the store itself, with what is in it.
-fn files(building: &Building) -> BTreeMap<String, Vec<u8>> {
+pub fn files(building: &Building) -> BTreeMap<String, Vec<u8>> {
     let folder = fs::read_dir(building.store().parent().unwrap()).unwrap();
     let files = folder.map(|file| {
         let file = file.unwrap();
