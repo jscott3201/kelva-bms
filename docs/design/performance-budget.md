@@ -47,13 +47,13 @@ The design load is what a class must carry for 30 days with every budget below m
 | Shadow instances at once | 40 | 200 | 800 |
 | Distinct program revisions loaded | 300 | 600 | 1,000 |
 | History: series recorded | 5,000 | 25,000 | 100,000 |
-| History: average samples a second | 42 (one a point every 2 min) | 420 (one a minute) | 1,700 (one a minute) |
+| History: samples a day, on average | 3.6 million (one a point every 2 min, about 42 a second) | 36 million (one a minute, about 417 a second) | 144 million (one a minute, about 1,667 a second) |
 | History: burst for 10 s | 1,000/s | 5,000/s | 20,000/s |
 | Timed fast capture (commissioning) | 50 points at 1 s | 200 points at 1 s | 500 points at 1 s |
 | Workspace sessions at once | 10 | 25 | 50 |
 | Agent sessions at once | 2 | 5 | 10 |
 
-The samples a second are what the recorder writes. Devices have to change more often than that, because a reader that polls misses a change between two reads, a meter is recorded every 15 minutes, and a point that stands still is written once a heartbeat ([histories.md](histories.md)). So a run at a design load reads the figure from the recorder's own count and chooses its file of change rates to reach it (design lead, 2026-12-24, AIO-395, AIO-400).
+The samples a day are what the recorder writes. Devices have to change more often than that, because a reader that polls misses a change between two reads, a meter is recorded every 15 minutes, and a point that stands still is written once a heartbeat ([histories.md](histories.md)). So a run at a design load reads the figure from the recorder's own count and chooses its file of change rates to reach it (design lead, 2026-12-24, AIO-395, AIO-400).
 
 The engine is not what limits these counts. The limits are memory, flash writes, startup time and, outside the node, the field networks: a BACnet MS/TP trunk behind a router answers a few requests a second, so 100 devices on MS/TP take minutes to read in full whatever box the node runs on.
 
@@ -67,7 +67,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | --- | --: | --: | --: | --- | --- |
 | Node memory, steady (resident) | 1 GB | 4 GB | 12 GB | Derived: the edge sum below, with room | v0.6 Command (AIO-400) |
 | Node memory, peak | 1.75 GB | 6 GB | 16 GB | Derived: steady plus the peak extras below | v0.6 Command (AIO-400) |
-| Assistant memory, resident, when installed ([assistant-process.md](assistant-process.md)) | 512 MB | 512 MB | 512 MB | Chosen: the unit's default ceiling, and on the edge class its highest; a model on the box is refused on the edge class | v0.11 Agents (AIO-779) |
+| Assistant memory, resident, when installed ([assistant-process.md](assistant-process.md)) | 512 MiB | 512 MiB | 512 MiB | Chosen: the unit's default ceiling, and on the edge class its highest; a model on the box is refused on the edge class | v0.11 Agents (AIO-779) |
 | Scan threads, all together | 0.5 core | 0.5 core | 1 core | Chosen, and a box setting ([runtime-host.md](runtime-host.md), “Processor budget”) | v0.10 Sequences |
 | Whole node, mean over a day | 25 % of all cores | 25 % | 25 % | Chosen | v0.6 Command (AIO-400) |
 | Whole node, worst minute (daily seal aside) | 60 % | 60 % | 60 % | Chosen | v0.6 Command (AIO-400) |
@@ -101,14 +101,14 @@ The never-above lateness of a quarter period is the engine’s frame continuity 
 
 ### Terms
 
-- **Resident memory** is the node process’s resident set size (RSS) as the kernel reports it, sampled once a second. Peak is the highest sample of the whole run. Steady is the mean of the samples after the first hour at the load, because a start settles in that time; the budget file holds that hour as a figure. It is not the container’s or control group’s memory figure, which also counts the page cache. RSS leaves out the files in `/run/kelva`, which live in a RAM file system, while the memory sum above includes those memory-held snapshots: a run adds them.
+- **Resident memory** is the node process’s resident set size (RSS) as the kernel reports it, sampled once a second. Peak is the highest sample of the whole run. Steady is the mean of the samples in the hours that count (“Which rows are due in a run”), without the first of these hours after each start of the process, because a start settles in that time; the budget file holds that hour as a figure. It is not the container’s or control group’s memory figure, which also counts the page cache. RSS leaves out the files in `/run/kelva`, which live in a RAM file system, while the memory sum above includes those memory-held snapshots: a run adds them.
 - **Point read in the workspace** is timed at the API: from the request that the workspace makes for a point to the end of the answer, on the box itself. What the browser and the network add is not in it, and the report says so.
 - **Logical writes** are the bytes the node’s writers hand to files: SQLite pages written to the write-ahead log and again at checkpoint, Parquet and rollup files, snapshot files and logs. The resource meter counts them per writer (AIO-394), and each of its readings says whether it is counted, estimated or at most: SQLite says only how many pages of the log a checkpoint has dealt with, so what the checkpoint writes is at most that. The node logs the readings at its start, once an hour and at an orderly stop, and a run takes the difference of two lines. A run also reads the kernel’s per-process count of bytes sent to storage, beside the meter’s count; it is not always at least the logical figure, because a page rewritten before writeback counts once.
 - **Device bytes** are what the flash itself writes after its own write amplification. They are a separate figure, read from the drive’s counters on real hardware only. The endurance arithmetic below links the two.
 
 ### Edge memory, line by line
 
-The 1 GB steady budget is the sum below. It leaves 7 GB of an 8 GB box for Linux and its page cache, which SQLite and the Parquet reads lean on. With the assistant installed, its 512 MB ceiling leaves 6.5 GB, and its run records (256 MB by default) count in the disk and daily write rows ([assistant-process.md](assistant-process.md)).
+The 1 GB steady budget is the sum below. It leaves 7 GB of an 8 GB box for Linux and its page cache, which SQLite and the Parquet reads lean on. With the assistant installed, its 512 MiB ceiling leaves 6.5 GB, and its run records (256 MB by default) count in the disk and daily write rows ([assistant-process.md](assistant-process.md)).
 
 | Part | Steady budget | Basis |
 | --- | --: | --- |
@@ -242,7 +242,7 @@ The 200 MB for the site model and its Oxigraph graph is a guess. If AIO-205 meas
 
 ## What the bench must prove at each milestone
 
-Each tag that the table below gives a budget run (v0.6, v0.8.1, v0.10, v0.11 and v0.12) needs a recorded bench run that meets the rows due by then, on the class named. A row that falls due at a release without such a run, as at v0.3 and v0.7.1, is shown there by the tests or the measurement of the issue that its “First checked” names, and the next budget run holds it too. The rows due are kept per class in a budget file in the repository, `bench/budgets/<class>.json` (AIO-396), which the soak run reads. The field stays simulated, as decided; the boards are compute hardware the node runs on, not field gear. Three bench tools come first, each with its issue: a **resource meter** inside the node, for memory per part and bytes written per writer (AIO-394), with frame lateness and flash life in v0.3 (AIO-1100); a **scale bench** that serves simulated BACnet devices with realistic change rates, up to 2,000 devices for the server class (AIO-395); and a **budget file** per class in the repository that a soak run is checked against (AIO-396). A run of a build without the resource meter measures the process from outside: resident memory and the kernel’s count of bytes written (“Terms”). The meter's bytes of the node store's log are exact as long as no change was larger than SQLite's page cache holds, and it says `estimated` once one was, because such a change writes some pages more than once.
+Each tag that the table below gives a budget run (v0.6, v0.8.1, v0.10, v0.11 and v0.12) needs a recorded bench run that meets the rows due by then, on the class named. A row that falls due at a release without such a run, as at v0.3 and v0.7.1, is shown there by the tests or the measurement of the issue that its “First checked” names, and the next budget run holds it too. The rows due are kept per class in a budget file in the repository, `bench/budgets/<class>.json` (AIO-396), which the soak run reads. The field stays simulated, as decided; the boards are compute hardware the node runs on, not field gear. Three bench tools come first, each with its issue: a **resource meter** inside the node, for memory per part and bytes written per writer (AIO-394), with frame lateness and flash life in v0.3 (AIO-1100); a **scale bench** that serves simulated BACnet devices with realistic change rates, up to 2,000 devices for the server class (AIO-395); and a **budget file** per class in the repository that a run is checked against (AIO-396), with the reader of a node's log (AIO-1266) and the runner (AIO-1268), all three in v0.6 (owner, 2026-12-26). A run of a build without the resource meter measures the process from outside: resident memory and the kernel’s count of bytes written (“Terms”). The meter's bytes of the node store's log are exact as long as no change was larger than SQLite's page cache holds, and it says `estimated` once one was, because such a change writes some pages more than once.
 
 | Milestone | What the bench proves | Where | Passes when |
 | --- | --- | --- | --- |
@@ -264,16 +264,22 @@ Each tag that the table below gives a budget run (v0.6, v0.8.1, v0.10, v0.11 and
 - **`not_set`** is a row without a limit for the class. It stands in the file with neither a limit nor a `due`, because a row that is missing is refused.
 - **How long a run has to be.** The file says for each row how many hours at the load the run needs at least.
   - 24 hours for a row that is read over the whole run: memory, processor, the writes of a day, disk, frame lateness and heat.
-  - 30 hours for the daily seal and for the sealed history of a year, which is what one day sealed, times 365. Both need a day that was at the load from one UTC midnight to the next, and a day closes only 6 hours after its end ([histories.md](histories.md), “Sealed files”). The seal of a part of a day is no measurement.
+  - 30 hours for the daily seal and for the sealed history of a year, which is what one day sealed, times 365. Both need a day that was at the load from one UTC midnight to the next, with no planned disturbance in it, and a day closes only 6 hours after its end ([histories.md](histories.md), “Sealed files”). The seal of a part of a day is no measurement.
   - None for every other row. Those are events and timings, and a run of any length shows them if they came up in it.
 - **A run below the design load does not pass,** whatever its rows say. The file gives each line of the class's design load the release from which a run has to carry it. The report names each line that fell short, with what the run had.
   - From `0.3.0`: enabled points, field devices and change of value subscriptions.
-  - From `0.6.0`: fault rules, the series recorded and the average samples a second.
+  - From `0.6.0`: fault rules, the series recorded and the samples a day.
   - From `0.10.0`: active sequences with their two shares, shadow instances and program revisions.
   - From `0.11.0`: workspace and agent sessions.
   - From `0.12.0`: field networks, the burst and the timed fast capture.
   - In the two larger classes no line comes before `0.10.0`, and the sessions come with `0.12.0`.
-- **What counts as inside.** A figure that equals its limit is inside. Where the table gives a range, as for the sealed history of a year, its upper end is the limit. GB and MB are decimal here: 10^9 and 10^6 bytes.
+- **When the load is judged.** Only in the hours that count: the whole run but its planned disturbances. Those are what the run's plan names, such as a start, a stop or a scenario. Each lasts from its beginning until the load stands again, and at most until an hour after its cause is over. The report lists each one with its times. The file holds the figures of this rule.
+  - A count, such as points, devices, rules or sessions, is what the node has running and not what it was asked for. It falls short when it was below its line for more than one hundredth of the hours that count.
+  - The samples a day are the mean over the hours that count.
+  - The burst has to be reached once, for its 10 s, and the timed fast capture once, for an hour. A run that has to carry them makes both, at the larger loads too.
+  - A field network that was left out by name when the run started does not count as short. The points and devices of the load are then on the other networks.
+  - Steady memory, processor load and frame lateness are read in the hours that count. Every other row is read in the whole run, or in the days that the run's plan names for it.
+- **What counts as inside.** A figure that equals its limit is inside. Where the table gives a range, as for the sealed history of a year, its upper end is the limit. GB and MB are decimal here: 10^9 and 10^6 bytes. A MiB is 2^20 bytes.
 - **A row that is due** is green when it was measured and is inside its limit. In every other case it is red, and one red row fails the run. A row counts as “not measured” when the run was too short for it or its event did not come up. The report still shows a figure that there is.
 - **A row that is not due** is neither. The report lists it by name with the release from which it is due, and with its figure where there is one. A figure over its limit is marked “over, not due” and stands in the summary: it does not fail the run, and it is a finding.
 - **Where it ran.** A run says whether it is on the reference box or on a stand-in, and there is no default for that either. A row with `reference_box` is due only on the reference box, and there for every release. In the files of the edge and industrial PC classes, a row that a virtual machine shows only for another processor or disk has the mark `stand_in` (“The edge stand-in is a cloud virtual machine” lists them). A report from a stand-in shows that mark beside the result, green or red. The server class has no such row, because a virtual machine is its reference.
@@ -312,7 +318,7 @@ Everything that is commanded is modelled. A network that cannot be served when t
 | Days | What happens |
 | --- | --- |
 | 0 | Install, setup, scan, publish, and the programs started |
-| 1 to 14 | Nothing is disturbed. People (scripted clients of the API, but for the operator's day), schedules and agents use the node, and the plants' fault scripts run. The rows for a day and for growth are read here |
+| 1 to 14 | Nothing is disturbed. People (scripted clients of the API, but for the operator's day), schedules and agents use the node, and the plants' fault scripts run. Once between days 4 and 10, the simulator changes enough subscribed points for the burst of the design load, and once, on another of these days, a person starts its timed fast capture for an hour. The rows for a day and for growth are read here |
 | 15 to 26 | The scenarios marked D below, one at a time, with at least 12 quiet hours after each, at times of day that the run's seed chooses |
 | 27 to 30 | Nothing is disturbed. The node's mean resident memory is at most 5 % above that of days 11 to 14, as day 14 is at most 5 % above day 3 (a proposal, set again from the 7-day run of v0.8.1). Bytes written stay in their budget row, and each table inside the bound that its note gives |
 
