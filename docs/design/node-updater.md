@@ -244,10 +244,15 @@ The updater itself never opens the store: every step on node data runs as `kelva
   against the fixed fields and events of the supervision note (`start`, `opened` with the store's start counter,
   `intent` for a planned restart, `end`, `cleared`); a line that fails is counted, and a log that fails as a whole
   counts as unhealthy;
-- `/run/kelva/health.json`, at most 16 KiB with a fixed schema: store open, the node's own call to its API (`/healthz`) answered `ok` (three missed in a row, 10 s each, count as unhealthy),
+- `/run/kelva/health.json`, at most 16 KiB with a fixed schema: store open, the node's own call to its API (`/healthz`) answered `ok` (three missed in a row, 10 s each, count as unhealthy; a node that opens no listener on purpose, because no interface has the management role, says that instead, and it counts as healthy),
   clock trusted, the state of both stop switches (written at once when one changes), each driver network back to its pre-update link state, each deployment back to its state or the one
   requalification gave it, and the store's published head revision (read before a switch's stop). A file older than
   60 seconds counts as unhealthy.
+
+**While the store waits for a person** (design lead, 2026-12-26, AIO-1275; [configuration-identity.md](configuration-identity.md),
+“A store that starts in another box”), `health.json` says so, and the window stands still. That is neither healthy nor unhealthy: going
+back would only wait again, and a build that has never been allowed to command has shown nothing yet. The updater keeps `window.json` open
+meanwhile, and `previous` and `pre-update/` stay. When the wait has ended, the window goes on with what is left, 5 minutes at least.
 
 **How the node knows of a window** (design lead, 2026-12-25, AIO-546). The updater writes `/run/kelva-updater/window.json` before it
 takes the hold away and starts a build, and the window unit writes it again when it opens the window. It has the kind (`health`, `return`,

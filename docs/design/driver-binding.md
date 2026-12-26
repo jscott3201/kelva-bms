@@ -387,7 +387,7 @@ At the site this design aims at, a BMS is already the BACnet client of every con
 
 ### Joining the network
 
-- **A unique device instance, checked.** The node’s own Device object instance is configured, and the node sends a Who-Is for it before it goes online. It refuses to start the network if another device answers.
+- **A unique device instance, checked.** The node’s own Device object instance is configured, and the node sends a Who-Is for it before it goes online. If another device answers, the node does not announce itself and serves nothing on that network, and it raises a device event; its own reading goes on (AIO-191; corrected 2026-12-26, this line said that the network does not start). If the one that answers is a node of the same site, a node that starts also commands nothing and releases nothing until an administrator confirms ([configuration-identity.md](configuration-identity.md), “A store that starts in another box”; AIO-1275).
 - **Foreign device, not a second BBMD.** On a routed IP site the node registers as a foreign device with the existing BBMD. It does not act as a BBMD or a router unless a person turns that on.
 - **A minimal device.** The node answers as a BACnet device with a Device object and what a client needs to receive notifications. It serves none of its points in the first release (owner decision 5); serving them, and the Load Control object that demand response needs later, are designed with the coexistence note (AIO-19).
 - **No MS/TP in the first release.** The node reaches MS/TP devices through the routers already on site. It does not take a serial port on a trunk. A serial port on a trunk comes in a later release (owner decision 2).

@@ -24,7 +24,8 @@ lead moves the rules in when the release opens.
   its store opens; console only), site configuration (revisioned,
   one stream with section digests), secrets (encrypted, referenced by id) and operating state. The
   store is the authority; the site directory of JSON files is a two-way view.
-- A restored node starts with automation stopped and writes off until an administrator resets them.
+- A restored node starts with automation stopped and writes off until an administrator resets them. From v0.6 a store in
+  another box, or beside another node of its site, commands and releases nothing until one confirms (AIO-1275).
 - Packaged for x86_64 and arm64 Linux, systemd with a watchdog. HTTPS on the management interface
   only, BACnet/IP on the field interface; no plain HTTP, no metrics port, nothing outbound required,
   no telemetry ever. The update check is off by default.
@@ -61,11 +62,11 @@ lead moves the rules in when the release opens.
   store guard inside the window, it is parked and the core runs on. Silence at the store counts for the back-off alone.
   A second thread of one service that hangs at the same time parks it; the API and the log writer may have three. A helper opens the
   connection and starts the thread. A start that hangs on the store is no failure and gets no second helper. A
-  replacement never calls `Store::open`. The API is never parked, by anybody: back-off
+  replacement never calls `Store::open`. From v0.6 a start of the node goes on when its API cannot open (AIO-1273), and `/var/lib/kelva/lifecycle/node.lock` lets one node of a box reach real equipment: it names that node's store, only a person takes the name out, and a node on loopback needs none (AIO-1274). The API is never parked, by anybody: back-off
   to 60 s, and the node keeps its socket and the count of its commands. Only its starts that hang count toward the
   three; a task that keeps a worker stops no start. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
   The core runtime is judged by its heartbeat, 10 s from when its task is started, and its silence is a core fault. Services are passed
-  over while the newest wake-up has not run. A service runtime on which no wake-up at all has run for 30 s, whatever its heartbeat says, is given up and built anew, three hanging at most; the process goes on. A frozen
+  over while the newest wake-up has not run. A service runtime on which no wake-up at all has run for 30 s, whatever its heartbeat says, is given up and built anew, on a thread of its own and never on the supervisor's, three hanging at most (from v0.4, AIO-1165; until then a line at ERROR says it and the API stays away); the process goes on. A frozen
   service never stops automation: such ends do not count toward the restricted start (owner);
   a panic of a core part always counts. Its services start on the new one; one with its own thread (recorder, log
   writer, schedule evaluator) is not touched. Each start of the API or of a service that commands gets its own handle to command
@@ -83,12 +84,13 @@ lead moves the rules in when the release opens.
   the node. In a restricted start, record the stop and run the release sweep with only the driver
   write half running, before collection, the scan threads and the services; no start-up grace. The
   unit never gives up restarting. The start log is hostile input to its root reader. From v0.6 a start that is refused for
-  the node file, the head, the zone data or a taken port releases the claims from before first, but not in an update's health window,
+  the node file, the head or the zone data releases the claims from before first, but not in an update's health window,
   which the updater's `/run/kelva-updater/window.json` names (AIO-1264). So the unit has no `ExecStartPre=` check.
 - Core and services run on two Tokio runtimes; the console socket is on the core one. The ping goes out only
   while every core child shows progress, or a stop is inside its four minutes.
 - Before each step of a start the node asks systemd for that step's limit and 5 s more, in the one function that
-  gives a step its limit. `READY=1` goes out once, when the start is through.
+  gives a step its limit. `READY=1` goes out once, when the start is through, and no ping before it. `READY=1`, `STOPPING=1` and a start's
+  request stay due until sent. A stop's first message has `STOPPING=1`, a ping and a request; nothing goes out after its end or limit.
 - The node heartbeat object advances only when the watchdog ping goes out.
 - The API and the log writer are never parked or stopped by a person (`part_not_stoppable`). The log writer: after three abandoned
   threads that hang at one time it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.

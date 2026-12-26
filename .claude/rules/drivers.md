@@ -48,7 +48,7 @@ wins: tell the lead so this file is corrected.
 - A replaced device suspends its bindings and automation writes until a person confirms. While another
   device answers at the address, every point is down and every write is refused, a person's included.
 - Beside an existing building management system (BMS): talk directly to controllers, use the BMS only for BMS-only
-  points, a checked unique device instance, foreign device rather than BBMD, paced requests, scoped
+  points, a checked unique device instance (a clash stops serving, not reading; a start beside another node of the site waits), foreign device rather than BBMD, paced requests, scoped
   scans, no configuration writes outside device actions and engineering writes, both off unless enabled
   for that device, duplicate sources flagged.
 - The node serves only a minimal BACnet Device object in v1.
