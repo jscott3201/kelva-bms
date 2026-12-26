@@ -102,6 +102,11 @@ self_test() {
   check 'rust=false web=false' .claude/skills/kelva-gate/SKILL.md
   check 'rust=true web=false' crates/kelva-points/src/lib.rs
   check 'rust=true web=false' crates/kelva-api/README.md
+  # The settings: the test that writes the file runs in the Rust lane, and what holds the guide's list to it in
+  # hygiene, which has no lane.
+  check 'rust=true web=false' crates/kelva-base/src/settings/register.rs
+  check 'rust=true web=false' crates/kelva-base/settings-register.json
+  check 'rust=false web=true' guide/src/content/docs/configure/settings.md
   check 'rust=true web=true' crates/kelva-api/openapi.json
   check 'rust=true web=false' bench/crates/kelva-bench-device/src/lib.rs
   check 'rust=true web=false' bench/crates/kelva-bench-device/README.md docs/testing.md

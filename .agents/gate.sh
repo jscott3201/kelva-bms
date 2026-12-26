@@ -14,7 +14,8 @@
 #                                   it stops early, the exceptions from the check of clock reads, the one
 #                                   place with unsafe code, the files that may have the raw value of a
 #                                   secret or a personal value, the place of the files that only tests use,
-#                                   the design index; needs no toolchain and no network
+#                                   the design index, the guide's list of the settings; needs no toolchain
+#                                   and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -85,6 +86,8 @@ hygiene() {
   python3 scripts/check-test-modules.py
   python3 scripts/check-journal-kinds.py
   python3 scripts/check-design-index.py
+  python3 scripts/check-settings-reference.py --self-test
+  python3 scripts/check-settings-reference.py
 }
 
 rust_lint() {

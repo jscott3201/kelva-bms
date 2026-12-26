@@ -43,7 +43,7 @@ what Kelva does now, not why it was designed that way.
    never the only one.
 7. **Concepts are explained once,** on their Product page, and linked from everywhere else.
 8. **Reference is generated.** API operations and settings come from the OpenAPI file and the
-   config schema, never retyped ("The reference of the API", below).
+   settings register, never retyped ("The reference of the API" and "The list of the settings", below).
 9. **No internals, no history.** The guide says what Kelva does now.
 10. **Units and defaults always.** Every value names its unit, its default and its allowed range.
 11. **No site data.** A page is the same on every node: nothing from a site, its devices or its people
@@ -79,6 +79,25 @@ The build stops at anything in the document that the script does not know, and n
 to write for it, so that no page leaves out a part of the API unnoticed. `npm test` checks the script: it adds, changes and
 removes each part of the document, and a page has to show the difference or the build to stop. The document
 itself is in the guide too, as `/openapi.json`.
+
+## The list of the settings
+
+The table in `src/content/docs/configure/settings.md` has a row for each setting that the node declares in
+`crates/kelva-base/src/settings/register.rs`. After a change there, write two files anew, in this order:
+
+```bash
+KELVA_WRITE_SETTINGS_REGISTER=1 cargo nextest run -p kelva-base the_file_with_the_settings
+python3 scripts/check-settings-reference.py --write
+```
+
+The second command writes the default, the bounds and the safer direction of each row, and adds and removes rows. It prints
+the words of a row that it removes, so that you can put them back when a setting only has another name. The words
+below the name of a setting are yours, and it leaves them as they are. Say there what the setting is, for somebody who
+runs a building, and whether it can be changed. A new row is refused until it has them. They have no `|`, which the
+command would take for the end of the cell.
+
+The gate compares the page with the register, and names each setting that differs. It does not read sentences: when a
+default changes, look for the old one on other pages too.
 
 ## The examples of the API are tested
 

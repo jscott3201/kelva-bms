@@ -1,6 +1,7 @@
 //! What the register declares, what it refuses, and the rules that every row of it keeps.
 
 mod checking;
+mod listed;
 mod rules;
 mod supervision;
 
