@@ -154,8 +154,8 @@ user guide, and run the scripts that choose the lanes, name the Rust caches, dec
 a commit's guide may be published, and the ARM64 run's check of the commit it tests. Do not restate its commands in another document: point at the script. Its
 parts (`hygiene`, `rust`, `web`, `rust` split as `lint` and `test`, and `clocks`, which `lint` ends with) can be
 run alone while you work.
-Two more are left out of a whole run: `coverage` measures what the tests reach and checks nothing, and
-`pages` builds the user guide for GitHub Pages.
+Three more are left out of a whole run: `coverage` measures what the tests reach and checks nothing, `loads`
+checks the simulated devices of the bench's design loads, and `pages` builds the user guide for GitHub Pages.
 Change a gate command in the script; the workflow only chooses which part a job runs, and `scripts/ci-lanes.sh`
 which lanes a change needs. A failing gate is fixed at its cause, never by weakening the gate.
 

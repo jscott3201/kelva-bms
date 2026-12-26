@@ -12,6 +12,7 @@ use bacnet_transport::bvll::decode_bip_mac;
 use bacnet_types::error::Error;
 use kelva_bench_load::mix::Mix;
 use kelva_bench_load::plan::Plan;
+use kelva_bench_load::rate;
 use serde::Serialize;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -22,9 +23,13 @@ use crate::cost::{peak_memory, processor_time};
 use crate::device::{Device, FIRST_INSTANCE, Made};
 use crate::link::on_a_free_port;
 use crate::list::Place;
+use crate::reader::{Found, Reader};
 
 #[cfg(test)]
 mod tests;
+
+/// A generator that keeps up makes no change later than this after its time.
+const KEEPS_UP_WITHIN: f64 = 1.0;
 
 /// What to run.
 #[derive(Clone, Debug)]
@@ -64,6 +69,10 @@ pub struct Report {
     pub latest_change_seconds: f64,
     /// What the generator itself took of the machine.
     pub generator: Cost,
+    /// What the reader took, when the run was checked. Without it, a reader that failed has its time in the
+    /// generator's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reader: Option<ReaderCost>,
 }
 
 /// The changes of one class, on all devices together.
@@ -79,21 +88,40 @@ pub struct ClassReport {
     pub due: u64,
     /// How many changes the devices made. A run in which it is not `due` has no report.
     pub made: u64,
+    /// Whether `made` is what `configured` gives on average, by [`rate::holds`].
+    pub holds: bool,
+    /// How many changes the reader saw, when the run was checked: a value that was another one than the value before.
+    /// It is less than `made`, because the reader comes to the last device after ten seconds and reads a point less often
+    /// than some change. Nothing is judged by it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<u64>,
 }
 
 /// What the generator took, by the count of the operating system.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Cost {
-    /// Processor time until every device had answered.
+    /// Processor time until every device had answered. The start of the reader is in it, when the run is checked: about a
+    /// millisecond, also of a thread that is not the reader's.
     pub start_cpu_seconds: f64,
-    /// Processor time from there to the end. What readers ask of the devices is in it.
+    /// Processor time from there to the end. What readers ask of the devices is in it, and what the reader of a run
+    /// that is checked takes itself is not.
     pub run_cpu_seconds: f64,
-    /// The most memory that was resident at one time.
+    /// The most memory that was resident at one time. When the run is checked, that of the reader is in it, because
+    /// the system does not tell the memory of two threads apart.
     pub peak_memory_bytes: u64,
 }
 
+/// What the reader of a run that is checked took, by the count of the operating system.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReaderCost {
+    /// The processor time of its thread from the first request to the end.
+    pub cpu_seconds: f64,
+}
+
 /// Runs the devices until the length is over or `stop` is ready. `ready` gets their places once all of them answer,
-/// and the points begin to change after it.
+/// and the points begin to change after it. When the run is to be checked, it gives the places as a reader finds them.
+///
+/// Beside the report come the mistakes that the check found, a sentence for each. Without a check there are none.
 ///
 /// # Errors
 ///
@@ -102,8 +130,8 @@ pub struct Cost {
 pub async fn run(
     settings: &Settings,
     stop: impl Future<Output = ()>,
-    ready: impl FnOnce(&[Place]) -> Result<(), String>,
-) -> Result<Report, String> {
+    ready: impl FnOnce(&[Place]) -> Result<Option<Vec<Place>>, String>,
+) -> Result<(Report, Vec<String>), String> {
     let at_first = processor_time()?;
     // Not needed before the end. A system that does not say it ends the run here, and not after a month.
     peak_memory()?;
@@ -113,12 +141,26 @@ pub async fn run(
         () = &mut stop => return Err("told to stop before every device had answered".to_owned()),
         started = start(settings) => started?,
     };
-    ready(&places_of(&devices))?;
+    let mut findings = Vec::new();
+    let reader = match ready(&places_of(&devices))? {
+        Some(listed) => Some(reader(settings, &devices, listed, &mut findings).await?),
+        None => None,
+    };
     let at_begin = processor_time()?;
+    if let Some(reader) = &reader {
+        reader.begin();
+    }
     let (until, ended) = change(settings, devices, &asker, stop).await?;
+    let read = match reader {
+        // Every device still answers.
+        Some(reader) => Some(reader.end().await),
+        None => None,
+    };
+    let of_reader = read.as_ref().and_then(|read| Some(read.as_ref().ok()?.1));
+    let run = processor_time()?.saturating_sub(at_begin);
     let generator = Cost {
         start_cpu_seconds: at_begin.saturating_sub(at_first).as_secs_f64(),
-        run_cpu_seconds: processor_time()?.saturating_sub(at_begin).as_secs_f64(),
+        run_cpu_seconds: without(run, of_reader).as_secs_f64(),
         peak_memory_bytes: peak_memory()?,
     };
     let mut made = Vec::new();
@@ -127,7 +169,86 @@ pub async fn run(
         stopped.map_err(|error| place.failed(format!("does not stop: {error}")))?;
         made.push((place, of_device));
     }
-    report(settings, until, made, generator).await
+    let mut report = report(settings, until, made, generator).await?;
+    if let Some(read) = read {
+        findings.extend(judge(&mut report, read));
+    }
+    Ok((report, findings))
+}
+
+/// Puts what the reader gave into the report, and gives what is wrong with the run. A reader that failed is.
+fn judge(report: &mut Report, read: Result<(Found, Duration), String>) -> Vec<String> {
+    let mut findings = mistakes(report);
+    match read {
+        Ok((found, time)) => {
+            findings.extend(found.findings);
+            let cpu_seconds = time.as_secs_f64();
+            report.reader = Some(ReaderCost { cpu_seconds });
+            for (class, seen) in report.classes.iter_mut().zip(found.changes) {
+                class.seen = Some(seen);
+            }
+        }
+        Err(why) => findings.push(why),
+    }
+    findings
+}
+
+/// The processor time of the process without that of the reader, which is in it.
+fn without(process: Duration, reader: Option<Duration>) -> Duration {
+    process.saturating_sub(reader.unwrap_or_default())
+}
+
+/// Starts the reader for the devices in `listed`. One of the run that is not there is a finding.
+async fn reader(
+    settings: &Settings,
+    devices: &[Started],
+    listed: Vec<Place>,
+    findings: &mut Vec<String>,
+) -> Result<Reader, String> {
+    let left_out = devices.iter().filter(|(place, _)| !listed.contains(place));
+    findings.extend(left_out.map(|(place, _)| place.failed("is not in the list for readers")));
+    let counts: HashMap<_, _> = devices
+        .iter()
+        .map(|(place, device)| (*place, device.counts()))
+        .collect();
+    let watched = listed.into_iter().map(|place| {
+        let counts = counts.get(&place).cloned();
+        let counts =
+            counts.ok_or_else(|| place.failed("is in the list for readers and not in the run"))?;
+        Ok::<_, String>((place, counts))
+    });
+    let watched = watched.collect::<Result<_, _>>()?;
+    let Settings {
+        mix,
+        seed,
+        address,
+        answer_within,
+        ..
+    } = settings;
+    Reader::start(mix, *seed, *address, *answer_within, watched).await
+}
+
+/// What the numbers of a run say against it.
+fn mistakes(report: &Report) -> Vec<String> {
+    let mut mistakes = Vec::new();
+    let latest = report.latest_change_seconds;
+    if latest > KEEPS_UP_WITHIN {
+        mistakes.push(format!(
+            "the generator did not keep up: a change was made {latest:.1} s after its time"
+        ));
+    }
+    for class in report.classes.iter().filter(|class| !class.holds) {
+        let ClassReport {
+            name,
+            configured,
+            made,
+            ..
+        } = class;
+        mistakes.push(format!(
+            "the class {name} made {made} changes where the mix gives {configured:.0}"
+        ));
+    }
+    mistakes
 }
 
 type Started = (Place, Device<BipTransport>);
@@ -245,12 +366,15 @@ async fn report(
     let classes = settings.mix.classes().iter().zip(&totals);
     let classes = classes.map(|(class, &(due, made))| {
         let points = u64::from(class.points) * u64::from(settings.devices);
+        let configured = points as f64 * seconds / f64::from(class.change_every_seconds);
         ClassReport {
             name: class.name.clone(),
             points,
-            configured: points as f64 * seconds / f64::from(class.change_every_seconds),
+            configured,
             due,
             made,
+            holds: rate::holds(configured, made),
+            seen: None,
         }
     });
     Ok(Report {
@@ -261,5 +385,6 @@ async fn report(
         classes: classes.collect(),
         latest_change_seconds: latest.as_secs_f64(),
         generator,
+        reader: None,
     })
 }

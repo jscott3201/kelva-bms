@@ -1,5 +1,6 @@
 //! The list for readers: where each device answers, in a file that is there for as long as all of them do.
 
+use std::borrow::Cow;
 use std::fmt::Display;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
@@ -7,13 +8,13 @@ use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
 use bacnet_transport::bvll::encode_bip_mac;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
 mod tests;
 
 /// Where a device answers, and as whom.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub struct Place {
     /// The address, which all devices of a run share.
     pub address: Ipv4Addr,
@@ -49,9 +50,9 @@ pub struct List {
     is_written: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 struct Content<'p> {
-    devices: &'p [Place],
+    devices: Cow<'p, [Place]>,
 }
 
 impl List {
@@ -89,12 +90,23 @@ impl List {
     ///
     /// The file cannot be written. None is left behind.
     pub fn write(&mut self, devices: &[Place]) -> io::Result<()> {
+        let devices = devices.into();
         let mut text = serde_json::to_string_pretty(&Content { devices })?;
         text.push('\n');
         self.file.write_all(text.as_bytes())?;
         fs::rename(&self.unfinished, &self.path)?;
         self.is_written = true;
         Ok(())
+    }
+
+    /// The devices, as a reader finds them in the file.
+    ///
+    /// # Errors
+    ///
+    /// The file is not there, or is not as it was written.
+    pub fn read(&self) -> io::Result<Vec<Place>> {
+        let content: Content = serde_json::from_slice(&fs::read(&self.path)?)?;
+        Ok(content.devices.into_owned())
     }
 }
 

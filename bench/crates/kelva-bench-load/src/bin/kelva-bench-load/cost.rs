@@ -1,12 +1,14 @@
 //! What this process takes of the machine, by the count of the operating system, and the files that it may open.
 //!
 //! The devices are the only work of the process, but for the few requests with which it asks them whether they answer.
-//! So its cost is the generator's own, and a reader or a node beside it has its cost counted apart.
+//! So its cost is the generator's own, and a reader or a node beside it has its cost counted apart. The reader of a run
+//! that is checked is in the process, on a thread of its own, whose processor time is told apart.
 
 use std::time::Duration;
 
 use nix::sys::resource::{Resource, Usage, UsageWho, getrlimit, getrusage, setrlimit};
 use nix::sys::time::TimeVal;
+use nix::time::{ClockId, clock_gettime};
 
 #[cfg(test)]
 mod tests;
@@ -34,6 +36,17 @@ fn usage() -> Result<Usage, String> {
 pub fn processor_time() -> Result<Duration, String> {
     let time = |time: TimeVal| Duration::new(time.tv_sec() as u64, time.tv_usec() as u32 * 1000);
     usage().map(|used| time(used.user_time()) + time(used.system_time()))
+}
+
+/// The processor time that the thread which asks has used so far.
+///
+/// # Errors
+///
+/// The system does not say.
+pub fn processor_time_of_thread() -> Result<Duration, String> {
+    clock_gettime(ClockId::CLOCK_THREAD_CPUTIME_ID)
+        .map(Duration::from)
+        .map_err(|error| format!("the system does not say what the thread used: {error}"))
 }
 
 /// The most memory that this program has had resident at one time, in bytes.

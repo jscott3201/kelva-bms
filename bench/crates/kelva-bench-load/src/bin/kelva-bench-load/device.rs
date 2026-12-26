@@ -1,5 +1,7 @@
 //! One device: the BACnet server that serves its points, and what changes them.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bacnet_objects::accumulator::AccumulatorObject;
@@ -34,6 +36,30 @@ pub struct Device<T: TransportPort + 'static> {
     server: BACnetServer<Quiet<T>>,
     mix: Mix,
     plan: Plan,
+    counts: Arc<Counts>,
+}
+
+/// How many changes a device has begun and made so far, of all its points together. The first is counted before the
+/// point has its value, and the second after it was read back and each subscriber was told.
+///
+/// So who looks at the changes made, asks the device for a value, and looks at the changes begun when the answer is there,
+/// has a value that the plan had after one of those numbers or a number between them. That needs no time.
+#[derive(Debug, Default)]
+pub struct Counts {
+    begun: AtomicU64,
+    made: AtomicU64,
+}
+
+impl Counts {
+    /// The changes that the device has begun.
+    pub fn begun(&self) -> u64 {
+        self.begun.load(Ordering::SeqCst)
+    }
+
+    /// The changes that the device has made.
+    pub fn made(&self) -> u64 {
+        self.made.load(Ordering::SeqCst)
+    }
 }
 
 /// What a device did in a run.
@@ -73,12 +99,18 @@ impl<T: TransportPort + 'static> Device<T> {
             server,
             mix: mix.clone(),
             plan,
+            counts: Arc::default(),
         })
     }
 
     /// Its data link address: the IPv4 address and the port on UDP.
     pub fn mac(&self) -> &[u8] {
         self.server.local_mac()
+    }
+
+    /// What it has done so far, for who wants to know that while it changes.
+    pub fn counts(&self) -> Arc<Counts> {
+        self.counts.clone()
     }
 
     /// Makes each change of the plan when it is due, up to and including the time `end`, and returns then. The end can
@@ -118,7 +150,9 @@ impl<T: TransportPort + 'static> Device<T> {
                     }
                 }
             }
+            self.counts.begun.fetch_add(1, Ordering::SeqCst);
             self.make(change).await?;
+            self.counts.made.fetch_add(1, Ordering::SeqCst);
             made.changes[change.class] += 1;
             made.last = change.at;
             made.latest = made.latest.max(due.elapsed());

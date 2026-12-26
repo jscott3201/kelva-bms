@@ -41,6 +41,8 @@ pub struct Arguments {
     pub list: PathBuf,
     /// The address of all devices.
     pub address: Ipv4Addr,
+    /// Whether a reader of the program itself checks the run.
+    pub check: bool,
 }
 
 /// How to use the program, for `--help`.
@@ -62,13 +64,19 @@ and prints a report as JSON when it ends. Ctrl+C or SIGTERM ends it, and the rep
                     killed left it, and then you can remove it. Default: kelva-bench-load.json
   --address <ipv4>  The address of all devices, one of this machine. Default: 127.0.0.1, where only
                     this machine reaches them. No broadcast is sent from any address
+  --check           Read the devices for the whole run, as a node does, and hold every value against
+                    the plan, and the number of changes of each class against the mix. Each mistake
+                    is a line on standard error. Give a seed that was good before: a random one
+                    makes about 1 of 76 runs of edge for 60 seconds bad by chance, because one of
+                    the five classes changes too often or too seldom
   -h, --help        Print this and exit
 
 A device that no longer answers, or a point that did not take a change, ends the run with the name
 of the device. There is no report then, because a report always has every change that was due.
 
 Exit codes: 0 after a run, 1 when a device or the machine failed or a signal came before every
-device answered (there is no report then), 2 when the command line, the mix or the list was refused.
+device answered (there is no report then) or --check found a mistake (the report is there), 2 when
+the command line, the mix or the list was refused.
 ";
 
 /// Reads the command line, without the program's own name.
@@ -80,6 +88,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Asked, Str
     let mut arguments = arguments.into_iter();
     let (mut load, mut length, mut seed) = (None, None, None);
     let (mut mix, mut list, mut address) = (None, None, None);
+    let mut check = false;
     while let Some(argument) = arguments.next() {
         let name = argument.to_string_lossy().into_owned();
         let mut value = || {
@@ -104,6 +113,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Asked, Str
                     given.ok_or_else(|| format!("{name} takes a whole number from 0 to {most}"))?;
                 seed.replace(given).is_some()
             }
+            "--check" => std::mem::replace(&mut check, true),
             "--mix" => mix.replace(PathBuf::from(value()?)).is_some(),
             "--list" => list.replace(PathBuf::from(value()?)).is_some(),
             "--address" => {
@@ -135,6 +145,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Asked, Str
         mix,
         list: list.unwrap_or_else(|| "kelva-bench-load.json".into()),
         address: address.unwrap_or(Ipv4Addr::LOCALHOST),
+        check,
     }))
 }
 

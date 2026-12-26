@@ -33,6 +33,9 @@ fn the_list_is_there_as_a_whole_once_it_is_written_and_goes_with_the_run() {
         { "address": "127.0.0.1", "port": 47811, "instance": 10002 },
     ]});
     assert_eq!(content, expected);
+    assert_eq!(list.read().unwrap(), places());
+    fs::write(&path, "{}").unwrap();
+    assert!(list.read().is_err());
     drop(list);
     assert!(folder.files().is_empty());
 
