@@ -75,6 +75,7 @@ impl Runtimes {
 
 #[cfg(test)]
 mod tests {
+    use std::future::pending;
     use std::sync::mpsc::{Sender, channel};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -121,6 +122,16 @@ mod tests {
         assert_eq!(told.recv_timeout(LONG).unwrap(), "kelva-core");
     }
 
+    /// Takes a while to let go of what it has, and tells when it has done so.
+    struct TidiesUp(Sender<()>);
+
+    impl Drop for TidiesUp {
+        fn drop(&mut self) {
+            thread::sleep(LAST_WORK * 3 / 10);
+            self.0.send(()).unwrap();
+        }
+    }
+
     /// The limit of the whole stop has this time in it once.
     #[test]
     fn both_runtimes_end_within_the_last_two_seconds_whichever_of_them_hangs() {
@@ -142,17 +153,26 @@ mod tests {
             // The core has work left. It is done whatever the services do, and takes longer than half of the time.
             let (done, is_done) = channel();
             let (began_work, begins) = channel();
+            let (tidies_up, begins_too) = (TidiesUp(done.clone()), began_work.clone());
             runtimes.core.spawn_blocking(move || {
                 began_work.send(()).unwrap();
                 thread::sleep(LAST_WORK * 13 / 20);
                 done.send(()).unwrap();
             });
-            begins.recv_timeout(LONG).unwrap();
+            // This one hears of the end only when the turn of the core has come.
+            runtimes.core.spawn(async move {
+                let _tidies_up = tidies_up;
+                begins_too.send(()).unwrap();
+                pending::<()>().await;
+            });
+            for _ in 0..2 {
+                begins.recv_timeout(LONG).unwrap();
+            }
             let began = Instant::now();
             runtimes.shut_down(&Clock::system());
             let took = began.elapsed();
             assert!(took < LAST_WORK + LAST_WORK / 4, "{took:?}");
-            assert!(is_done.try_recv().is_ok());
+            assert_eq!(is_done.try_iter().count(), 2);
             // What does not hang is not waited for.
             let is_quick = !core_hangs && !services_hang;
             assert!(!is_quick || took < LAST_WORK, "{took:?}");
