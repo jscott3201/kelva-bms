@@ -157,11 +157,27 @@ services; the core keeps that rule. A child is declared once, when the node is w
 - **How often.** Three may hang at one time. After the third no new one is built until the threads of one have ended; from
   v0.6 the node restarts itself once in 24 hours for it (“Restarting the process”), because the browser, the alarms and
   demand response would otherwise stay down until a person comes. While the services are down, their claims end by the
-  lease rule above. Once a stop is asked for, no runtime is built, and the node does not restart itself for one. The
-  start of the node waits for no service. The core runtime is never replaced: its silence is a core fault. Until AIO-539
+  lease rule above. Once a stop is asked for, no runtime is built, and the node does not restart itself for one. A stop waits for the parts on a
+  runtime and for its end only inside the limits it has anyway. At a start of the node, opening the API is a step like any other: it has its
+  limit, and a start whose API cannot open is refused. The core runtime is never replaced: its silence is a core fault. Until AIO-539
   there is one runtime, so one with every worker blocked is a core fault too. Between AIO-539 and AIO-1165, both in v0.2, a
   frozen service runtime is told at ERROR after 30 s and stays as it is: the core goes on, and the API is away until a
   person restarts the node.
+- **The new runtime is built on a thread of its own,** one at a time, and the supervisor only decides on it (design lead,
+  2026-12-26, AIO-1165). Tokio ends a build with a panic when the system gives it no thread for a worker, and the build can hang then,
+  because dropping what is half built waits without a limit for the workers that already run (read in the source of 1.54.2, not
+  tried). On the supervisor's thread that would end the ping, and a frozen service would restart the node after all.
+  - A build that fails is no fault of the core. The next try has the back-off of the API, 60 s at most.
+  - Among the three counts every runtime that still has a thread: one that was given up, one whose build hangs, and what a failed build
+    has left behind. Without that, a box that is short of threads would lose a few more at each try.
+  - A runtime that is ready only after a stop was asked for is thrown away, and the stop does not wait for it.
+- **A start of the API that is under way at the replacement** belongs to one runtime. It takes the runtime and the handle to
+  command authority in one step, which the replacement cannot fall into. A start that has the old runtime is given up with it. One
+  that takes the new runtime goes on, and its handle stays open: the replacement closes the handles made for the old runtime and
+  no other (design lead, 2026-12-26, AIO-1165).
+- **Connections on a runtime that was given up** stay open and silent until its threads end. The node does not close them. A client of
+  the event stream misses the heartbeat, which comes every 15 s, and any other has its own time limit. The guide says to connect
+  again (design lead, 2026-12-26, AIO-1165).
 - **No frozen service holds up the core.** What the core and a service share is locked only inside the crate that owns
   it, for a copy in or out, never across an await and never while code of a service runs. So what was given up holds no
   lock that the core or a new service needs. A lock that hangs all the same is a core fault.
@@ -399,7 +415,26 @@ for longer after the third, the console socket (from v0.4) is the only route.
 4. **A service stall never stops the ping.** It restarts or parks the service, or replaces the service runtime.
 5. **A hang of the supervisor's own thread stops the ping, on purpose.** It sends the pings itself, and a look at the clock
    that hangs holds it, and an orderly stop with it. Then no ping goes out and no request for more time, so the service
-   manager ends the node, during a stop as well (design lead, 2026-12-24, AIO-667).
+   manager ends the node, during a stop as well (design lead, 2026-12-24, AIO-667). When the look hung before the stop was asked
+   for, that takes until the stop limit of the unit, about five minutes: the service manager takes its watchdog off when it asks for
+   the stop, and only a ping puts it back. No claim is released in that time, and the next start checks them. This is accepted: a
+   shorter limit in the unit could cut off the releases of a stop that is well, should its requests for time not arrive
+   (design lead, 2026-12-26, AIO-667).
+6. **What is said to the service manager, and when** (design lead, 2026-12-26, AIO-667). What systemd does was read in its source, versions
+   252 and 257, and not tried.
+   - The socket never blocks the supervisor, so a message can be lost when it is full. `READY=1` and `STOPPING=1` stay due and are
+     tried again at each look until they are sent. A ping may be lost, and a request for time too: a stop repeats it with
+     each ping, and a start that is cut off for want of one begins again.
+   - A start sends no ping before `READY=1`. systemd starts its watchdog at the first ping in whatever state the unit is, so a start
+     would then have the 15 s as its limit. A start that is refused or stopped sends pings from then on, as every stop does, and no
+     `READY=1` any more, also when one was still due.
+   - `STOPPING=1` goes out within a second after a stop was asked for. In a stop each request for time goes out together with a ping,
+     so a supervisor that hangs later in the stop is found after 15 s.
+   - The request for a step of a start goes out before the work of the step begins.
+   - Neither a ping nor a request goes out once the last step of a stop is through or the stop is over its limit. The process has the 15 s
+     after its last ping to end. Otherwise the supervisor could keep a process alive that hangs at its very end.
+   - The ping follows the supervisor's own judgement and has no rule of its own: it stops in the look that finds a core fault. Outside
+     a stop that same look begins to end the process, so the missing ping is only the second line, for an exit that hangs.
 
 **How each runtime is judged** (design lead, 2026-12-26, AIO-539). The two limits are constants. They are no setting, and they do
 not follow the stall limit of a part. Both are counted in looks, one second each at most, so a machine that slept ends nothing.
