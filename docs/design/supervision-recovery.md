@@ -431,7 +431,7 @@ itself:
 | A core fault, ending the process from inside; the node's own restart for frozen services, with the same exit code; and a stop that is not done after four minutes | Kept and checked at the next start (question 1) |
 | A stop for an update (console request) | Kept and checked at the next start (updater note) |
 | A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
-| A stop for a return (console request) | Claims that this build placed since the switch are released, paced; the others are kept (updater note) |
+| A stop for a return (console request) | Claims whose value was sent since the switch are released, paced; the others are kept. In the window of a restore or a rollback all are released (updater note) |
 | A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
 
 For a restore or a rollback the updater goes on only when the node tried to release every claim, which the node's `end`
@@ -788,7 +788,7 @@ stated time with claims kept, also when the part holds its lock; that a stop ask
 limits; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
 lock past the guard; an abandoned writer that wakes is refused by its generation;
 a slow commit of a service keeps its answer and trips nothing; a slow change of a core part stops nothing; a stop
-signal releases automation while a planned restart and a console stop keep every claim and a return stop releases only what the new build placed; a restricted start releases before collection starts; a driver
+signal releases automation while a planned restart and a console stop keep every claim and a return stop after an update releases only what was sent since the switch; a restricted start releases before collection starts; a driver
 that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a
 restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping; one blocked worker,
 on either runtime, stops no timer; every service worker blocked leaves claims, frames and releases running, and the API
