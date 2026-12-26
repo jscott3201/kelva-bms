@@ -16,7 +16,7 @@ The node stays one process and one binary (owner decision). Inside it:
 
 1. **Three failure classes.** The *core* fails as one and restarts the process. *Services* restart in place and, when
    they keep failing, are parked while the core runs on, but for the API and the log writer, which are never parked. When the
-   whole service runtime freezes it is replaced, and the process goes on. *Jobs* are cancelled at a deadline and never restarted.
+   whole service runtime freezes the process goes on, and from v0.4 the runtime is replaced. *Jobs* are cancelled at a deadline and never restarted.
 2. **Leases make a service restart safe.** A service that commands does it through leased claims, so a dead service's
    claims end by themselves and the field controller takes over. No service may hold a claim without an end.
 3. **One supervisor** in `kelva-node` owns every running part, with a child specification per part: class, restart
@@ -54,7 +54,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | --- | --- | --- | --- |
 | Core | Clock port, node store, command authority (ledger, releases, stop switches, lease timers), the driver write half, collection into the latest-value table, the scan threads (not the loader or the state writer, which are services), the supervisor, the console socket | The process restarts and keeps its claims | Restricted start |
 | Restartable core child | One driver network, with every task and listener it owns (the SNMP notification listener among them); one engine instance | As already defined: a network reconnects with a doubling wait (AIO-190); an instance rebuilds after a panic, and a second one within an hour parks it (AIO-663) | Network: down, points down, alarm. Instance: parked |
-| Service | The HTTP API and the workspace, which are never parked (“The API is never parked” below); the log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part_not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads that hang at one time it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it. The API goes on trying. The whole runtime frozen: given up and built anew |
+| Service | The HTTP API and the workspace, which are never parked (“The API is never parked” below); the log writer, with its own field values: restart rule always, restart limit none (it is never parked by the supervisor), back-off 1 s doubling to a cap of 60 s, and no person may park or stop it (`parts.park` and `parts.stop` refuse it with `part_not_stoppable`; `parts.restart` is allowed), since only stopping the node stops it; after three abandoned writer threads that hang at one time it is wedged: no new thread is started, records go to the system journal only, a High node alarm is raised, and only `parts.restart` or a node restart tries again; while it is down records go to the system journal, counted ([logging.md](logging.md)); alarms, history, schedules, the request service, the fault service and its recorder, journal readers and the event stream, the outbox and notifications, the model graph, energy and demand, the Haystack view, the runtime's loader and state writer | Restarted in place after a back-off | Parked with a High node alarm; the core runs on until a person unparks it. The API goes on trying. The whole runtime frozen: given up and built anew, from v0.4 |
 | Job | One API request, an export, a survey, a capture, a bundle, a graph query, one parse of an untrusted file in the parser child | Cancelled at its deadline; the caller gets a typed error | Never restarted by the node, but for a fetch from the archive target, which goes on from its last part ([histories.md](histories.md)) |
 | Plugin runner (only if a loader ships, no date) | One process per network that uses a driver plugin | Its network goes down and starts again with the driver's back-off; never a core fault, never an unclean end of the node | Its network is parked with a High node alarm until a person with the Administer node right unparks it, or the node restarts |
 
@@ -168,13 +168,20 @@ services; the core keeps that rule. A child is declared once, when the node is w
   because dropping what is half built waits without a limit for the workers that already run (read in the source of 1.54.2, not
   tried). On the supervisor's thread that would end the ping, and a frozen service would restart the node after all.
   - A build that fails is no fault of the core. The next try has the back-off of the API, 60 s at most.
+  - A build that has not come back after 30 s, counted in looks, counts as one that hangs. The next may then begin after the back-off,
+    while fewer than three hang. If it comes back after all, its runtime is thrown away without waiting for it, and it counts until
+    its threads have ended. Without a limit, one build that hangs would keep the API away until a person restarts the node.
   - Among the three counts every runtime that still has a thread: one that was given up, one whose build hangs, and what a failed build
     has left behind. Without that, a box that is short of threads would lose a few more at each try.
   - A runtime that is ready only after a stop was asked for is thrown away, and the stop does not wait for it.
-- **A start of the API that is under way at the replacement** belongs to one runtime. It takes the runtime and the handle to
-  command authority in one step, which the replacement cannot fall into. A start that has the old runtime is given up with it. One
-  that takes the new runtime goes on, and its handle stays open: the replacement closes the handles made for the old runtime and
-  no other (design lead, 2026-12-26, AIO-1165).
+- **The look that gives a runtime up closes the handles made for it,** and no other. It does so before a new one is built, and also when
+  none may be built any more. So a write that hung in the old runtime is refused whenever it comes free, also after the third
+  (design lead, 2026-12-26, AIO-1165).
+- **A start of the API that is under way then** belongs to one runtime. It takes the runtime and the handle to command authority in
+  one step, which the giving up cannot fall into, and only after it has read from the store: a start that hangs on the store
+  holds no runtime, and gets no second start beside it. A start that has the old runtime is given up with it. Until the new one is ready there is no
+  runtime to take: a start that comes to that step then ends, counts against no limit, and the next begins with the new runtime. One
+  that takes the new runtime goes on, and its handle stays open (design lead, 2026-12-26, AIO-1165).
 - **Connections on a runtime that was given up** stay open and silent until its threads end. The node does not close them. A client of
   the event stream misses the heartbeat, which comes every 15 s, and any other has its own time limit. The guide says to connect
   again (design lead, 2026-12-26, AIO-1165).
@@ -408,8 +415,8 @@ for longer after the third, the console socket (from v0.4) is the only route.
    **A start asks for time as well** (design lead, 2026-12-25, AIO-667). Right before each step of a start, the node asks for the
    limit of that step and 5 s more. The one function that gives a step its limit does it, so a new step cannot be without. Beyond
    the start limit of the unit, only a request that is still running keeps the start alive. A disk that is slow but works is
-   therefore not cut off in the middle of a start, and nobody can ask for ever: a step that hangs is refused at its own limit, and when
-   the refusal hangs too, no further request goes out and the service manager ends the node. `READY=1` goes out once, when the
+   therefore not cut off in the middle of a start, and nobody can ask for ever: a step that hangs is refused at its own limit, and the stop
+   that follows asks until its own limit at most. When the supervisor hangs, no further request goes out at all, and the service manager ends the node. `READY=1` goes out once, when the
    start is through. A start that is refused or broken off never sends it, and while it stops the parts that run already, it asks
    as a stop does.
 4. **A service stall never stops the ping.** It restarts or parks the service, or replaces the service runtime.
@@ -417,19 +424,22 @@ for longer after the third, the console socket (from v0.4) is the only route.
    that hangs holds it, and an orderly stop with it. Then no ping goes out and no request for more time, so the service
    manager ends the node, during a stop as well (design lead, 2026-12-24, AIO-667). When the look hung before the stop was asked
    for, that takes until the stop limit of the unit, about five minutes: the service manager takes its watchdog off when it asks for
-   the stop, and only a ping puts it back. No claim is released in that time, and the next start checks them. This is accepted: a
+   the stop, and only a ping puts it back. When the look hangs during a start, the start limit of the unit comes before that, which makes about six and a half. No claim is released in that time, and the next start checks them. This is accepted: a
    shorter limit in the unit could cut off the releases of a stop that is well, should its requests for time not arrive
-   (design lead, 2026-12-26, AIO-667).
+   (design lead, 2026-12-26, AIO-667). When the supervisor's thread ends during a stop, and does not hang, the pings end too and the stop
+   is cut off after 15 s. The next start then finds the claims that were not released.
 6. **What is said to the service manager, and when** (design lead, 2026-12-26, AIO-667). What systemd does was read in its source, versions
    252 and 257, and not tried.
    - The socket never blocks the supervisor, so a message can be lost when it is full. `READY=1` and `STOPPING=1` stay due and are
-     tried again at each look until they are sent. A ping may be lost, and a request for time too: a stop repeats it with
-     each ping, and a start that is cut off for want of one begins again.
+     tried again at each look until they are sent. In a start the request for the step that runs stays due in the same way: a start that
+     is cut off gets a stop signal, and the node would take that for an orderly stop and release the claims that the run before had
+     kept. A ping may be lost, and in a stop a request for time too, because the next comes with the next ping.
    - A start sends no ping before `READY=1`. systemd starts its watchdog at the first ping in whatever state the unit is, so a start
      would then have the 15 s as its limit. A start that is refused or stopped sends pings from then on, as every stop does, and no
      `READY=1` any more, also when one was still due.
-   - `STOPPING=1` goes out within a second after a stop was asked for. In a stop each request for time goes out together with a ping,
-     so a supervisor that hangs later in the stop is found after 15 s.
+   - `STOPPING=1` goes out within a second after a stop was asked for, in one message with a ping and a request for time. Alone it would take
+     the watchdog off until the next ping. systemd handles the ping last in such a message, so the watchdog is back at once. Each later
+     request for time in a stop goes out together with a ping too, so a supervisor that hangs in the stop is found after 15 s.
    - The request for a step of a start goes out before the work of the step begins.
    - Neither a ping nor a request goes out once the last step of a stop is through or the stop is over its limit. The process has the 15 s
      after its last ping to end. Otherwise the supervisor could keep a process alive that hangs at its very end.
@@ -698,7 +708,7 @@ or stopped by a person.
 | Starting | Reports ready | Running |
 | Starting | Fails or panics while starting | Backing off; it counts as a restart |
 | Running | Panics, ends unasked, goes silent past its stall limit, or trips the store guard by its own doing | Stalled, then stopping, then backing off |
-| Any but parked or stopped | Its runtime was given up | Backing off, with the cause `runtime_frozen`, until the new runtime is built, and it counts as no restart. After the third that hangs it stays there |
+| Any but parked or stopped, and but for a start that has taken no runtime yet | Its runtime was given up | Backing off, with the cause `runtime_frozen`, until the new runtime is built, and it counts as no restart. After the third that hangs it stays there |
 | Stalled | Marks progress again before it is being stopped | Running |
 | Backing off | Its wait ends | Starting |
 | Backing off | The restart limit is reached, or it was the second trip of the store guard by its own doing inside the window of the restart limit (never the API or the log writer) | Parked by the supervisor, with a High node alarm |
@@ -883,7 +893,7 @@ a slow commit of a service keeps its answer and trips nothing; a slow change of 
 signal releases automation while a planned restart and a console stop keep every claim and a return stop after an update releases only what was sent since the switch; a restricted start releases before collection starts; a driver
 that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a
 restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping; one blocked worker,
-on either runtime, stops no timer; every service worker blocked leaves claims, frames and releases running, and the API
+on either runtime, stops no timer; every service worker blocked leaves claims, frames and releases running, and from v0.4 the API
 answers again on a new runtime; with three hanging the core still goes on; a request or a schedule that was given up and
 wakes later sends no write and publishes nothing, also when its service was parked, and the same request with the same key
 is carried out by the new API; a reset of a stop switch that comes after a new trip is refused; ten failures of the API in ten minutes and it
