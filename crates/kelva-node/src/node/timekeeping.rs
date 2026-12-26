@@ -40,6 +40,8 @@ mod shared;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::trust::{BootWait, ClockDecider, ClockTrust};
@@ -52,6 +54,7 @@ use self::chip::Reader;
 use self::entries::{Change, Recalled, Steps, direction};
 use self::judge::{Chip, Clocks, Facts, Found, Judge, Kernel, Seen};
 pub(super) use self::shared::SharedWatch;
+use super::StartFailed;
 use super::entries::{Entries, Telling};
 use super::supervisor::pace::Pace;
 
@@ -168,6 +171,22 @@ enum Turn {
     Last,
 }
 
+/// Whether the first look at the clock goes on. It is for whoever waits for the step of the start that the look belongs to,
+/// and is to say what did not answer. A clone says the same.
+#[derive(Clone, Default)]
+pub(super) struct FirstLook(Arc<AtomicBool>);
+
+impl FirstLook {
+    /// Why the start ends, when this is what its step has said: it was the clock and not the disk that did not answer in
+    /// time, when the look still goes on.
+    pub(super) fn or_the_disk(&self, why: StartFailed) -> StartFailed {
+        match why {
+            StartFailed::NoAnswer(_) if self.0.load(Ordering::Acquire) => StartFailed::Clock,
+            why => why,
+        }
+    }
+}
+
 /// Looks at the clock, and says what it has found.
 pub(super) struct Watch {
     observer: Observer,
@@ -185,12 +204,14 @@ pub(super) struct Watch {
 
 impl Watch {
     /// Looks for the first time in this process. The journal in the store of `writer` has what was found before in this
-    /// boot. It may block, for [two seconds](LONGEST_READ) and for as long as the disk takes.
+    /// boot. It may block, for [two seconds](LONGEST_READ) and for as long as the disk takes. `first_look` says meanwhile
+    /// whether it is at the clock.
     pub(super) fn begin(
         timekeeping: Timekeeping,
         clock: Clock,
         boot: &BootId,
         writer: &mut Writer,
+        first_look: &FirstLook,
     ) -> Self {
         let Timekeeping {
             kernel,
@@ -207,7 +228,9 @@ impl Watch {
             has_told_why: false,
             judge: Judge::new(facts, known, began.into()),
         };
+        first_look.0.store(true, Ordering::Release);
         let (found, last) = observer.look(LONGEST_READ);
+        first_look.0.store(false, Ordering::Release);
         #[expect(
             clippy::disallowed_methods,
             reason = "the one place that decides for the node"

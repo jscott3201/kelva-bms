@@ -11,6 +11,7 @@ use super::*;
 use crate::configuration::{Wanted, rows_of, time_zone_row};
 use crate::node::StartFailed;
 use crate::node::start::LONGEST_STEP;
+use crate::node::supervisor::tests::alone;
 use crate::node::tests::building::{DEVICE, fan, id, on_each_line};
 use crate::node::tests::publishing::leave_no_site_revision;
 use crate::node::tests::site_store::SiteStore;
@@ -180,7 +181,8 @@ async fn a_rule_goes_on_with_a_new_address_or_name_and_starts_fresh_when_a_point
         let store = Store::open(&building.store()).unwrap();
         let equipment = building.configuration().site().equipment();
         let this = this_start(2, &boot("first"));
-        let found = look_for(&store, &bound(&building), equipment, this).await;
+        let (nobody, bound) = (alone(building.clock.clock()), bound(&building));
+        let found = look_for(&nobody, &store, &bound, equipment, this).await;
         let found = format!("{:?}", found.unwrap());
         let is_other = found.contains("Err(OtherInstance)");
         let is_good = found.contains("snapshot: Ok(");
@@ -326,7 +328,9 @@ async fn a_store_that_does_not_open_any_more_gives_no_state_and_the_log_says_why
     let (log, bound) = (Log::new(), bound(&building));
     let this = this_start(2, &boot("first"));
     let equipment = building.configuration().site().equipment();
-    let found = look_for(&store, &bound, equipment, this).await.unwrap();
+    let nobody = alone(building.clock.clock());
+    let found = look_for(&nobody, &store, &bound, equipment, this).await;
+    let found = found.unwrap();
     assert_eq!(found.store_error(), Some(&StoreError::Gone));
     let cause = format!("cause={}", StoreError::Gone);
     assert!(matches!(&log.with(UNREADABLE)[..], [line] if line.ends_with(&cause)));
@@ -399,7 +403,8 @@ async fn a_disk_that_does_not_say_what_it_has_of_a_rule_fails_the_start_after_th
     let began = TokioInstant::now();
     let this = this_start(2, &boot("first"));
     let equipment = building.configuration().site().equipment();
-    let look = look_for(&store, &bound, equipment, this);
+    let nobody = alone(building.clock.clock());
+    let look = look_for(&nobody, &store, &bound, equipment, this);
     let mut look = pin!(look);
     // A thread that hangs keeps Tokio's clock from going on by itself.
     let failed = loop {

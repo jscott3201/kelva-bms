@@ -1,5 +1,6 @@
 //! A building with one device, and a node that can run in it.
 
+mod listener;
 mod logged;
 
 use std::fmt::Debug;
@@ -35,12 +36,13 @@ use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio::time::sleep;
 
+pub use self::listener::Listener;
 pub use self::logged::{Lines, Log, on_each_line};
 use super::made_up_zones;
 use crate::configuration::{Configuration, check};
 use crate::node::{
-    ClaimLeft, CoreFault, Exit, Node, NotStarted, Outside, ServiceRuntime, Stopped, Timekeeping,
-    bind,
+    ClaimLeft, CoreFault, Exit, Node, NotStarted, Outside, ServiceManager, ServiceRuntime, Stopped,
+    Timekeeping, bind,
 };
 
 pub const SECOND: Duration = Duration::from_secs(1);
@@ -311,6 +313,8 @@ pub struct Building {
     pub modes: u32,
     /// Where the services of its nodes run. Without one that is where the node runs.
     pub services: Option<Handle>,
+    /// Who is told how its nodes do.
+    pub manager: ServiceManager,
     /// What somebody has edited in the file of the node: each text that is taken away, and the one in its place.
     pub edits: Vec<(String, String)>,
     /// Held while a claim is renewed. Whoever moves the clock on by more than the time of that claim takes it too, or the
@@ -354,6 +358,7 @@ impl Building {
             time: time.abort_handle(),
             modes: 0,
             services: None,
+            manager: ServiceManager::default(),
             edits: Vec::new(),
             commands: tokio::sync::Mutex::default(),
         }
@@ -580,6 +585,7 @@ address = "127.0.0.1:8080"
             connect,
             services: self.services(),
             exit: self.exits.door(),
+            manager: self.manager.clone(),
         };
         let node = Node::start(configuration, outside, asked).await?;
         Ok(Running { node, api, ask })

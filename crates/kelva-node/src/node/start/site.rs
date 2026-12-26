@@ -29,6 +29,7 @@ use crate::head::{
     self, Cleared, LONGEST_QUESTION, LONGEST_WAIT, NoHead, NobodySays, NodeFile, RunsBy,
     SaidByTheHead, ToRun, tell_altered_drafts, tell_head, tell_ignored_zone, tell_who_decided,
 };
+use crate::node::supervisor::Supervisor;
 use crate::node::{Part, StartFailed};
 
 /// To fill a draft takes four waits for a busy store at most.
@@ -55,6 +56,7 @@ impl WorkedOut {
     /// table does not.
     pub(super) async fn of(
         file: Configuration,
+        supervisor: &Supervisor,
         store: &Store,
         asked: &watch::Receiver<bool>,
     ) -> Result<Self, StartFailed> {
@@ -65,11 +67,16 @@ impl WorkedOut {
             at.check(&TABLES)?;
             at.writer(&TABLES).map(drop)
         };
-        let are_there = on_disk(Part::Store, tables).await?;
+        let are_there = on_disk(supervisor, Part::Store, tables).await?;
         are_there.map_err(StartFailed::Store)?;
         let at = store.clone();
-        let head = step(asked, move || head::read(&at)).await?;
-        let zone_set = or_stop(asked, head::who_set_the_zone(store, &file, &head)).await?;
+        let head = step(supervisor, asked, move || head::read(&at)).await?;
+        let zone_set = or_stop(
+            supervisor,
+            asked,
+            head::who_set_the_zone(store, &file, &head),
+        )
+        .await?;
         // It can read the zone data of the machine.
         let work_out = move || {
             let mut wanted = head::work_out(&file, head, &zone_set)?;
@@ -84,7 +91,7 @@ impl WorkedOut {
                 zone_set,
             })
         };
-        step(asked, work_out).await
+        step(supervisor, asked, work_out).await
     }
 
     /// The digest of the node file.
@@ -103,6 +110,7 @@ impl WorkedOut {
     pub(super) async fn publish(
         self,
         file: NodeFile,
+        supervisor: &Supervisor,
         store: &Store,
         path: &Arc<Path>,
         asked: &watch::Receiver<bool>,
@@ -111,18 +119,23 @@ impl WorkedOut {
             to_run, difference, ..
         } = self;
         let at = store.clone();
-        let cleared = step(asked, move || Cleared::of(&at, file)).await?;
+        let cleared = step(supervisor, asked, move || Cleared::of(&at, file)).await?;
         tell_altered_drafts(cleared.discarded());
-        if let Some(draft) = step(asked, move || cleared.fill(difference)).await? {
-            step(asked, move || draft.publish()).await?.tell();
+        if let Some(draft) = step(supervisor, asked, move || cleared.fill(difference)).await? {
+            step(supervisor, asked, move || draft.publish())
+                .await?
+                .tell();
         }
         let (at, path) = (store.clone(), Arc::clone(path));
-        let said = step(asked, move || SaidByTheHead::read(&at, &path, to_run)).await?;
+        let said = step(supervisor, asked, move || {
+            SaidByTheHead::read(&at, &path, to_run)
+        })
+        .await?;
         tell_head(&said);
         if let Some(ignored) = &self.ignored_zone {
             tell_ignored_zone(ignored, &self.zone_set);
         }
-        let decided = or_stop(asked, said.who_decided(store)).await?;
+        let decided = or_stop(supervisor, asked, said.who_decided(store)).await?;
         tell_who_decided(&decided);
         Ok(said.by(&decided))
     }
@@ -130,19 +143,23 @@ impl WorkedOut {
 
 /// One step at the disk, unless the node is to stop.
 async fn step<T: Send + 'static>(
+    supervisor: &Supervisor,
     asked: &watch::Receiver<bool>,
     work: impl FnOnce() -> Result<T, NoHead> + Send + 'static,
 ) -> Result<T, StartFailed> {
     go_on(asked)?;
-    let done = on_disk(Part::Store, work).await?;
+    let done = on_disk(supervisor, Part::Store, work).await?;
     done.map_err(|why| StartFailed::Head(Box::new(why)))
 }
 
-/// Waits for the answer to a question, unless the node is to stop. Nobody needs the answer then, and it can take long.
+/// Waits for the answer to a question, unless the node is to stop. Nobody needs the answer then, and it can take long. The
+/// service manager is asked for the [limit of a question](LONGEST_QUESTION) before anybody begins to answer it.
 async fn or_stop<T>(
+    supervisor: &Supervisor,
     asked: &watch::Receiver<bool>,
     answer: impl Future<Output = T>,
 ) -> Result<T, StartFailed> {
+    supervisor.begins_a_step(LONGEST_QUESTION);
     let mut asked = asked.clone();
     select! {
         biased;

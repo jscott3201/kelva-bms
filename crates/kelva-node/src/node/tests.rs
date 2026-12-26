@@ -27,5 +27,6 @@ mod remaining;
 pub mod site_store;
 mod starting;
 pub mod telling;
+mod told_to_systemd;
 pub mod watching;
 mod zone_data;

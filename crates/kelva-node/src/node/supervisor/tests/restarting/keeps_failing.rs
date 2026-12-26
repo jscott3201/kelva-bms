@@ -5,7 +5,7 @@ use super::*;
 use crate::node::entries::tests::{ByHand, last};
 use crate::node::start::TABLES;
 use crate::node::tests::building::System;
-use crate::node::timekeeping::Watch;
+use crate::node::timekeeping::{FirstLook, Watch};
 
 /// It has no limit, and may be silent for as long as any service.
 const NEVER_PARKED: ChildSpec = specs::API;
@@ -381,7 +381,13 @@ fn eight_entries_of_a_part_wait_while_the_store_says_nothing_and_the_others_and_
     system.says(true);
     let clock = told.tried.watched.clock.clock();
     let mut writer = told._store.writer(&TABLES).unwrap();
-    let watch = Watch::begin(system.timekeeping(), clock, &boot("first"), &mut writer);
+    let watch = Watch::begin(
+        system.timekeeping(),
+        clock,
+        &boot("first"),
+        &mut writer,
+        &FirstLook::default(),
+    );
     drop(writer);
     told.tried.watched.children.clock = Some(SharedWatch::of(watch));
     told.look_after(Duration::ZERO);

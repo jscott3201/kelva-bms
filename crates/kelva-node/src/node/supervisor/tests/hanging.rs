@@ -161,7 +161,9 @@ pub async fn start_with_the_loader_at(
     let (ask, asked) = watch::channel(false);
     let (clock, exit) = (building.clock.clock(), building.exits.door());
     let (core, services) = (CoreRuntime::of_this_task(), building.services());
-    let supervisor = Supervisor::start(clock, &core, &services, asked.clone(), exit).unwrap();
+    let manager = building.manager.clone();
+    let supervisor = Supervisor::start(clock, &core, &services, asked.clone(), exit, manager);
+    let supervisor = supervisor.unwrap();
     let children = Arc::clone(&supervisor.children);
     let (connect, (tell, told)) = (building.connect(), mpsc::channel());
     let outside = Outside {
@@ -177,6 +179,7 @@ pub async fn start_with_the_loader_at(
         },
         services,
         exit: building.exits.door(),
+        manager: building.manager.clone(),
     };
     let mut parts = Parts::under(supervisor);
     let configuration = building.configuration();

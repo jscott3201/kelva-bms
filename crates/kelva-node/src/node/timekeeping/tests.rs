@@ -18,6 +18,7 @@ use rusqlite::Connection;
 use serde_json::{Value as Json, json};
 
 use super::*;
+use crate::node::Part;
 use crate::node::entries::tests::ByHand;
 use crate::node::journal::Journal;
 use crate::node::start::TABLES;
@@ -45,6 +46,7 @@ struct Site {
     folder: Folder,
     system: System,
     clock: SimulatedClock,
+    first_look: FirstLook,
 }
 
 /// A process of the node on it, as far as it watches the clock. It stores its entries when it looks.
@@ -64,6 +66,7 @@ impl Site {
             folder,
             system,
             clock: SimulatedClock::starting_at(noon()),
+            first_look: FirstLook::default(),
         }
     }
 
@@ -80,7 +83,13 @@ impl Site {
         let store = Store::open(&self.folder.store()).unwrap();
         let mut writer = store.writer(&TABLES).unwrap();
         let (clock, boot) = (self.clock.clock(), boot(name));
-        let watch = Watch::begin(self.system.timekeeping(), clock.clone(), &boot, &mut writer);
+        let watch = Watch::begin(
+            self.system.timekeeping(),
+            clock.clone(),
+            &boot,
+            &mut writer,
+            &self.first_look,
+        );
         let journal = Journal::start(&store, clock.clone(), watch.trust(), boot, None);
         let (entries, by_hand) = ByHand::start(journal.unwrap().1, clock);
         Process {
@@ -292,6 +301,24 @@ fn a_step_that_came_before_the_trust_does_not_end_it_after_a_restart() {
     assert_eq!(site.bodies(STEPPED).len(), 1);
     site.system.says(false);
     assert_eq!(site.start("first").reason(), TrustReason::Kept);
+}
+
+/// The step of the start that it belongs to is at the disk before that and after it.
+#[test]
+fn a_start_that_waits_too_long_blames_the_clock_only_while_its_first_look_goes_on() {
+    let site = Site::new();
+    let blames = |look: &FirstLook| {
+        let why = look.or_the_disk(StartFailed::NoAnswer(Part::Store));
+        matches!(why, StartFailed::Clock)
+    };
+    let (tell, told) = channel();
+    let meanwhile = site.first_look.clone();
+    site.system
+        .after_an_answer(move || tell.send(blames(&meanwhile)).unwrap());
+    let before = blames(&site.first_look);
+    let _node = site.begin("first");
+    let after = blames(&site.first_look);
+    assert_eq!((before, told.recv(), after), (false, Ok(true), false));
 }
 
 /// A chip on a bus that is stuck. The supervisor looks, and a part that hangs is found by nobody else.

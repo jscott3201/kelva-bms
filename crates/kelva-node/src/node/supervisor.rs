@@ -83,6 +83,12 @@
 //! waits for nothing. When a scan thread looks at the clock at the stop, it passes that over, and [does not wait for the
 //! thread](SharedWatch) either.
 //!
+//! # What the service manager is told
+//!
+//! Each look ends with a message to the [service manager](super::service_manager), when one has started the node. What it says
+//! follows from what that look has found, so a core part that fails ends the pings in the look that finds it. No rule but that
+//! of the exit decides it. The message comes after that exit, and after the lock of the parts is given back.
+//!
 //! # When it ends itself
 //!
 //! Nobody would see a part that hangs. So its end counts like that of a core part, and the task of the node ends the
@@ -126,13 +132,14 @@ use super::codes::codes;
 use super::entries::{Entries, Telling};
 use super::journal::Journal;
 use super::runtimes::{CoreRuntime, ServiceRuntime};
+use super::service_manager::{Reporter, ServiceManager, Stage};
 use super::start::is_asked;
 use super::timekeeping::{SharedWatch, Watch};
 use super::untold::Untold;
 use super::{Ended, Part, specs};
 
-/// The time between two looks.
-const LOOK: Duration = Duration::from_secs(1);
+/// The time between two looks, and so between two pings to the [service manager](super::service_manager).
+pub(super) const LOOK: Duration = Duration::from_secs(1);
 
 /// Why the state of a part changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -225,6 +232,8 @@ pub(super) struct Supervisor {
     children: Arc<Mutex<Children>>,
     clock: Clock,
     exit: Exit,
+    /// Tells the service manager how the node does. `None` when there is none.
+    reporter: Option<Reporter>,
     /// Has the thread look now. It ends when this is gone.
     now: Sender<()>,
     /// Nothing is ever sent here. The thread has the other end, for as long as it runs.
@@ -239,7 +248,8 @@ impl fmt::Debug for Supervisor {
 
 impl Supervisor {
     /// Starts one without a part, for a node that starts on these two runtimes. `clock` tells it how late a look comes, and
-    /// how long a stop takes. `asked` tells it that a stop was asked for, and it takes `exit` when the node cannot go on.
+    /// how long a stop takes. `asked` tells it that a stop was asked for, and it takes `exit` when the node cannot go on. It
+    /// tells `manager` how the node does.
     ///
     /// # Errors
     ///
@@ -250,6 +260,7 @@ impl Supervisor {
         services: &ServiceRuntime,
         asked: watch::Receiver<bool>,
         exit: Exit,
+        manager: ServiceManager,
     ) -> io::Result<Self> {
         let entries = Entries::start(clock.clone())?;
         let (runtimes, beats) = Judged::start(&clock, core, services);
@@ -261,37 +272,27 @@ impl Supervisor {
         }));
         let (now, looks_now) = channel::<()>();
         let (is_there, looks) = watch::channel(());
-        let (watched, by_clock, ends) = (Arc::clone(&children), clock.clone(), exit.clone());
+        let (by_clock, reporter) = (clock.clone(), Reporter::to(manager));
+        let looks_at = Looks {
+            children: Arc::clone(&children),
+            asked,
+            exit: exit.clone(),
+            reporter: reporter.clone(),
+        };
         let mut wakes = Wakes::of(core, services);
         let look = move || {
             // They go when the thread ends, also by a panic.
             let (_is_there, _beats) = (is_there, beats);
             let mut answers = Answers::default();
             loop {
-                let asked_to_look = looks_now.recv_timeout(LOOK);
-                match asked_to_look {
+                match looks_now.recv_timeout(LOOK) {
                     Ok(()) => {}
                     // The last one had the time of a whole look.
                     Err(RecvTimeoutError::Timeout) => answers = wakes.answers(),
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
                 wakes.send();
-                let now = by_clock.now().monotonic();
-                let (fault, seen) = {
-                    let mut children = lock(&watched);
-                    children.answers = answers;
-                    #[cfg(test)]
-                    {
-                        let is_of_its_own = asked_to_look.is_err() && children.stop.is_some();
-                        children.own_looks_at_the_stop += u64::from(is_of_its_own);
-                    }
-                    let fault = children.round(now, || is_asked(&asked));
-                    (fault, children.runtimes.seen(answers))
-                };
-                if let Some(fault) = fault {
-                    fault.tell(seen);
-                    match ends.take(fault) {}
-                }
+                looks_at.once(by_clock.now().monotonic(), answers);
             }
         };
         let name = "kelva-watch".to_owned();
@@ -300,6 +301,7 @@ impl Supervisor {
             children,
             clock,
             exit,
+            reporter,
             now,
             looks,
         })
@@ -332,13 +334,27 @@ impl Supervisor {
         self.is_gone()
     }
 
-    /// Every part is up. A stop does not wait for a step of the start any more.
+    /// A step of the start is about to begin, and may take this long. Asks the service manager for that time, unless it is not
+    /// the start any more that goes on. Call it before the work of the step begins.
+    ///
+    /// This waits for a look that goes on. When that one hangs, nobody asks for time for the node any more.
+    pub(super) fn begins_a_step(&self, limit: Duration) {
+        let Some(reporter) = &self.reporter else {
+            return;
+        };
+        let stage = lock(&self.children).stage();
+        if stage == Stage::Starts {
+            reporter.begins_a_step(limit);
+        }
+    }
+
+    /// Every part is up. A stop does not wait for a step of the start any more, and the next look tells the service manager.
     pub(super) fn is_up(&self) {
         lock(&self.children).is_starting = false;
     }
 
     /// The node begins to stop, whatever the reason. From here on the supervisor counts how long that takes, and a part
-    /// that fails does not end the process.
+    /// that fails does not end the process. The service manager is told at once.
     ///
     /// Gives false when the process is ending already, because the node could not go on. Nothing is to be stopped then.
     #[must_use]
@@ -346,15 +362,26 @@ impl Supervisor {
         let mut children = lock(&self.children);
         children.is_starting = false;
         children.stop.get_or_insert_default();
-        !children.is_ending
+        let is_ending = children.is_ending;
+        drop(children);
+        if self.reporter.is_some() {
+            self.look_now();
+        }
+        !is_ending
     }
 
-    /// The node has stopped, and whoever runs it ends the process now. The time of the stop is not counted any more.
+    /// The node has stopped, and whoever runs it ends the process now. The time of the stop is not counted any more, and the
+    /// service manager is told nothing more.
     ///
     /// Gives false when the process is ending already, because the stop took too long.
     #[must_use]
     pub(super) fn has_stopped(&self) -> bool {
-        !std::mem::replace(&mut lock(&self.children).is_ending, true)
+        let was_ending = std::mem::replace(&mut lock(&self.children).is_ending, true);
+        // A look may have decided just before that what to send.
+        if let Some(reporter) = &self.reporter {
+            reporter.is_over();
+        }
+        !was_ending
     }
 
     /// Waits until nobody looks at the parts any more, which is not to happen. It can be asked again.
@@ -529,6 +556,34 @@ impl Supervisor {
     }
 }
 
+/// What the thread of a supervisor has in its hands.
+struct Looks {
+    children: Arc<Mutex<Children>>,
+    /// Whether a stop was asked for.
+    asked: watch::Receiver<bool>,
+    exit: Exit,
+    reporter: Option<Reporter>,
+}
+
+impl Looks {
+    /// Makes one look at `now`, where the runtimes have answered this. It ends the process when the node cannot go on, and
+    /// else it tells the service manager how far the node is. By then the lock is given back.
+    fn once(&self, now: MonotonicTime, answers: Answers) {
+        let (fault, seen, stage) = {
+            let mut children = lock(&self.children);
+            children.answers = answers;
+            let fault = children.round(now, || is_asked(&self.asked));
+            (fault, children.runtimes.seen(answers), children.stage())
+        };
+        if let Some(fault) = fault {
+            fault.tell(seen);
+            self.exit.take(fault);
+        } else if let Some(reporter) = &self.reporter {
+            reporter.look(stage);
+        }
+    }
+}
+
 /// What a panic left is as good as before: a state is changed in one step.
 fn lock(children: &Mutex<Children>) -> MutexGuard<'_, Children> {
     children.lock().unwrap_or_else(PoisonError::into_inner)
@@ -588,9 +643,9 @@ struct Children {
     clock: Option<SharedWatch>,
     /// When the last look was.
     looked: Option<MonotonicTime>,
-    /// How many looks of the stop the thread has made because a second had passed, and not because it was asked to.
+    /// How many looks have counted a whole second of the stop.
     #[cfg(test)]
-    own_looks_at_the_stop: u64,
+    seconds_of_the_stop: u64,
     /// What the wake-ups tell of the runtimes.
     answers: Answers,
     /// What the looks have made of the runtimes until now.
@@ -624,6 +679,19 @@ impl Children {
         let fault = self.fault().filter(|_| !self.is_ending);
         self.is_ending |= fault.is_some();
         fault
+    }
+
+    /// How far the node is, for the service manager.
+    fn stage(&self) -> Stage {
+        if self.is_ending {
+            Stage::Ends
+        } else if self.stop.is_some() {
+            Stage::Stops
+        } else if self.is_starting {
+            Stage::Starts
+        } else {
+            Stage::Serves
+        }
     }
 
     fn fault(&self) -> Option<CoreFault> {
@@ -685,6 +753,10 @@ impl Children {
         let passed = passed.min(LOOK);
         if let Some(stop) = &mut self.stop {
             stop.goes_on(passed, self.is_starting);
+            #[cfg(test)]
+            {
+                self.seconds_of_the_stop += u64::from(passed == LOOK);
+            }
         }
         self.runtimes.look(passed, self.answers.services);
         if self.stop.is_none() {

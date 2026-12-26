@@ -1,5 +1,6 @@
 //! Runs the node in this process, until a signal or a part that fails ends it.
 
+use std::env;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -11,8 +12,8 @@ use kelva_base::meter::Source;
 use kelva_drivers::bacnet;
 use kelva_node::configuration::{AppliedDefault, Configuration};
 use kelva_node::node::{
-    ClaimsNotKnown, Exit, LAST_LINES, LastLine, Node, Outside, ServiceRuntime, StartFailed,
-    Stopped, Timekeeping, Why, bind,
+    ClaimsNotKnown, Exit, LAST_LINES, LastLine, Node, Outside, ServiceManager, ServiceRuntime,
+    StartFailed, Stopped, Timekeeping, Why, bind,
 };
 use tokio::runtime::Runtime;
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -192,6 +193,8 @@ async fn run_to_the_end(
             let log = log.clone();
             Exit::new(move |_| end_at_once(&log))
         },
+        // It stays in the environment, where nobody else reads it: the node starts no other process.
+        manager: ServiceManager::named_by(env::var_os("NOTIFY_SOCKET").as_deref()),
     };
     let mut node = match Node::start(configuration, outside, asked).await {
         Ok(node) => node,

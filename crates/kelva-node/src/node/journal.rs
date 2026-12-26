@@ -428,7 +428,8 @@ impl From<&StartFailed> for Cause {
             | StartFailed::Store(_)
             | StartFailed::NotCounted(_)
             | StartFailed::Head(_)
-            | StartFailed::FileAuthority(_) => Part::Store,
+            | StartFailed::FileAuthority(_)
+            | StartFailed::Clock => Part::Store,
             StartFailed::Driver(_) => Part::Driver,
             StartFailed::Commands(_) => Part::Commands,
             StartFailed::Point(_) | StartFailed::Watch(_) => Part::Collection,
@@ -734,6 +735,7 @@ mod tests {
                 Part::Store,
             ),
             (StartFailed::Head(Box::new(NoHead::NotAlone)), Part::Store),
+            (StartFailed::Clock, Part::Store),
             (events(Part::Recorder), Part::Recorder),
             (events(Part::Api), Part::Api),
             (

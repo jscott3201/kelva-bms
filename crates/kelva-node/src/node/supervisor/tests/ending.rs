@@ -14,6 +14,7 @@ pub fn by_hand(children: Children, exits: &Exits) -> Supervisor {
         children: Arc::new(Mutex::new(children)),
         clock: Clock::system(),
         exit: exits.door(),
+        reporter: None,
         now: channel().0,
         looks: watch::channel(()).1,
     }

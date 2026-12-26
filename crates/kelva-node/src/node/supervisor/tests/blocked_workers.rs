@@ -17,7 +17,8 @@ use super::hanging::wait_until;
 use super::wake::Wake;
 use super::*;
 use crate::node::Node;
-use crate::node::tests::building::{ON, Running, fan, setpoint};
+use crate::node::service_manager::tests::{PING, PING_OF_A_STOP};
+use crate::node::tests::building::{Listener, ON, Running, fan, setpoint};
 use crate::node::tests::failing::{CORE, assert_the_next_start_goes_on};
 use crate::node::tests::releasing::request;
 
@@ -37,6 +38,8 @@ pub struct Site {
     pub core: Workers,
     /// Where its services run, when that is another one.
     services: Option<Workers>,
+    /// The service manager that has started it.
+    pub listener: Listener,
 }
 
 impl Site {
@@ -54,18 +57,37 @@ impl Site {
         let outside = Workers::new(2).runtime;
         let mut building = outside.block_on(Building::new());
         building.services = { services.as_ref() }.map(|it| it.runtime.handle().clone());
+        let listener = Listener::in_folder(&building.folder);
+        building.manager = listener.manager();
         let running = core.runtime.block_on(building.start("first"));
+        // On Linux ten messages fill it, and a start has more.
+        listener.take();
         let site = Self {
             outside,
             building,
             core,
             services,
+            listener,
         };
         (site, running)
     }
 
     fn has_one_runtime(&self) -> bool {
         self.services.is_none()
+    }
+
+    /// How many such messages the service manager has got since this was asked last.
+    pub fn heard(&self, message: &str) -> usize {
+        let messages = self.listener.take().into_iter();
+        messages.filter(|it| it == message).count()
+    }
+
+    /// The node is to end its process, and that hangs. Then nothing is sent any more, however long that lasts.
+    fn assert_that_no_ping_follows_the_exit(&self) {
+        assert!(self.building.exits.has_one());
+        self.listener.take();
+        thread::sleep(5 * SECOND / 2);
+        assert_eq!(self.listener.take(), [""; 0]);
     }
 
     /// The runtime of its services.
@@ -289,11 +311,16 @@ fn block_the_core((site, running): (Site, Running)) {
     wait_until("the core is known to be silent", || {
         lock(&looker.children).answers.core == Some(Answer::Nothing)
     });
-    let mut looks = 0;
+    let (mut looks, mut pings) = (0, 0);
     while looker.look_after(SECOND, &building.clock, &building.exits) {
         looks += 1;
         assert!(looks <= 15, "the process goes on");
+        pings += site.heard(PING);
     }
+    pings += site.heard(PING);
+    // The first one may have had that the node is ready.
+    assert!(pings + 1 >= looks, "{pings} {looks}");
+    site.assert_that_no_ping_follows_the_exit();
     let exits = building.exits.take();
     // Each of them was silent first by chance.
     let is_of_the_core = match *exits {
@@ -342,9 +369,14 @@ fn block_the_services((site, running): (Site, Running)) {
     answers(Answer::InTime);
     let blocked = site.services().block_all();
     answers(Answer::Nothing);
+    site.listener.take();
+    let mut pings = 0;
     for look in 0..100 {
         assert!(runs_after_a_look(), "{look}");
+        pings += site.heard(PING);
     }
+    // That of the last look can come a moment later.
+    assert!(pings >= 99, "{pings}");
     drop(blocked);
     answers(Answer::InTime);
     assert!(runs_after_a_look());
@@ -379,6 +411,7 @@ fn a_core_part_that_blocks_its_thread_ends_the_process_and_the_next_start_has_it
                     looks += 1;
                     assert!(looks <= 15, "the process goes on without the {part}");
                 }
+                site.assert_that_no_ping_follows_the_exit();
                 assert_eq!(building.exits.take(), [CoreFault::Silent(part)]);
                 drop(blocks);
                 site.core.runtime.block_on(async {
@@ -415,17 +448,22 @@ fn a_stop_that_never_ends_is_ended_at_its_limit_and_the_claims_are_kept() {
         let moment = Duration::from_nanos(1);
         assert!(looker.look_after(moment, &building.clock, &building.exits));
         let whole = specs::whole_stop().as_secs();
-        let mut looks = 0;
+        let (mut looks, mut pings) = (0, 0);
         // The thread lets go of its lock before it tells of the end, so this goes by what the look decided.
         while !lock(&looker.children).is_ending {
             assert!(looks < whole, "nobody ends the stop");
             looker.look_after(SECOND, &building.clock, &building.exits);
             looks += 1;
+            pings += site.heard(PING_OF_A_STOP);
         }
         wait_until("the process is ended", || building.exits.has_one());
+        pings += site.heard(PING_OF_A_STOP);
+        // The first look can have announced the stop, and the last one has nothing.
+        assert!(pings as u64 + 2 >= looks, "{pings} {looks}");
+        site.assert_that_no_ping_follows_the_exit();
         // A look counts for a second at most, so the stop takes one for each of its seconds. The thread also looks by itself,
         // when this one has not asked for a second of real time, and those looks count as well.
-        let looked = looks + looker.own_looks_at_the_stop();
+        let looked = looker.seconds_of_the_stop();
         assert!(looked >= whole, "{looks} {looked}");
         let expected = CoreFault::StopTooLong(Some(Part::Api));
         assert_eq!(building.exits.take(), [expected]);

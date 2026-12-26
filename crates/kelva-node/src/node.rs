@@ -47,7 +47,9 @@
 //! [who has set the time zone](crate::head::who_set_the_zone), and
 //! [who has decided what feeds the rule](crate::head::SaidByTheHead::who_decided). Four steps come after the first poll: what
 //! the start stores of the rule, the first connections of the state writer and of the API, and the last state of the rule.
-//! Whoever starts the node has to give it that long. With a disk that is not busy all of it takes less than a second.
+//! Whoever starts the node has to give it that long. With a disk that is not busy all of it takes less than a second. The node
+//! asks [the service manager](ServiceManager) for the time of each step and question before that begins, and says after the
+//! last one that it is ready.
 //!
 //! # The order of the stop
 //!
@@ -112,6 +114,9 @@
 //! The same thread watches [the clock](Timekeeping): whether its time of day can be trusted, and whether somebody has set
 //! it. The answer is one for the whole node, and the journal has each change of it.
 //!
+//! [The service manager](ServiceManager) hears from that thread that the node goes on, for as long as no core part has failed,
+//! and in a stop until the last step is through. So it can end a node whose own end hangs.
+//!
 //! # A part that ends by itself
 //!
 //! When a core part ends without being asked, the process ends as for one that hangs. A service is started again in place,
@@ -159,6 +164,7 @@ mod metering;
 mod parts;
 mod records;
 mod runtimes;
+mod service_manager;
 mod snapshots;
 mod specs;
 mod start;
@@ -202,6 +208,7 @@ use self::parts::Parts;
 pub use self::records::NotRecorded;
 use self::runtimes::CoreRuntime;
 pub use self::runtimes::ServiceRuntime;
+pub use self::service_manager::ServiceManager;
 pub use self::specs::{LAST_LINES, LAST_WORK};
 pub(crate) use self::start::{NO_LONGER, TABLES};
 use self::supervisor::Supervisor;
@@ -227,6 +234,8 @@ pub struct Outside<Connect> {
     pub services: ServiceRuntime,
     /// Ends the process when the node cannot go on.
     pub exit: Exit,
+    /// Who is told that the node runs, and that it goes on.
+    pub manager: ServiceManager,
 }
 
 /// Takes the port of the API, so that a port which is in use is found before anything starts. Nobody can connect
@@ -377,8 +386,9 @@ impl Node {
         let clock = outside.clock.clone();
         let meter = Meter::new(clock.clone());
         let (core, services) = (CoreRuntime::of_this_task(), &outside.services);
-        let exit = outside.exit.clone();
-        let supervisor = Supervisor::start(clock.clone(), &core, services, asked.clone(), exit);
+        let (exit, manager) = (outside.exit.clone(), outside.manager.clone());
+        let supervisor =
+            Supervisor::start(clock.clone(), &core, services, asked.clone(), exit, manager);
         let supervisor = supervisor.map_err(|error| NotStarted {
             why: StartFailed::Supervisor(error),
             stopped: Box::default(),
@@ -519,6 +529,8 @@ pub enum StartFailed {
     Listen(io::Error),
     /// This part was not up in time: the disk does not answer.
     NoAnswer(Part),
+    /// The first look at the clock did not come to its end in time: the system does not answer.
+    Clock,
     /// A part ended while it was started.
     Ended(Ended),
 }
@@ -568,6 +580,7 @@ impl fmt::Display for StartFailed {
             Self::NoAnswer(part) => {
                 write!(f, "the disk did not answer in time for the {part}")
             }
+            Self::Clock => f.write_str("the clock of the system did not answer in time"),
             Self::Ended(ended) => ended.fmt(f),
         }
     }
