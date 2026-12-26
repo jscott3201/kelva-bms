@@ -8,13 +8,14 @@ description: "The build lead's procedure for Kelva: start a session, brief and s
 `AGENTS.md` holds the rules and `docs/agents/README.md` the roster and the stages. This is the order
 to do things in, and the commands. The lead writes no product code.
 
-Three files that git ignores hold what changes from day to day, in the main checkout: `_brief/STATE.md`
-(the hand-off, then the running log), `_brief/LESSONS.md` (gotchas) and `_brief/COMMON.md` (what
-applies to every brief on this machine).
+Four files that git ignores hold what changes from day to day, in the main checkout: `_brief/STATE.md`
+(the hand-off, then the running log), `_brief/LESSONS.md` (gotchas), `_brief/COMMON.md` (what
+applies to every brief on this machine) and `_brief/VERSION-REVIEW.md` (notes for the review of the
+version that is being built, "Between versions").
 
 ## Start a session
 
-1. Read those three files. The hand-off is the section at the top of `STATE.md`.
+1. Read the first three of those files. The hand-off is the section at the top of `STATE.md`.
 2. `git fetch --prune origin`. The main checkout is clean, on `development` and at its tip. The Gate run
    on that tip is green, and so are the latest scheduled runs ("Merge", step 2).
 3. In Linear, read what is Ready, In Progress, In Review and in Triage, and what carries `Needs build`.
@@ -38,10 +39,14 @@ applies to every brief on this machine).
    differently, is a question to the design lead (`Needs design`), and so is a decision that only a
    comment holds, unless it is the owner's: that one goes into the text word for word. A brief settles
    nothing about what a piece delivers.
-3. Compare the files it will change with those of the running streams ("Rules for running three at
+3. Have it counted before anybody writes code, by an agent that only reads: the lines for each promise,
+   the tests apart from the product, and what the text says that the code does not. Tests came out about
+   half as large again as counted, so give the raw figure and the one with that correction. A piece that is
+   much larger than its issue says goes to the design lead and the owner before it is built.
+4. Compare the files it will change with those of the running streams ("Rules for running three at
    once").
-4. Write `_brief/AIO-n.md` from the template beside this file, `brief.md`.
-5. Move the issue to In Progress with a comment that names the branch. Start `kelva-<lane>` with the
+5. Write `_brief/AIO-n.md` from the template beside this file, `brief.md`.
+6. Move the issue to In Progress with a comment that names the branch. Start `kelva-<lane>` with the
    Agent tool and give it the absolute path of the brief.
 
 ## Review
@@ -57,7 +62,13 @@ Every branch is reviewed before its pull request opens.
 3. The request holds the worktree, the head commit, the path of the brief, **the text of the issue** (a
    reviewer has no Linear tool) and the machine's wrapper for heavy commands, since a mutant is a build. It
    asks for a mutant for each "must never", and says "if the head moves, cover the newest". It leaves out
-   the specialist's report.
+   the specialist's report. It also asks for what fits the change:
+   - **A recovery in several steps, or a rule over time:** a small program that tries a failure at every
+     step. It begins from every state that the code can be in and not only from the start, and the report
+     says what it leaves out.
+   - **A refusal that is taken away:** what else it has protected.
+   - **The known limits that the specialist names,** which the lead adds to the request: each is held against
+     what the issue promises. Some are a broken promise.
 4. The lead reviews alone only a design or document change of up to about 30 changed lines that
    touches no safety, security or rights rule, and a fix round in which every finding named a line
    (owner, 2026-12-21), unless a must-fix changed behaviour. Code, scripts, CI, settings and the
@@ -83,7 +94,8 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
 2. **Scheduled runs.** `gh run list --workflow gate.yml --event schedule --limit 1`, and the same for
    `arm64-tests.yml`. A red one is fixed first, or has an open issue that somebody has picked up.
 3. **The head.** The branch is up to date (`gh pr update-branch <n>`), and `CI OK` reported success on
-   the exact commit you are about to merge. A head that moved since the review is read again.
+   the exact commit you are about to merge. A head that moved since the review is read again. A test that
+   was red once is read before anything runs again: find its cause, in the test or in the node.
 4. **The text.** Write the squash body yourself, in a file. Both commands print nothing:
 
    ```bash
@@ -98,8 +110,10 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
    <file>`. Only a release and the sync after it use `--merge` (`docs/release.md`).
 6. **Afterwards.** `git fetch origin`, then `git merge --ff-only origin/development` in the main
    checkout. Watch the Gate run on that commit, not only the pull request's. Move the issue to Done. Run
-   `cargo clean` in the worktree, then remove it with its branch and its `worktree-agent-*` branch.
-   Prune the lessons that said "until" this issue.
+   `cargo clean` in the worktree, then remove it with its branch and its `worktree-agent-*` branch, unless
+   a running agent still needs that branch by its name. An agent gets the base of a rebase as a commit id.
+   Prune the lessons that said "until" this issue. Write into `VERSION-REVIEW.md` how large the piece came
+   out against its count, and what was found late.
 7. **The README.** Count the merges since the commit that the hand-off in `STATE.md` names as its last full
    read. A commit that changed a sentence of it is no full read.
 
@@ -139,6 +153,13 @@ a specialist's branch: the gate, a reviewer who did not write it, the pull reque
    sides survived. Two branches can take the same new prefix or number. On a branch that is up to date the
    index check finds a number that two cases of the threat model have. The prefixes, proposed ones too, and
    the acceptance cases of `settings-and-rights.md` are yours to read.
+
+## Between versions
+
+After the tag of a version nothing of the next one starts, neither a brief nor a stream, until the owner
+says that the review of the finished version and the new plan are done (owner, 2026-12-24).
+`VERSION-REVIEW.md` is what the lead brings to that review: the pieces that came out much larger than
+expected, and the problems that were found late.
 
 ## The Linear tool
 

@@ -42,4 +42,7 @@ not apply.
 - Invariants get property tests where a rule must hold for every input; decided cases get table
   tests that cite the decision.
 - Formats and generated files get golden tests compared byte for byte.
-- A failing test is a finding. Never edit an expectation, a tolerance or a vector to make it pass.
+- A failing test is a finding. Never edit an expectation, a tolerance or a vector to make it pass. One
+  that fails once in many runs is a finding too: read why, and do not run it until it is green.
+- A test about a moment in time runs many times on Linux under load before you report, not only on a Mac:
+  threads, sockets and the disk behave differently there.

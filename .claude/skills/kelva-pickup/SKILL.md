@@ -53,6 +53,9 @@ number or milestone. The brief may name the branch.
 
 ## 3. Build
 
+- Count first, before any code: product, tests and documents, each promise apart, and the tests half as
+  large again as they look. Write the figures into the draft of your report. Stop when they are over the
+  limit of the brief.
 - Read the path rules that load for your crate and the design note in `docs/design/` the brief or
   your agent names. Where the brief, the issue, a rule and the note disagree, stop
   work on that part and report it.
@@ -72,9 +75,9 @@ number or milestone. The brief may name the branch.
 - Commit, then run the gate with `kelva-gate` on that commit. Do not push yet, whatever the brief says
   about the pull request: it opens after the review.
 - Report: the branch, the head commit, the worktree path, the tail of the gate's real output, each
-  acceptance check with the test that proves it, the calls you made where the brief was silent,
-  proposed follow-up issues (title and one line each), upstream asks, and anything left open. Then
-  stop.
+  acceptance check with the test that proves it, the size against your count, the calls you made where the
+  brief was silent, the known limits, each held against what the issue promises, proposed follow-up issues
+  (title and one line each), upstream asks, and anything left open. Then stop.
 
 ## 5. Fix and open the pull request
 
