@@ -64,8 +64,8 @@ lead moves the rules in when the release opens.
   replacement never calls `Store::open`. The API is never parked, by anybody: back-off
   to 60 s, and the node keeps its socket and the count of its commands. Only its starts that hang count toward the
   three; a task that keeps a worker stops no start. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
-  The core runtime is judged by its heartbeat, 10 s, and its silence is a core fault. A service runtime on which no wake-up
-  has run for 30 s, whatever its heartbeat says, is given up and built anew, three hanging at most; the process goes on. A frozen
+  The core runtime is judged by its heartbeat, 10 s from when its task is started, and its silence is a core fault. Services are passed
+  over while the newest wake-up has not run. A service runtime on which no wake-up at all has run for 30 s, whatever its heartbeat says, is given up and built anew, three hanging at most; the process goes on. A frozen
   service never stops automation: such ends do not count toward the restricted start (owner);
   a panic of a core part always counts. Its services start on the new one; one with its own thread (recorder, log
   writer, schedule evaluator) is not touched. Each start of the API or of a service that commands gets its own handle to command

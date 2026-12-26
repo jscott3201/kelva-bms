@@ -141,7 +141,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   There is one exception: Tokio keeps the task that was woken last in a slot of its worker, and no other worker takes it
   from there. So a task that wakes a core part and then blocks in the same poll holds that part, and the process ends with
   its claims kept. No code of the node does this, and with two runtimes (AIO-539) no service can.
-  While the last wake-up of a runtime has not run, no service on it is judged, stopped or counted.
+  While the last wake-up of a runtime has not run, no service on it is judged, stopped or counted. While 30 wait in a
+  runtime no further one is sent, so they do not pile up in one that is frozen.
 - **A frozen service runtime** is given up and a new one is built (design lead, 2026-12-23, AIO-1165, for the owner's
   decision of 2026-12-22). It is frozen when no wake-up has run on it for 30 s: every worker of it is gone. The silence is
   counted in looks, one second each at most, and any wake-up that runs ends it, so being late is not being frozen. The
@@ -337,7 +338,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   hangs on a runtime would take one of its workers. The log takes the copy of the driver's health that the driver leaves outside
   its lock, and so does every service (AIO-539). **A stop reads the driver itself,** each time with a limit of 2 s: it ends the
   wait for the releases when no device can answer any more, and a copy from before a device came back would end
-  it too early and leave a value on the equipment (design lead, 2026-12-26, AIO-539).
+  it too early and leave a value on the equipment (design lead, 2026-12-26, AIO-539). No answer in that time is never taken for
+  "no device can answer": the stop goes on releasing.
   What a stop could not read in time is "not known" in its last line and in its journal entry.
 - **A stop that was asked for goes before the exit.** From then on a silent part does not end the process: the stop
   goes on, gives up at its limit what hangs, and releases every claim that it still can. The supervisor counts the whole
@@ -353,7 +355,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | Runs on | What | Why apart |
 | --- | --- | --- |
 | The supervisor's own thread | The look at the parts, the exit for a core fault, the watchdog ping | It goes on when every worker of both runtimes is stuck |
-| Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the console socket, the task that hears the signals, and the node's own task, which has the start and the stop with every release (design lead, 2026-12-24, AIO-539). What the start does for the API alone runs on the service runtime | Nothing a person or a service does can delay a lease timer, a field reply or a release |
+| Core runtime: Tokio, 2 workers | Drivers, collection, command authority, the console socket, the task that hears the signals, and the node's own task, which has the start and the stop with every release (design lead, 2026-12-24, AIO-539). That task is on the main thread, so the heartbeat of the runtime does not see it hang; a stop has the supervisor's limit for that. What the start does for the API alone runs on the service runtime | Nothing a person or a service does can delay a lease timer, a field reply or a release |
 | Service runtime: Tokio, the remaining cores, at least 2 | The API, the event stream, alarms, the outbox, history intake, energy, graph queries | A flood or a blocking defect stays here |
 | Scan threads, loader, state writer | Engine instances (AIO-7) | Unchanged |
 | The schedule evaluator's own thread | What the schedules command | A frozen service runtime does not stop a schedule |
@@ -400,11 +402,11 @@ for longer after the third, the console socket (from v0.4) is the only route.
    manager ends the node, during a stop as well (design lead, 2026-12-24, AIO-667).
 
 **How each runtime is judged** (design lead, 2026-12-26, AIO-539). The two limits are constants. They are no setting, and they do
-not follow the stall limit of a part.
+not follow the stall limit of a part. Both are counted in looks, one second each at most, so a machine that slept ends nothing.
 
 | Runtime | What is counted | Limit | What follows |
 | --- | --- | --- | --- |
-| Core | The silence of its heartbeat task, which marks at least every 2 s like an idle part | 10 s, as for every core part | A core fault, and the ping stops. It holds from the first mark on, also while the node starts. Once a stop is asked for it no longer ends the process |
+| Core | The silence of its heartbeat task, which marks at least every 2 s like an idle part | 10 s, as for every core part | A core fault, and the ping stops. The silence counts from when the task is started, also before its first mark and while the node starts. Once a stop is asked for it no longer ends the process, and the ping goes on for the stop |
 | Service | The looks since a wake-up last ran on it (“The wake-up”), and not its heartbeat | 30 s | The line at ERROR of AIO-539, and from AIO-1165 on the replacement |
 
 - **Why the service runtime is not judged by its heartbeat.** A runtime whose workers are busy runs a heartbeat late: the
@@ -412,11 +414,19 @@ not follow the stall limit of a part.
   3 s one after the other, the heartbeat was silent for up to three times as long as the wake-ups. Such a runtime is late and not
   frozen, and giving it up would end requests that still get their answer. Any wake-up that runs ends the silence, not only the
   newest one.
+- **Two counts, and both stay.** The services are passed over by the newest wake-up: while it has not run, none of them is
+  judged. Only the 30 s go by any wake-up. With "any" for both, the API would be judged by its own late heartbeat on a busy
+  runtime, and given up while it still answers.
+- **A service runtime that stays late is told.** When each wake-up runs and always too late for the next look, the 30 s never
+  fill and no service is judged, so even an API that has ended is not started again. After 30 looks in a row in which the services
+  were passed over although wake-ups ran, one line at WARN says so. The next one comes only after a look that judged them again.
+  Nothing is given up for it: the core goes on, and only access suffers.
 - **The heartbeat of the service runtime is a measurement.** It is there for the line of a core fault and, from v0.4, for the
   overload limit (AIO-543).
-- **A runtime is no part.** It has no state, no step in a stop and no entry in the journal. When the core runtime and a part on it
-  are silent in the same look, the line of the fault names the runtime, as `core_runtime`. It has how late each heartbeat was. A
-  late heartbeat alone has no line of its own.
+- **A runtime is no part.** It has no state, no step in a stop and no entry in the journal. The line of a core
+  fault names the core runtime, as `core_runtime`, when its heartbeat has been silent for 5 s or longer, beside the part that
+  reached its limit first. The marks of a part and of the heartbeat are up to 2 s apart, so in a frozen runtime they rarely
+  reach the 10 s in the same look. The line has how late each heartbeat was. A late heartbeat alone has no line of its own.
 - **Three runtimes that were given up leave the 10 s alone.** In a trial on four x86-64 cores, a heartbeat on 2 core
   workers was at most 6 ms late while 12 other threads computed without a pause for 8 s. That was not tried on the reference box.
 
@@ -749,7 +759,7 @@ node. Nothing else leaves the process.
 
 Every figure in this note is a default, not a constant (owner, 2026-12-20: sensible defaults, and room for integrators
 and administrators to work off them). The stall limits of the core parts, the stop limits of all parts and the store lock
-guard are the exception: they stay fixed until AIO-553 decides otherwise. So are the limits of the two runtimes (“How each runtime is judged”). Each other one is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
+guard are the exception: they stay fixed until AIO-553 decides otherwise. The limits of the two runtimes are constants and no part of that question (“How each runtime is judged”). Each other one is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
 store, changed live through the API by a person with the Administer node right (this group's Change settings right), journaled, and shown on the node page
 beside its default. Every change in this group is an authority change (settings and rights note, safety groups): it also needs
 Administer access, a fresh sign-in and a written reason, because a list or a choice such as what a restricted start
