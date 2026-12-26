@@ -411,7 +411,7 @@ A missed alarm and a false all-clear are both hazards, so each case below is a r
 | Webhook target resolves to a private address | Refused unless allowed |
 | Site model publish removes a point with rules | Publish lists the orphaned rules; the rules stop evaluating and show as orphaned |
 | Site model publish would end an active Critical occurrence | Refused with the reason unless the person holds Shelve Critical; checked again at commit against the alarms as they are then |
-| Journal row altered or removed | Chain check reports the first broken sequence number |
+| Journal row altered or removed | The chain check names every break with its first and last number |
 | 1,000 transitions in a minute | Evaluation keeps up; notifications collapse to digests; no transition lost from the journal |
 
 ## Open core line
