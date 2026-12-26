@@ -121,6 +121,7 @@ use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime, trust};
 use kelva_base::id::{EquipmentId, PointId};
+use kelva_base::settings::RUNTIME_WARMING_LIMIT;
 use kelva_points::sample::Arrival;
 use kelva_points::table::{LatestValues, Reading};
 use oce_cadence::CadenceError;
@@ -156,10 +157,6 @@ mod state;
 pub use capture::NotCaptured;
 pub use state::InstanceState;
 pub(crate) use state::Shown;
-
-/// How long warming may take before it is reported as unable to start. It counts from the first
-/// instant: nothing looks for the inputs before it.
-const WARMING_LIMIT: Duration = Duration::from_secs(5 * 60);
 
 /// A bound rule with an engine of its own and the state it has reached.
 ///
@@ -704,7 +701,7 @@ impl Instance {
         match (waiting_for, held) {
             (Some(waiting_for), _) => Err(NotEvaluated::NotRunning(NotRunning::Warming {
                 waiting_for,
-                overdue: self.rule.grid.instant(instant) >= WARMING_LIMIT,
+                overdue: self.rule.grid.instant(instant) >= RUNTIME_WARMING_LIMIT.default(),
             })),
             (None, Some(held)) => Err(NotEvaluated::InputHeld(held)),
             (None, None) => Ok(()),
