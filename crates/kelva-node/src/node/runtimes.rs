@@ -45,8 +45,8 @@ impl ServiceRuntime {
         Self(runtime)
     }
 
-    /// Has whatever this thread does next belong here, until what this gives is dropped: a socket is with the runtime in
-    /// which it begins to listen.
+    /// Has whatever this thread does next belong here, until what this gives is dropped: a socket is with the runtime that
+    /// its handle is made on.
     pub(super) fn enter(&self) -> EnterGuard<'_> {
         self.0.enter()
     }

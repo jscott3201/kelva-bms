@@ -155,15 +155,14 @@ impl ApiService {
         Ok((self.state)(events, commands, pass))
     }
 
-    /// Listens on `socket` and makes the first API, which answers when it is told to begin.
+    /// Listens on `socket` and makes the first API, which answers when it is told to begin. This may be called on any
+    /// runtime: the handle of the API to the socket is made on that of the services.
     pub(super) fn first(
         &self,
         socket: TcpSocket,
         state: State,
         heartbeat: Heartbeat,
     ) -> io::Result<ApiRun> {
-        // Whoever calls this is the node's own task, which is not on this runtime.
-        let _entered = self.runtime.enter();
         let listener = listen(socket)?;
         let kept = self.port.socket.lock();
         *kept.unwrap_or_else(PoisonError::into_inner) = Some(listener);
@@ -182,7 +181,7 @@ impl ApiService {
         heartbeat: Heartbeat,
         tell: impl FnOnce(bool) + Send + 'static,
     ) -> io::Result<ApiRun> {
-        // The helper of a start is a plain thread.
+        // The first one is made on the runtime of the core, and the helper of a start is a plain thread.
         let _entered = self.runtime.enter();
         let Taken {
             listener,
