@@ -35,8 +35,8 @@ const BEAT: Duration = Duration::from_secs(1);
 /// For how long that of the core runtime may be silent, as for every core part.
 const CORE_LIMIT: Duration = Duration::from_secs(10);
 
-/// A core runtime that was silent for this long is named beside a part that reached its own limit first. Both mark within
-/// two seconds, so they rarely get there in the same look.
+/// A core runtime that was silent for this long is named beside a part that is over its own limit. Both mark at least every
+/// two seconds. So when the runtime freezes they get there in the same look or a few looks apart, and this is longer than that.
 const NAMED_FROM: Duration = Duration::from_secs(5);
 
 /// For how long the runtime of the services may do nothing, or everything too late, before the log says so.

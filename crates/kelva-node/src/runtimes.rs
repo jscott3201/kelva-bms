@@ -17,9 +17,11 @@ const CORE_WORKERS: usize = 2;
 /// The fewest that the services have.
 const FEWEST_SERVICE_WORKERS: usize = 2;
 
-/// How many threads of the services may block at the same time. They read what a request asks for from the store. A disk that
-/// hangs keeps one for each such request, and an API has room for 128 requests: those that find no thread wait for one until
-/// their time is over.
+/// How many threads of the services may block at the same time. However many requests an API has, it needs two at most: the
+/// questions to the store for events take turns, and so do those for claims that are over. One that hangs at the disk keeps
+/// its thread, also when its API has ended, and the next API needs two of its own. So this has room for several of them.
+/// It is a bound for a defect, such as a question that takes no turn: Tokio alone would give that 512 threads. Whoever
+/// finds none waits for one until the time of the question is over.
 const MOST_BLOCKING_SERVICE_THREADS: usize = 16;
 
 /// The runtimes of a node.

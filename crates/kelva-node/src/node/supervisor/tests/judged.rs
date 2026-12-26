@@ -7,6 +7,9 @@ use tokio::time::sleep;
 use super::*;
 use crate::node::supervisor::judged::{Beat, Judged};
 
+/// The runtime of the services in time, and two ways not to be. Neither is an excuse for the core.
+const SERVICES: [Answer; 3] = [Answer::InTime, Answer::Nothing, Answer::Late];
+
 const NOTHING: &str = "the runtime of the services does nothing any more";
 const GOES_ON: &str = "the runtime of the services goes on";
 const LATE: &str = "the runtime of the services does everything late";
@@ -30,13 +33,15 @@ impl Watched {
     }
 }
 
-/// It never marked, so the silence counts from its start on. The steps of a start have a limit of their own, and do not
-/// keep it from that.
+/// It never marked, so the silence counts from its start on. Neither the steps of a start, which have a limit of their own,
+/// nor services that are silent as well keep it from that.
 #[test]
-fn a_core_runtime_that_is_silent_for_ten_seconds_ends_the_process_also_while_the_node_starts() {
-    for is_starting in [true, false] {
+fn a_core_runtime_that_is_silent_for_ten_seconds_ends_the_process_whatever_else_goes_on() {
+    let cases = SERVICES.map(|services| [(true, services), (false, services)]);
+    for (is_starting, services) in cases.into_iter().flatten() {
         let mut watched = Watched::new();
         watched.children.is_starting = is_starting;
+        watched.children.answers.services = Some(services);
         let [core, _services] = watched.with_two_runtimes();
         for _ in 1..10 {
             assert_eq!(watched.round_after(SECOND, false), None);
@@ -47,7 +52,7 @@ fn a_core_runtime_that_is_silent_for_ten_seconds_ends_the_process_also_while_the
         // A machine that slept had it sleep as well.
         assert_eq!(watched.round_after(24 * 3600 * SECOND, false), None);
         let expected = Some((9, CoreFault::CoreRuntime));
-        assert_eq!(watched.ends_after(false), expected);
+        assert_eq!(watched.ends_after(false), expected, "{services:?}");
     }
 }
 
@@ -90,14 +95,20 @@ fn the_line_of_a_silent_part_names_the_core_runtime_when_that_was_silent_for_fiv
     }
 }
 
-/// With the runtime silent, no part of the core is passed over: it is the part that is over its limit first here.
+/// With one runtime silent or both, no part of the core is passed over: it is the part that is over its limit first here.
 #[test]
-fn a_core_part_is_judged_while_the_core_runtime_does_nothing() {
-    let (mut watched, _silent) = Watched::with_driver();
-    let _marks_no_more = watched.with_two_runtimes();
-    watched.children.answers.core = Some(Answer::Nothing);
-    let ended = watched.ends_after(false).map(|(_, fault)| fault);
-    assert_eq!(ended, Some(CoreFault::Silent(Part::Driver)));
+fn a_core_part_is_judged_while_the_core_runtime_does_nothing_and_whatever_that_of_the_services_does()
+ {
+    for services in SERVICES {
+        let (mut watched, _silent) = Watched::with_driver();
+        let _marks_no_more = watched.with_two_runtimes();
+        watched.children.answers = Answers {
+            core: Some(Answer::Nothing),
+            services: Some(services),
+        };
+        let ended = watched.ends_after(false).map(|(_, fault)| fault);
+        assert_eq!(ended, Some(CoreFault::Silent(Part::Driver)), "{services:?}");
+    }
 }
 
 /// The heartbeat of the services is silent all the time, and nothing goes by that.

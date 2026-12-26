@@ -4,7 +4,8 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::channel;
 use std::thread;
 use std::time::Duration;
 
@@ -15,7 +16,8 @@ use tokio::runtime::Handle;
 /// with a comma between two: a part that is started again has another heartbeat. The first mark of one of them after
 /// the file is there takes the fault and removes the file, so the test sees that. A part that blocks does so for good. One
 /// that is held goes on when the file is there again, and removes it again. Then the next file holds it once more. One that
-/// freezes is a task, and blocks every worker of its runtime for good.
+/// freezes is a task, and blocks every worker of its runtime for good. That happens once in a program, and the file goes only
+/// when all of them are blocked.
 ///
 /// It is read once, when the program makes its first heartbeat. A program with something else in it panics there.
 pub const FROM_OUTSIDE: &str = "KELVA_TEST_FAULT";
@@ -28,6 +30,9 @@ static WANTED: LazyLock<Option<Wanted>> = LazyLock::new(|| {
 
 /// How many heartbeats the program has made.
 static MADE: AtomicU64 = AtomicU64::new(0);
+
+/// Whether a runtime was frozen, or is about to be.
+static FREEZES: AtomicBool = AtomicBool::new(false);
 
 /// What the part does at its fault.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +81,9 @@ impl Wanted {
 
     /// Whether it is time. It is so once for each file.
     fn is_due(&self) -> bool {
+        if self.does == Does::Freeze {
+            return self.file.exists() && !FREEZES.swap(true, Ordering::Relaxed);
+        }
         fs::remove_file(&self.file).is_ok()
     }
 }
@@ -106,12 +114,21 @@ impl FromOutside {
             Does::Block => block(),
             Does::Freeze => {
                 let runtime = Handle::current();
+                let others = runtime.metrics().num_workers() - 1;
+                let (tell, told) = channel();
                 // From outside: what a worker spawns last waits for that worker alone.
                 thread::spawn(move || {
-                    for _ in 1..runtime.metrics().num_workers() {
-                        runtime.spawn(async { block() });
+                    for _ in 0..others {
+                        let tell = tell.clone();
+                        runtime.spawn(async move {
+                            let _ = tell.send(());
+                            block()
+                        });
                     }
                 });
+                // Each keeps a worker for good, so all of them have one when the last has told.
+                told.iter().take(others).for_each(drop);
+                let _ = fs::remove_file(&wanted.file);
                 block()
             }
             Does::Hold => {

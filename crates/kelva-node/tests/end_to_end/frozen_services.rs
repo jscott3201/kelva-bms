@@ -20,7 +20,7 @@ const SERVICES: u8 = 2;
 
 const SECOND: Duration = Duration::from_secs(1);
 
-/// Freezes the services, and sees that nobody serves the API.
+/// Freezes the services, and sees that nobody serves the API. By then no worker of their runtime is left to answer.
 fn freeze_the_services(site: &Site, node: &Node) {
     now(site);
     let api = node.api();
