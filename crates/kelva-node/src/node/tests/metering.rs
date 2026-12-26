@@ -7,15 +7,17 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::meter::{
-    Answer, Found, Memory, Meter, PartReading, Reading, Readings, Reason, Said, Source, Starts,
+    Answer, Flash, Found, LateStarts, LifeUsed, Memory, Meter, PartReading, PreEndOfLife, Reading,
+    Readings, Reason, Said, Source, Starts, Wear,
 };
 use kelva_base::store::{LockTimes, LongestWaits, Store};
 use kelva_runtime::rule::FaultRule;
+use kelva_runtime::scan::ThreadMeter;
 use tokio::runtime::Builder;
 use tokio::task::{spawn_blocking, yield_now};
 use tokio::time::{sleep, timeout};
 
-use super::building::{Building, Folder, Lines, Log};
+use super::building::{Building, Folder, Lines, Log, until};
 use crate::node::metering::{Metering, tell};
 use crate::node::snapshots::tests::until_the_rule_judges;
 use crate::node::start::TABLES;
@@ -325,6 +327,24 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
         is_flagged: true,
     };
     let starts = Said::Answered(Ok(Answer::Starts(Ok(starts))));
+    let flash = Flash {
+        // The longest that Linux allows.
+        device: Some("m".repeat(31)),
+        wear: Ok(Wear {
+            since_boot: a_century,
+            life_a: Err(Reason::NotSupported),
+            life_b: Err(Reason::NotSupported),
+            pre_end_of_life: Err(Reason::NotSupported),
+        }),
+        is_flagged: true,
+    };
+    let flash = Said::Answered(Ok(Answer::Flash(flash)));
+    let late = LateStarts {
+        thread: "kelva-scan-0".to_owned(),
+        within: ThreadMeter::BOUNDS.map(|bound| (bound, u64::MAX)).into(),
+        later: u64::MAX,
+    };
+    let late = Said::Answered(Ok(Answer::LateStarts(vec![late])));
     readings.parts = parts
         .into_iter()
         .map(|name| PartReading {
@@ -333,6 +353,8 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
                 "node_store_lock" => held.clone(),
                 "node_store_queue" => waited.clone(),
                 "starts" => starts.clone(),
+                "flash" => flash.clone(),
+                "late_frames" => late.clone(),
                 "engines" | "point_table" | "driver" | "api" | "log_queue" => Said::Memory(longest),
                 _ => said.clone(),
             },
@@ -343,7 +365,7 @@ async fn the_lines_of_a_day_with_the_longest_values_have_less_than_100_kb() {
         not_accounted: longest,
     };
     let (lines, bytes) = length_of(&readings);
-    assert_eq!(lines, 4 + 6 + 1 + 5 + 1 + 2);
+    assert_eq!(lines, 4 + 6 + 1 + 5 + 1 + 1 + 1 + 2);
     let a_day = bytes * (1 + 24 + 1);
     println!("{lines} lines with {bytes} bytes, {a_day} a day");
     assert!(a_day < 100_000, "{a_day}");
@@ -395,4 +417,95 @@ fn a_number_that_is_not_known_stands_in_its_line_with_the_reason() {
         "INFO memory that no part explains not_accounted=\"unknown parts_say_more\"",
     ];
     assert_eq!(log.with(""), lines);
+}
+
+/// A warning each hour for the rest of its life would help nobody whose box has no eMMC.
+#[test]
+fn a_device_without_figures_never_warns_and_one_whose_figures_could_not_be_read_does() {
+    let line = |device: Option<&str>, wear, is_flagged| {
+        let log = Log::new();
+        let device = device.map(str::to_owned);
+        let flash = Flash {
+            device,
+            wear,
+            is_flagged,
+        };
+        let meter = Meter::new(Clock::system());
+        meter.add("flash", Source::asked(move || Answer::Flash(flash.clone())));
+        tell(&meter.readings(Duration::from_secs(30)));
+        log.with("part=\"flash\"").concat()
+    };
+    let end = "WARN the flash was nearly worn out when the box started part=\"flash\"";
+    for (reason, level) in [
+        (Reason::NotSupported, "INFO"),
+        (Reason::NeedsPrivilege, "INFO"),
+        (Reason::NotOnThisSystem, "INFO"),
+        (Reason::NotRead, "WARN"),
+    ] {
+        let said = format!("device=\"sda\" reason=\"{}\"", reason.code());
+        let unknown = format!("{level} nobody can say how worn the flash is part=\"flash\"");
+        assert_eq!(
+            line(Some("sda"), Err(reason), false),
+            format!("{unknown} {said}")
+        );
+        assert_eq!(
+            line(Some("sda"), Err(reason), true),
+            format!("{end} {said}")
+        );
+        assert!(!line(None, Err(reason), false).contains("device"));
+        for figure in 0..3 {
+            let life = |place| {
+                if figure == place {
+                    Err(reason)
+                } else {
+                    Ok(LifeUsed::UpTo(10))
+                }
+            };
+            let spare = if figure == 2 {
+                Err(reason)
+            } else {
+                Ok(PreEndOfLife::Normal)
+            };
+            let wear = Ok(Wear {
+                since_boot: Duration::from_secs(7_199),
+                life_a: life(0),
+                life_b: life(1),
+                pre_end_of_life: spare,
+            });
+            let known = format!(
+                "{level} how worn the flash was when the box started part=\"flash\" device=\"mmcblk0\" hours_ago=1 "
+            );
+            assert!(
+                line(Some("mmcblk0"), wear, false).starts_with(&known),
+                "{figure}"
+            );
+        }
+    }
+}
+
+/// The last lines come when the thread has ended.
+#[tokio::test(start_paused = true)]
+async fn each_scan_thread_has_a_line_with_what_it_has_counted_of_its_frames() {
+    let log = Log::new();
+    let (_building, mut node) = Building::with_node().await;
+    let pool = node.node.parts.scan.as_ref().unwrap();
+    let meters = pool
+        .meters()
+        .map(|(name, meter)| (name.to_owned(), meter.clone()));
+    let [(thread, meter)] = &meters.collect::<Vec<_>>()[..] else {
+        panic!("another number of threads")
+    };
+    node.run_for(5).await;
+    until("a frame has started", || meter.starts() != [0; 6]).await;
+    node.end().await;
+    let [a, b, c, d, e, later] = meter.starts();
+    let frames = format!(
+        "{a} up to 1 %, {b} up to 5 %, {c} up to 10 %, {d} up to 25 %, {e} up to 50 %, {later} later"
+    );
+    let begins = format!(
+        "INFO how late the frames started part=\"late_frames\" thread=\"{thread}\" frames="
+    );
+    let lines = log.with(&begins);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1], format!("{begins}\"{frames}\""));
 }

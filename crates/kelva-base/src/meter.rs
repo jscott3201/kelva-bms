@@ -36,6 +36,8 @@
 //!
 //! The design is the performance budget note, `docs/design/performance-budget.md` (AIO-393).
 
+mod flash;
+mod late_starts;
 mod memory;
 mod starts;
 
@@ -45,6 +47,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+pub use self::flash::{Flash, LifeUsed, PreEndOfLife, Wear};
+pub use self::late_starts::LateStarts;
 pub use self::memory::Memory;
 pub use self::starts::Starts;
 use crate::clock::{Clock, Moment, MonotonicTime};
@@ -87,8 +91,12 @@ pub enum Reason {
     NoAnswer,
     /// What the number comes from could not be read, so a count has missed some, or there is none.
     NotRead,
-    /// The operating system does not say it in a way that the node knows. It does on Linux.
+    /// The operating system does not say it in a way that the node knows. Linux does.
     NotOnThisSystem,
+    /// The device does not say it, or not in a way that the node knows.
+    NotSupported,
+    /// The operating system says it only to a process with administrative rights, which the node never has.
+    NeedsPrivilege,
     /// The parts together say more than the whole. An estimate among them is too high, or the operating system has swapped
     /// some of the memory out, which the whole leaves out and no part knows of.
     PartsSayMore,
@@ -103,6 +111,8 @@ impl Reason {
             Self::NoAnswer => "no_answer",
             Self::NotRead => "not_read",
             Self::NotOnThisSystem => "not_on_this_system",
+            Self::NotSupported => "not_supported",
+            Self::NeedsPrivilege => "needs_privilege",
             Self::PartsSayMore => "parts_say_more",
         }
     }
@@ -198,6 +208,10 @@ pub enum Answer {
     Waited(LongestWaits, Found),
     /// How often the node has started within an hour, or why nobody can say.
     Starts(Result<Starts, Reason>),
+    /// How worn the flash is that holds the data of the node.
+    Flash(Flash),
+    /// How late the frames of each scan thread have started.
+    LateStarts(Vec<LateStarts>),
 }
 
 /// How a part is read.
@@ -229,6 +243,8 @@ struct Looks {
     /// How many have come back, and what the last of them has brought. `None` when it has failed.
     back: u64,
     answer: Option<Said>,
+    /// The last flash with its flag up, without the figures. That is said of a silent part, because the flag stays.
+    flagged: Option<Flash>,
 }
 
 impl Source {
@@ -493,10 +509,19 @@ impl Asked {
 
         impl Drop for Out {
             fn drop(&mut self) {
-                let mut looks = self.0.looks();
+                let looks = &mut *self.0.looks();
                 looks.is_out = false;
                 looks.back += 1;
                 looks.answer = self.1.take();
+                if let Some(Said::Answered(Ok(Answer::Flash(flash)))) = &looks.answer
+                    && flash.is_flagged
+                {
+                    let wear = Err(Reason::NoAnswer);
+                    looks.flagged = Some(Flash {
+                        wear,
+                        ..flash.clone()
+                    });
+                }
                 self.0.is_back.notify_all();
             }
         }
@@ -543,7 +568,10 @@ impl Source {
                 day: written.reading(hours.day()),
                 part_of: *part_of,
             },
-            Kind::Asked(asked) => answer.unwrap_or_else(|| asked.silent.clone()),
+            Kind::Asked(asked) => answer.unwrap_or_else(|| match &asked.looks().flagged {
+                Some(flash) => Said::Answered(Ok(Answer::Flash(flash.clone()))),
+                None => asked.silent.clone(),
+            }),
         }
     }
 }

@@ -607,6 +607,8 @@ fn lose(node: &Running, building: &Building, meter: &ThreadMeter, time: Duration
     building.clock.advance(time);
     drop(hangs);
     wait_until("it has seen its losses", || meter.overruns() > before);
+    // Whoever reads what the threads count takes none of the losses from the supervisor.
+    let _ = node.node.meter().readings(SECOND);
 }
 
 /// The scan thread is that of the node, and so is what stores the entries. The store is gone for one of them.

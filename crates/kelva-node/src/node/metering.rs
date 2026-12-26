@@ -1,32 +1,35 @@
 //! The lines of the log about what the node uses itself.
 //!
 //! There is one for each writer, one for each crate that has changed the store, one for its queue, one for the memory of
-//! each part that tells it, two for the memory of the whole process, and one for [the starts within an
-//! hour](super::starts): when the node has started, once an hour, and at the end of a stop, after the last writer that they are
-//! about. A budget run takes the difference of two of them. A process that ends on a [core fault](super::CoreFault) has no
-//! last ones.
+//! each part that tells it, two for the memory of the whole process, one for [the starts within an hour](super::starts), one
+//! for [the wear of the flash](super::flash), and one for each scan thread, of how late its frames have started. They come when
+//! the node has started, once an hour, and at the end of a stop, after the last writer that they are about. A budget run takes
+//! the difference of two of them. A process that ends on a [core fault](super::CoreFault) has no last ones.
 //!
 //! The line of the starts is a warning while they are too many. When they are counted too late for the others, their line comes
-//! as soon as they are there.
+//! as soon as they are there. That of the flash is a warning from when it is nearly worn out until the node ends.
 //!
 //! What a part says is read on a thread that can be held up, with a limit, so neither the task that runs the node nor a
 //! stop waits for a part that hangs.
 
 use std::convert::Infallible;
+use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::{Clock, utc_text};
 use kelva_base::meter::{
-    Answer, Meter, PartReading, Reading, Readings, Reason, Said, Source, Starts,
+    Answer, Flash, LateStarts, Meter, PartReading, Reading, Readings, Reason, Said, Source, Starts,
 };
 use kelva_base::store::{INTO_THE_LOG, Store};
 use kelva_runtime::rule::Footprint;
+use kelva_runtime::scan::ThreadMeter;
 use kelva_runtime::state_writer;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
 use super::aside::{READ, aside};
+use super::flash::FlashWear;
 use super::health::{LOOK, Pace, Sources};
 use super::starts::RecentStarts;
 
@@ -95,6 +98,25 @@ impl Metering {
         self.meter
             .add(STARTS, Source::asked(move || Answer::Starts(look.look())));
         self.starts = Some(starts);
+        self
+    }
+
+    /// Adds how late the frames of each scan thread have started. It copies what the threads count, so none of them waits for it,
+    /// and it leaves what they tell of their lost frames to the supervisor.
+    pub(super) fn with_late_frames_of(self, sources: &Sources) -> Self {
+        let threads = sources.scan_threads.clone();
+        let late = move || {
+            let late = threads.iter().map(|(name, meter)| late_starts(name, meter));
+            Answer::LateStarts(late.collect())
+        };
+        self.meter.add("late_frames", Source::asked(late));
+        self
+    }
+
+    /// Adds how worn the flash is.
+    pub(super) fn with(self, flash: Arc<FlashWear>) -> Self {
+        let look = move || Answer::Flash(flash.look());
+        self.meter.add("flash", Source::asked(look));
         self
     }
 
@@ -190,6 +212,13 @@ pub(super) fn tell(readings: &Readings) {
                 );
             }
             Said::Answered(Ok(Answer::Starts(starts))) => tell_starts(part, *starts),
+            Said::Answered(Ok(Answer::Flash(flash))) => tell_flash(part, flash),
+            Said::Answered(Ok(Answer::LateStarts(threads))) => {
+                for late in threads {
+                    let (thread, frames) = (&late.thread, late.to_string());
+                    info!(part, thread, frames, "how late the frames started");
+                }
+            }
             Said::Memory(bytes @ Reading::Known(..)) => {
                 info!(part, bytes = bytes.to_string(), "memory used");
             }
@@ -229,6 +258,70 @@ fn tell_starts(part: &str, starts: Result<Starts, Reason>) {
             }
         }
         Err(reason) => tell_unknown(part, reason),
+    }
+}
+
+/// The line is a warning while the flag is up, and when something could not be read that this device has. A device that has no
+/// figures is no reason for one.
+fn tell_flash(part: &str, flash: &Flash) {
+    let device = flash.device.as_deref();
+    let is_flagged = flash.is_flagged;
+    let known = "how worn the flash was when the box started";
+    let end = "the flash was nearly worn out when the box started";
+    match &flash.wear {
+        Ok(wear) => {
+            let hours_ago = wear.since_boot.as_secs() / 3600;
+            let [life_a, life_b] = [wear.life_a, wear.life_b].map(figure);
+            let pre_end_of_life = figure(wear.pre_end_of_life);
+            let unread = [
+                wear.life_a.err(),
+                wear.life_b.err(),
+                wear.pre_end_of_life.err(),
+            ];
+            if is_flagged {
+                warn!(
+                    part,
+                    device, hours_ago, life_a, life_b, pre_end_of_life, "{end}"
+                );
+            } else if unread.contains(&Some(Reason::NotRead)) {
+                warn!(
+                    part,
+                    device, hours_ago, life_a, life_b, pre_end_of_life, "{known}"
+                );
+            } else {
+                info!(
+                    part,
+                    device, hours_ago, life_a, life_b, pre_end_of_life, "{known}"
+                );
+            }
+        }
+        Err(reason) => {
+            let unknown = "nobody can say how worn the flash is";
+            let (is_unread, reason) = (*reason == Reason::NotRead, reason.code());
+            if is_flagged {
+                warn!(part, device, reason, "{end}");
+            } else if is_unread {
+                warn!(part, device, reason, "{unknown}");
+            } else {
+                info!(part, device, reason, "{unknown}");
+            }
+        }
+    }
+}
+
+pub(super) fn figure(figure: Result<impl fmt::Display, Reason>) -> String {
+    match figure {
+        Ok(figure) => figure.to_string(),
+        Err(reason) => format!("unknown {}", reason.code()),
+    }
+}
+
+fn late_starts(thread: &str, meter: &ThreadMeter) -> LateStarts {
+    let [within @ .., later] = meter.starts();
+    LateStarts {
+        thread: thread.to_owned(),
+        within: ThreadMeter::BOUNDS.into_iter().zip(within).collect(),
+        later,
     }
 }
 
