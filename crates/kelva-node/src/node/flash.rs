@@ -47,7 +47,7 @@ use rustix::fs::{major, minor, stat};
 const OF_LINUX: &str = "/sys";
 
 /// The longest text that one of the files can have. The two estimates have ten bytes with the end of the line.
-const LONGEST: usize = 10;
+const LONGEST: u64 = 10;
 
 /// The wear of the flash that holds the store, for the registry.
 #[derive(Debug)]
@@ -185,15 +185,12 @@ fn byte(text: &str) -> Option<u8> {
     u8::from_str_radix(digits, 16).ok().filter(|_| is_byte)
 }
 
-/// What a small file says, without the end of its line.
+/// What a small file says, without the end of its line. Of a longer one it has the beginning, with one byte more than any that
+/// the node knows.
 fn text(file: &Path) -> io::Result<String> {
     let mut text = String::new();
-    // One byte more shows that there is more.
-    let most = LONGEST as u64 + 1;
+    let most = LONGEST + 1;
     File::open(file)?.take(most).read_to_string(&mut text)?;
-    if text.len() > LONGEST {
-        return Err(ErrorKind::InvalidData.into());
-    }
     if text.ends_with('\n') {
         text.pop();
     }
