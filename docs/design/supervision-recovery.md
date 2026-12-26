@@ -95,7 +95,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
 | Restart limit | Restarts inside a window before the child is parked, but for one after a silence at the store, or none for a child that is never parked (the API and the log writer) | 3 in 10 minutes; a second trip of the store guard by its own doing inside this window parks at once, but for these two |
 | Back-off | The wait before each restart, doubling, reset once a window passes without a restart | 1 s, up to 60 s |
 | Stall limit | The longest silence of its heartbeat before it counts as stalled | 30 s. For a core part 10 s, a constant |
-| Stop limit | How long a stop may take before the child is cut off | 5 s |
+| Stop limit | How long a stop may take before the child is cut off | Each part has its own (“Settings”) |
 | Group | Children that restart with it because they read its output | None |
 | Tables | The store tables it writes | From its crate |
 
@@ -711,8 +711,8 @@ node. Nothing else leaves the process.
 ## Settings
 
 Every figure in this note is a default, not a constant (owner, 2026-12-20: sensible defaults, and room for integrators
-and administrators to work off them). The stall and stop limits of the core parts are the exception: they stay fixed
-until AIO-553 decides otherwise. Each other one is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
+and administrators to work off them). The stall limits of the core parts, the stop limits of all parts and the store lock
+guard are the exception: they stay fixed until AIO-553 decides otherwise. Each other one is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
 store, changed live through the API by a person with the Administer node right (this group's Change settings right), journaled, and shown on the node page
 beside its default. Every change in this group is an authority change (settings and rights note, safety groups): it also needs
 Administer access, a fresh sign-in and a written reason, because a list or a choice such as what a restricted start
@@ -734,8 +734,8 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Back-off of a service | 1 s doubling to 60 s | First 0.1 to 30 s; ceiling 1 to 900 s, for the API 60 s at most | Yes | Live |
 | Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person); for the API and the log writer always | Yes | Live |
 | Stall limit of a service | 30 s | 5 to 600 s | Yes | Live |
-| Stop limit of a service | 5 s | 1 to 60 s | Yes | Live |
-| Store lock guard for a service | 2 s | 0.5 to 4 s, always under the store's longest wait of 5 s | Yes | Live |
+| Stop limit of a service | Its own, each with its reason in the code: 17 s for the recorder, 12 s for the API, 8 s for the state writer, 1 s for the loader | Fixed until AIO-553. A service then never gets less than its own work at a stop needs, and a longer limit makes the whole stop longer | Yes | Live |
+| Store lock guard for a service | 2 s | Fixed until AIO-553. Then 0.5 to 4 s, always under the store's longest wait of 5 s, and only as long as two tries of the recorder and one of the state writer still fit into their stop limits, which today ends at about 2.2 s | Yes | Live |
 | Restricted start | 3 unclean ends in 30 minutes | 2 to 10 ends, in 10 to 240 minutes; cannot be turned off | No | Live |
 | What a restricted start stops | Stop all automation | Stop all automation, or Stop agents only | No | Live |
 | systemd `WatchdogSec`, ping interval | 15 s, 2 s | 5 to 60 s; ping at most a third of it | No | Unit |
