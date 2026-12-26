@@ -434,7 +434,7 @@ for longer after the third, the console socket (from v0.4) is the only route.
    therefore not cut off in the middle of a start, and nobody can ask for ever: a step that hangs is refused at its own limit, and the stop
    that follows asks until its own limit at most. When the supervisor hangs, no further request goes out at all, and the service manager ends the node. `READY=1` goes out once, when the
    start is through. From v0.6 the start does not wait for the API, not even for its first try: it is through when every other part is up, and
-   the API opens beside them (AIO-1273). So `READY=1` says that the node runs the building, not that its API answers. A node whose store waits for a person (AIO-1275) sends it too: it runs, and commands nothing. Who needs the API asks `/healthz`. A start that is refused or broken off never sends it, and while it stops the parts that run already, it asks
+   the API opens beside them (AIO-1273). So `READY=1` says that the node runs the building, not that its API answers. A node whose store waits for a person, or whose networks are not open yet (AIO-1275), sends it too: it runs, and commands nothing. Who needs the API asks `/healthz`. A start that is refused or broken off never sends it, and while it stops the parts that run already, it asks
    as a stop does.
 4. **A service stall never stops the ping.** It restarts or parks the service, or replaces the service runtime.
 5. **A hang of the supervisor's own thread stops the ping, on purpose.** It sends the pings itself, and a look at the clock
@@ -534,7 +534,7 @@ itself:
 | A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
 | A stop for a return (console request) | Claims whose value was sent since the switch are released, paced; the others are kept. In the window of a restore or a rollback all are released (updater note) |
 | A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
-| Any stop while the store waits for a person, in another box or beside another node of its site ([configuration-identity.md](configuration-identity.md), “A store that starts in another box”; AIO-1275, v0.6) | Nothing is released. The claims may be those of a node that runs |
+| Any stop while the store waits for a person, in another box or beside another node of its site ([configuration-identity.md](configuration-identity.md), “A store that starts in another box”; AIO-1275, v0.6) | Nothing is released. The claims may be those of a node that runs. The same holds for one network that is not open yet, or is held after such an answer |
 
 For a restore or a rollback the updater goes on only when the node tried to release every claim, which the node's `end`
 line says ("The start log"). Command authority can hang, or have more claims than fit into its limit, and the stop still
@@ -632,6 +632,7 @@ A restricted start trips Stop all automation before anything that could act:
 3. Record Stop all automation as tripped by the node, with the crashes as its cause. There is no start-up grace:
    nothing re-asserts a claim.
 4. From v0.6 compare the box and ask for a second node of the site first. While the store waits for a person, there is no sweep (AIO-1275).
+   The sweep waits for a network to open for at most 30 seconds from the start: the claims on one that is not open then are listed as not released.
    Otherwise start the driver write half alone and run the release sweep of every automation claim, one network at a time, each
    release recorded before and after. A release that panics is caught, the claim is marked in the store as failed to
    release and skipped by every later sweep until a person resolves it, and the sweep goes on. A network whose driver fails to start is marked down, and its
@@ -665,7 +666,7 @@ start. Without open claims it leaves no number and no entry. Nothing is publishe
 rules hold for it:
 
 - **Not while the store waits for a person** (AIO-1275). It compares the box and asks for a second node of the site first. If the store
-  waits, the start ends with its reason, says so and releases nothing.
+  waits, the start ends with its reason, says so and releases nothing. It has the same 30 seconds for its networks to open.
 - **It releases what a stop signal releases,** so people's overrides too, listed and released. The restricted start keeps those,
   because that node goes on running and can end them.
 - **It is the sweep of the restricted start:** one network at a time, a hosted BACnet/SC hub brought up for its own network, and
