@@ -118,8 +118,8 @@ request opens only after its review, so that CI and the lead see a head that is 
    commits without pushing, runs the gate on that commit and reports.
 2. **Review.** The lead reads the diff, then starts `kelva-reviewer` on that branch with the text of
    the issue (a reviewer has no Linear tool), the worktree path and the brief, and not the
-   specialist's account of the change. One reviewer per change per round. For
-   concurrency, protocol state machines, parsers of hostile input, persistence, security code or the
+   specialist's account of the change, but for the limitations that it names. One reviewer per change per
+   round. For concurrency, protocol state machines, parsers of hostile input, persistence, security code or the
    write path, the lead runs the reviewer on Opus.
    For command code the reviewer also has faults planted in the lines that the branch changes
    ([`docs/testing.md`](../testing.md), "Planted faults in command code"), and the branch does not merge

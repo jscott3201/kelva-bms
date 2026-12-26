@@ -56,6 +56,9 @@ number or milestone. The brief may name the branch.
 - Read the path rules that load for your crate and the design note in `docs/design/` the brief or
   your agent names. Where the brief, the issue, a rule and the note disagree, stop
   work on that part and report it.
+- Then count, before any code: the lines of product, tests and documents for each part of the issue, with the
+  tests half as large again as they look. Write the figures into the draft of your report, and stop when they
+  are over the size limit of the brief.
 - Write the tests with the code, against `kelva-safety-tests`. While working, build and test only
   your crate (`cargo nextest run -p <crate>`; `npm test` in `web/`).
 - Every public item has rustdoc: what it is, units, invariants, when it fails. No `unsafe`
@@ -72,9 +75,9 @@ number or milestone. The brief may name the branch.
 - Commit, then run the gate with `kelva-gate` on that commit. Do not push yet, whatever the brief says
   about the pull request: it opens after the review.
 - Report: the branch, the head commit, the worktree path, the tail of the gate's real output, each
-  acceptance check with the test that proves it, the calls you made where the brief was silent,
-  proposed follow-up issues (title and one line each), upstream asks, and anything left open. Then
-  stop.
+  acceptance check with the test that proves it, the size against your count, the calls you made where the
+  brief was silent, the known limitations, each held against what the issue promises, proposed follow-up issues
+  (title and one line each), upstream asks, and anything left open. Then stop.
 
 ## 5. Fix and open the pull request
 
