@@ -412,6 +412,7 @@ BRACKETS = [
     "The threat model is a note.\n\n- It holds (B91).",
     "It holds (B91, owner, 2026-12-23).",
     "It holds (B91; B2).",
+    "It holds (B91; see below).",
     "It holds (B1, AIO-825; B91).",
     "It holds (B91, from v0.6).",
     "It holds (B91, see below).",
