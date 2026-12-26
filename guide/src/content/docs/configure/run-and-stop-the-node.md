@@ -657,7 +657,7 @@ asked, the node reports it with an `ERROR` line.
 - **The API, the `loader`, the `state writer` or the event recorder:** the node starts another one, after 1 second at
   first. The wait doubles with each failure, up to a minute. One that hangs is replaced after 30 seconds, but not the API
   when [no thread is left](#when-the-api-no-longer-answers) for the next one. The node goes on all the time and keeps its
-  values.
+  values. These times are [settings](/configure/settings/), which nobody can change yet.
 
 After its fourth failure in 10 minutes the `loader`, the `state writer` or the event recorder is **parked**: it stays down
 until you start the node again. It is parked as well when two of its threads hang at the same time, whatever they wait for.

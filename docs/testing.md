@@ -435,6 +435,11 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   `KELVA_WRITE_JOURNAL_SCHEMAS=1 cargo nextest run -p <crate> each_kind_of_an_entry` writes them anew. For a new kind, add
   its body and its line in the list, and run that. Hygiene refuses a kind that is made outside of a list with
   [`scripts/check-journal-kinds.py`](../scripts/check-journal-kinds.py): nothing would hold its schema.
+- **Settings.** A test of `kelva-base` holds `settings-register.json` in that crate to the settings register, for whatever
+  does not read Rust. [`scripts/check-settings-reference.py`](../scripts/check-settings-reference.py) holds the table in the
+  guide to that file, and refuses a setting whose owning note is no file. Hygiene runs it after its own cases, so a
+  change of the page alone or of a note alone is checked too. [`guide/README.md`](../guide/README.md), "The list of the
+  settings", has the two commands that write both anew.
 - **Raw values.** A secret and a personal value, such as the name of a person, are in the two types of
   `kelva_base::redacted`, which print a marker. [`scripts/check-raw-values.py`](../scripts/check-raw-values.py) has the
   files that may make the call for the value itself, each with its reason. Hygiene refuses the call in any other file

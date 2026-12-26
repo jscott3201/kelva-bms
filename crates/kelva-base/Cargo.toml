@@ -46,6 +46,9 @@ tokio = { version = "1.54.2", optional = true, features = ["time"] }
 [dev-dependencies]
 # Without the default features: they add process forking, which no test here uses.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# A test writes the settings register as JSON. What ships has it with the node store alone, so the command line tool
+# does not.
+serde_json = "1.0.157"
 shuttle.workspace = true
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "test-util"] }
 
