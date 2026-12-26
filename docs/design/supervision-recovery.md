@@ -324,8 +324,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   in all, which begins anew only when no end is due any more. **Every call counts towards it, the quick ones too.** After it their changes are still
   handed to the store, one call at a time, and no release waits for the answer. So the disk costs a group just under 2 s once, however large the
   group is, and the records follow as fast as the disk takes them. On a healthy disk, with calls of a few milliseconds, the ends of a small group are stored before
-  their releases are sent. In a group of a hundred or more the later ones may be sent first, and their records follow within milliseconds. A crash in between leaves no value without a claim on the disk (tried by the build lead's reviewer in a model of two claims), and
-  the next start writes nothing back by itself (command authority, "When a standing claim finds its slot changed"). A lease renewal never touches the store: it is an update in memory, with no
+  their releases are sent. In a group of a hundred or more the later ones may be sent first, and their records follow within milliseconds. A crash in between leaves no value without a claim on the disk (tried by the build lead's reviewer in a model of two claims). But
+  the next start can write back a value that was just released, which AIO-1280 settles too (command authority, "When a standing claim finds its slot changed"). A lease renewal never touches the store: it is an update in memory, with no
   database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. The residual path, stated plainly: a
   service statement that SQLite cannot interrupt in time, or a commit that a slow disk holds up, still keeps the lock
   from core writes, and a raising write is then refused as busy at its limit. So does a change of a service that holds

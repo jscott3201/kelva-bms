@@ -91,8 +91,8 @@ lead moves the rules in when the release opens.
 - On a virtual machine without the clock profile, refuse claims and renewals at every level except a
   person's. Releases and expiries always go ahead.
 - From v0.6 a release waits for no reader (AIO-1279): the path publishes a finished copy, readers take its
-  pointer, and nobody outside the core copies, allocates, frees, asks the disk or logs while holding a lock on
-  the way of a release, the driver's board and line included. A claim leaves the list only once its end is on
+  pointer, and nobody asks the disk or logs while holding a lock on the way of a release, the driver's board
+  and line included, and nobody outside the core copies, allocates or frees there. A claim leaves the list only once its end is on
   the disk. Ends that are due together wait for the disk for one second in all, quick calls included. After it
   their changes still go to the store, one call at a time, and no release waits for the answer (AIO-1280).
 - Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. A virtual
@@ -109,8 +109,7 @@ lead moves the rules in when the release opens.
   as ending before the first look, and released only where the slot holds one of its listed values. A slot a field schedule holds, or one the slot survey recorded for another writer, is
   not an orphan and raises no orphan alarm on the slow read.
 - A standing claim's slot (Demand, Sequence, Schedule) found empty after a device restart is written
-  again, paced, up to five losses in a row. After a start of the node it is written only once its source has
-  renewed the claim (AIO-1280). A slot found holding another value is never re-asserted:
+  again, paced, up to five losses in a row. A slot found holding another value is never re-asserted:
   the point is marked contested. The node never fights another writer.
 
 ## Who may write what
