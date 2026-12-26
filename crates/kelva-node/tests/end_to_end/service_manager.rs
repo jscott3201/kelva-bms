@@ -13,8 +13,8 @@ use crate::site::{LONG, Site};
 
 const READY: &str = "READY=1";
 const PING: &str = "WATCHDOG=1";
-const STOPPING: &str = "STOPPING=1\nEXTEND_TIMEOUT_USEC=10000000\nWATCHDOG=1";
-const PING_OF_A_STOP: &str = "EXTEND_TIMEOUT_USEC=10000000\nWATCHDOG=1";
+const STOPPING: &str = "STOPPING=1\nEXTEND_TIMEOUT_USEC=20000000\nWATCHDOG=1";
+const PING_OF_A_STOP: &str = "EXTEND_TIMEOUT_USEC=20000000\nWATCHDOG=1";
 
 /// The time now, as the log of the node writes it. Two of them compare as their times do.
 fn now() -> String {

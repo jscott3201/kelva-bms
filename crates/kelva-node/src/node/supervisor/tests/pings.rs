@@ -8,7 +8,8 @@ use proptest::prelude::*;
 
 use super::ending::by_hand;
 use super::*;
-use crate::node::service_manager::tests::{PING, PING_OF_A_STOP, READY, STEP, STOPPING};
+use crate::node::service_manager::tests::{PING, PING_OF_A_STOP, QUESTION, READY, STEP, STOPPING};
+use crate::node::start::site::or_stop;
 use crate::node::start::{LONGEST_STEP, on_disk};
 use crate::node::tests::building::Listener;
 
@@ -266,7 +267,7 @@ fn the_request_of_the_step_that_runs_arrives_once_there_is_room_and_once_only() 
     life.supervisor.begins_a_step(LONGEST_STEP);
     life.supervisor.begins_a_step(10 * SECOND);
     assert_eq!(life.look(), [""; 0], "that makes room");
-    assert_eq!(life.look(), ["EXTEND_TIMEOUT_USEC=15000000"]);
+    assert_eq!(life.look(), [QUESTION]);
     for _ in 0..30 {
         assert_eq!(life.look(), [""; 0], "the step hangs");
     }
@@ -275,25 +276,34 @@ fn the_request_of_the_step_that_runs_arrives_once_there_is_room_and_once_only() 
 
 /// The request waits for the lock of a look here, so work that did not wait for the request would begin before it.
 #[test]
-fn the_work_of_a_step_begins_when_its_request_is_there() {
-    let life = Life::new();
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let has_begun = AtomicBool::new(false);
-    let has_begun: &'static AtomicBool = Box::leak(Box::new(has_begun));
-    let looks = lock(&life.supervisor.children);
-    thread::scope(|scope| {
-        let step = scope.spawn(|| {
-            let work = || has_begun.store(true, Ordering::SeqCst);
-            runtime.block_on(on_disk(&life.supervisor, Part::Store, work))
+fn the_work_of_a_step_and_of_a_question_begins_when_its_request_is_there() {
+    for (is_a_question, request) in [(false, STEP), (true, QUESTION)] {
+        let life = Life::new();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let has_begun = Arc::new(AtomicBool::new(false));
+        let looks = lock(&life.supervisor.children);
+        thread::scope(|scope| {
+            let step = scope.spawn(|| {
+                let (supervisor, begins) = (&life.supervisor, Arc::clone(&has_begun));
+                let work = move || begins.store(true, Ordering::SeqCst);
+                runtime.block_on(async {
+                    if is_a_question {
+                        let asked = &life.looks.asked;
+                        or_stop(supervisor, asked, async { work() }).await
+                    } else {
+                        on_disk(supervisor, Part::Store, work).await
+                    }
+                })
+            });
+            thread::sleep(SECOND / 5);
+            assert!(!has_begun.load(Ordering::SeqCst), "{request}");
+            assert_eq!(life.listener.take(), [""; 0]);
+            drop(looks);
+            step.join().unwrap().unwrap();
         });
-        thread::sleep(SECOND / 5);
-        assert!(!has_begun.load(Ordering::SeqCst));
-        assert_eq!(life.listener.take(), [""; 0]);
-        drop(looks);
-        step.join().unwrap().unwrap();
-    });
-    assert!(has_begun.load(Ordering::SeqCst));
-    assert_eq!(life.listener.take(), [STEP]);
+        assert!(has_begun.load(Ordering::SeqCst));
+        assert_eq!(life.listener.take(), [request]);
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -12,14 +12,11 @@ use tokio::task::yield_now;
 use tokio::time::{Instant, advance};
 
 use super::building::{Building, Listener, Running, SECOND, System, until};
-use crate::node::service_manager::tests::{PING, PING_OF_A_STOP, READY, STEP, STOPPING};
+use crate::node::service_manager::tests::{PING, PING_OF_A_STOP, QUESTION, READY, STEP, STOPPING};
 use crate::node::start::LONGEST_STEP;
 use crate::node::supervisor::tests::blocked_workers::Site;
 use crate::node::supervisor::tests::hanging::wait_until;
 use crate::node::{NotStarted, StartFailed, Why};
-
-/// What a question asks for: 10 seconds and 5 more.
-const QUESTION: &str = "EXTEND_TIMEOUT_USEC=15000000";
 
 /// The next look at the clock hangs until what this gives is dropped. The second one is told when it does.
 fn look_that_hangs(system: &System) -> (Sender<()>, Receiver<()>) {

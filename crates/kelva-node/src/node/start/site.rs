@@ -154,7 +154,7 @@ async fn step<T: Send + 'static>(
 
 /// Waits for the answer to a question, unless the node is to stop. Nobody needs the answer then, and it can take long. The
 /// service manager is asked for the [limit of a question](LONGEST_QUESTION) before anybody begins to answer it.
-async fn or_stop<T>(
+pub(in crate::node) async fn or_stop<T>(
     supervisor: &Supervisor,
     asked: &watch::Receiver<bool>,
     answer: impl Future<Output = T>,

@@ -1,6 +1,6 @@
 //! Starts the parts, one after another.
 
-mod site;
+pub(super) mod site;
 
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -31,7 +31,6 @@ use kelva_runtime::sink::frame_queue;
 use kelva_runtime::snapshot;
 use kelva_runtime::state_writer::Captures;
 use tokio::sync::watch;
-use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::timeout;
 use tracing::{info, warn};
 
@@ -44,7 +43,7 @@ use super::journal::Journal;
 use super::lock::StoreLock;
 use super::parts::{Authority, FaultRecorder, Parts, RunningDriver, Task, cause_of};
 use super::records::{Records, Stored};
-use super::runtimes::CoreRuntime;
+use super::runtimes::{CoreRuntime, OneOfTheTwo};
 use super::supervisor::Supervisor;
 use super::timekeeping::{FirstLook, Timekeeping, Watch};
 use super::zone_data::{self, ZoneDataChanged};
@@ -383,8 +382,7 @@ where
     let address = port.local_addr().map_err(StartFailed::Listen)?;
     let service = ApiService::new(services.clone(), address, file, commands, state);
     let first = service.clone();
-    let open = || services.spawn_blocking(move || first.open());
-    let state = in_a_step(supervisor, Part::Api, open).await??;
+    let state = in_a_step(supervisor, Part::Api, &services, move || first.open()).await??;
     go_on(asked)?;
     let heartbeat = supervisor.watch(Part::Api, specs::API);
     let api = service.first(port, state, heartbeat);
@@ -417,18 +415,20 @@ pub(super) async fn on_disk<T: Send + 'static>(
     part: Part,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, StartFailed> {
-    in_a_step(supervisor, part, || spawn_blocking(work)).await
+    in_a_step(supervisor, part, &CoreRuntime::of_this_task(), work).await
 }
 
-/// Begins the work of `part`, and waits for it for as long as a step may take. The service manager is asked for that time
-/// before the work begins.
-async fn in_a_step<T>(
+/// Does `work` for `part` on a thread of this runtime that may block, and waits for it for as long as a step may take. The
+/// service manager is asked for that time before the work begins. So whoever has a step does not begin its work.
+async fn in_a_step<T: Send + 'static>(
     supervisor: &Supervisor,
     part: Part,
-    begin: impl FnOnce() -> JoinHandle<T>,
+    runtime: &impl OneOfTheTwo,
+    work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, StartFailed> {
     supervisor.begins_a_step(LONGEST_STEP);
-    match timeout(LONGEST_STEP, begin()).await {
+    let work = runtime.handle().spawn_blocking(work);
+    match timeout(LONGEST_STEP, work).await {
         Ok(Ok(done)) => Ok(done),
         Ok(Err(error)) => Err(ended(part, cause_of(error))),
         Err(_) => Err(StartFailed::NoAnswer(part)),

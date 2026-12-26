@@ -53,11 +53,20 @@ use super::supervisor::LOOK;
 /// driver opens its link, and threads are started. All of that only checks and begins something, and this covers it.
 const TO_SPARE: Duration = Duration::from_secs(5);
 
-/// How much time each message of a stop asks for. A stop is cut off when so many messages in a row are lost.
-const MORE_FOR_A_STOP: Duration = Duration::from_secs(10);
+/// How much time each message of a stop asks for. A stop can be cut off when every message in that time is lost.
+const MORE_FOR_A_STOP: Duration = Duration::from_secs(20);
 
-/// systemd is to have a ping every two seconds, and a stop asks for the time of three of those.
-const _: () = assert!(LOOK.as_secs() <= 2 && MORE_FOR_A_STOP.as_secs() >= 3 * 2);
+/// The `WatchdogSec` that the unit of the Debian package is to have (AIO-1157).
+const WATCHDOG_OF_THE_UNIT: Duration = Duration::from_secs(15);
+
+/// systemd is to have a ping every two seconds.
+const _: () = assert!(LOOK.as_secs() <= 2);
+
+/// When the pings of a stop end, the watchdog has to come before the end of the time that the last one has asked for.
+/// systemd passes over `STOPPING=1` while a unit starts, so the time for the start goes on when a start is refused or broken
+/// off. When that is over first, systemd sends a stop signal, which takes the watchdog off, and then waits for the whole stop
+/// limit of the unit. A node that hangs would keep its values on the equipment for minutes longer.
+const _: () = assert!(MORE_FOR_A_STOP.as_secs() > WATCHDOG_OF_THE_UNIT.as_secs());
 
 /// The service manager that is told how the node does, or nobody.
 #[derive(Clone, Debug, Default)]

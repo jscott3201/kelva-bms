@@ -5,10 +5,12 @@ use crate::node::tests::building::{Folder, Log, SECOND};
 
 pub const READY: &str = "READY=1";
 pub const PING: &str = "WATCHDOG=1";
-pub const STOPPING: &str = "STOPPING=1\nEXTEND_TIMEOUT_USEC=10000000\nWATCHDOG=1";
-pub const PING_OF_A_STOP: &str = "EXTEND_TIMEOUT_USEC=10000000\nWATCHDOG=1";
+pub const STOPPING: &str = "STOPPING=1\nEXTEND_TIMEOUT_USEC=20000000\nWATCHDOG=1";
+pub const PING_OF_A_STOP: &str = "EXTEND_TIMEOUT_USEC=20000000\nWATCHDOG=1";
 /// What a step at the disk asks for: 20 seconds and 5 more.
 pub const STEP: &str = "EXTEND_TIMEOUT_USEC=25000000";
+/// What a question asks for: 10 seconds and 5 more.
+pub const QUESTION: &str = "EXTEND_TIMEOUT_USEC=15000000";
 
 /// The rows are all that systemd can have been told, and the columns all stages, also those that no node comes to.
 #[test]
