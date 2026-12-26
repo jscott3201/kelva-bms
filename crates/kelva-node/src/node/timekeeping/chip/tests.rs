@@ -62,14 +62,23 @@ fn a_folder_that_does_not_say_whether_the_clock_was_set_from_it_is_no_chip() {
 fn chips_that_the_node_may_not_read_do_not_answer() {
     use std::os::unix::fs::PermissionsExt;
 
+    /// Gives the rights back, also when the read panics. The folder cannot be removed without them.
+    struct Open<'a>(&'a dyn Fn(u32));
+    impl Drop for Open<'_> {
+        fn drop(&mut self) {
+            (self.0)(0o755);
+        }
+    }
+
     let folder = Folder::new();
     System::in_folder(&folder).chip("rtc0", "1\n", "77\n");
     let chips = folder.0.join("rtc");
     let may = |mode| fs::set_permissions(&chips, fs::Permissions::from_mode(mode)).unwrap();
+    let open = Open(&may);
     may(0);
     let is_root = fs::read_dir(&chips).is_ok();
     let says = read_all(&folder);
-    may(0o755);
+    drop(open);
     if is_root {
         eprintln!("Root: a folder without rights was not tested");
     } else {
