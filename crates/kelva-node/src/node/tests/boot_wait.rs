@@ -1,8 +1,12 @@
 //! What becomes of a value on the equipment when the machine starts anew and its clock is not known yet: from the kernel and
 //! the journal to the requests at the device.
 //!
-//! The clock of the node goes on only as a test says, because the supervisor looks at it once a second of real time.
+//! The clock of the node goes on only as a test says, because the supervisor looks at it once a second of real time. So
+//! whatever the node does again after a time never comes while a test waits, unless the test [lets time go
+//! on](Building::while_time_goes_on). The ledger is like that: after 800 ms at a store that another writer has, it leaves the
+//! store alone for a second.
 
+use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -12,10 +16,12 @@ use bacnet_encoding::apdu::{Apdu, decode_apdu};
 use bacnet_encoding::npdu::decode_npdu;
 use bacnet_types::enums::ConfirmedServiceChoice;
 use kelva_bench_device::Point as Simulated;
+use kelva_points::command::Claim;
 use serde_json::{Value as Json, json};
+use tokio::select;
 use tokio::time::sleep;
 
-use super::building::{Building, Log, ON, Running, SECOND, fan, until};
+use super::building::{Building, Log, ON, Running, SECOND, boot, fan, until};
 use super::counting::ask;
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
@@ -69,6 +75,18 @@ impl Building {
         }
     }
 
+    /// Does `work` while time goes on for the node, as fast as for the runtime of the test.
+    async fn while_time_goes_on<T>(&self, work: impl Future<Output = T>) -> T {
+        let mut work = pin!(work);
+        loop {
+            select! {
+                biased;
+                done = &mut work => return done,
+                () = sleep(SECOND) => self.clock.advance(SECOND),
+            }
+        }
+    }
+
     /// Waits until the supervisor has looked at the clock as it is now, and everybody could do what follows.
     async fn is_looked_at(&self) {
         // The first look is over when the second one asks.
@@ -119,12 +137,26 @@ impl Building {
     }
 
     /// The value is gone from the fan after one request, and the ledger has this of its claim. That stays so.
+    ///
+    /// The request comes at the very time that the clock of the node has now, because no release waits until the store has
+    /// its end. The store can get that later.
     async fn is_released_once(&self, row: &str) {
-        until("the claim is over", || self.ledger() == [row]).await;
+        until("the value is released", || self.writes() > 1).await;
+        let has_the_end = until("the claim is over", || self.ledger() == [row]);
+        self.while_time_goes_on(has_the_end).await;
         self.pass(3 * MINUTE).await;
         assert_eq!(self.ledger(), [row]);
         assert_eq!((self.slot(FAN).await, self.writes()), (None, 2));
     }
+}
+
+/// Waits until the node has decided in this run of the boot clock how long its claim still lasts. It holds that in memory
+/// first, and the store can get it later.
+async fn until_it_is_decided(node: &Running, run: &str) {
+    let commands = &node.node.parts.authority.as_ref().unwrap().commands;
+    let is_of_the_run = |claim: &Claim| claim.hold.as_ref().unwrap().boot == boot(run);
+    let is_decided = || matches!(&commands.open_claims()[..], [claim] if is_of_the_run(claim));
+    until("the claim is decided", is_decided).await;
 }
 
 /// How much of the claim is left, in seconds.
@@ -160,6 +192,24 @@ async fn a_time_service_that_never_answers_has_the_value_released_after_two_minu
     let _ = node.node.stop().await;
 }
 
+/// The ledger gives up at the store before the release is sent. It asks again a second later.
+#[tokio::test(start_paused = true)]
+async fn a_store_that_is_busy_when_the_wait_ends_keeps_no_value_on_the_equipment() {
+    let (building, claim) = after_a_loss_of_power(60).await;
+    let node = building.start("second").await;
+    building.pass(119 * SECOND).await;
+    building.is_looked_at().await;
+    building.is_undecided(&node, &claim).await;
+    let other = rusqlite::Connection::open(building.store()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    building.pass(SECOND).await;
+    until("the value is released", || building.writes() > 1).await;
+    assert_eq!(building.ledger(), [IN_FORCE]);
+    drop(other);
+    building.is_released_once(RESTARTED).await;
+    let _ = node.node.stop().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_kill_during_the_wait_makes_it_no_longer_and_no_claim_is_decided_twice() {
     let log = Log::new();
@@ -189,7 +239,7 @@ async fn an_orderly_stop_during_the_wait_releases_the_value_once_and_leaves_noth
     building.pass(20 * SECOND).await;
     building.is_looked_at().await;
     building.is_undecided(&node, &claim).await;
-    let stopped = node.node.stop().await;
+    let stopped = building.while_time_goes_on(node.node.stop()).await;
     assert!(stopped.is_in_order(), "{:?}", stopped.claims);
     assert_eq!(building.ledger(), ["over released kelva-node released"]);
     assert_eq!((building.slot(FAN).await, building.writes()), (None, 2));
@@ -211,16 +261,14 @@ async fn a_second_restart_of_the_machine_during_the_wait_begins_it_again_and_giv
     building.is_undecided(&node, &claim).await;
     building.is_behind(Duration::ZERO, right);
     building.system.says(true);
-    let decided = "SELECT ends_in_boot FROM points_claim";
-    until("the claim is decided", || {
-        ask(&building, decided) == ["third"]
-    })
-    .await;
+    until_it_is_decided(&node, "third").await;
     // 60 minutes, of which 20 went by without power and 200 seconds since.
     let left = left(&node, &claim).await;
     assert!((36 * 60..37 * 60).contains(&left), "{left}");
     building.pass(3 * MINUTE).await;
     assert_eq!((building.slot(FAN).await, building.writes()), (Some(ON), 1));
+    let decided_in = "SELECT ends_in_boot FROM points_claim";
+    assert_eq!(ask(&building, decided_in), ["third"]);
     let _ = node.node.stop().await;
 }
 
@@ -279,14 +327,13 @@ async fn a_first_synchronisation_that_the_journal_misses_does_not_end_the_wait_o
     let (building, claim) = after_a_loss_of_power(60).await;
     let right = building.right();
     let node = building.start("second").await;
+    // The wait of the next process is the same one only when the journal has the first look.
+    let has_the_first_look = || told(&building, "no_battery_backed_clock") == 1;
+    until("the journal has the first look", has_the_first_look).await;
     building.pass(10 * SECOND).await;
     building.is_behind(Duration::ZERO, right);
     building.system.says(true);
-    let decided = "SELECT ends_in_boot FROM points_claim";
-    until("the claim is decided", || {
-        ask(&building, decided) == ["second"]
-    })
-    .await;
+    until_it_is_decided(&node, "second").await;
     node.crash().await;
     // It had to wait for its minute.
     assert_eq!(told(&building, "synchronised"), 0);
