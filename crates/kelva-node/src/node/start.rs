@@ -341,6 +341,11 @@ where
         start,
         began,
         store,
+        file: Arc::clone(&file),
+        scan_threads: scan
+            .meters()
+            .map(|(thread, meter)| (thread.to_owned(), meter.clone()))
+            .collect(),
     };
     let rules = vec![WatchedRule {
         rule: rule.id().to_owned(),
