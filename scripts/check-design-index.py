@@ -14,12 +14,15 @@ detail of a later release waits in its note.
 And it holds the case numbers of the threat model, because the other notes and the path rules cite
 them, and two design changes that are open at once can each take the next free number. A case is a
 row of a table in `docs/design/threat-model.md` whose first cell is a letter and a number and nothing
-else. The adversaries (`A1. Someone on ...`) are therefore not cases. This check refuses a number that
-two cases have, a threat model in which it finds no case, and a cited case that does not exist. A
-citation of A1 to A8 can mean the adversary or the case, and passes either way.
+else. An adversary is a row whose first cell begins with a number and a full stop (`K1. Someone on
+...`) and whose letter no case has, so that a case that is reworded to that form does not become one. It
+is not a case, but a citation of it names something that exists. This check refuses a number that two
+cases have, a threat model in which it finds no case, and a cited number that no case and no such
+adversary has.
 
-A number is a letter with one or two digits. It is cited when the same sentence has the words "threat
-model" or the file's name, also as a link or in a code span, and it stands in one of these places:
+A number is a letter with one or two digits. It is cited in a bracket of the kind that is described
+below these places, or when the same sentence has the words "threat model" or the file's name, also as a
+link or in a code span, and it stands in one of these places:
 
 - right behind the name: "threat model F6", "the threat model's S11", "(threat-model.md, F10)";
 - right before it, joined by "of", "in" or a bracket that holds only the name: "B21 in the threat
@@ -30,19 +33,30 @@ model" or the file's name, also as a link or in a code span, and it stands in on
   "requirements L1 to L7", or between "its" and such a word, "its S1 and S2 cases".
 
 Right beside the name any letter counts. In the last two places the letter must be one that a case has,
-because other notes cite lists of their own in this way, "(K3)".
+because other notes cite lists of their own in this way, "(K3)". The letter of an adversary does not
+count as one.
+
+In a file whose first heading names the threat model, as `security.md` in the path rules does, a
+bracket that begins with a number, or with a list that holds one, cites wherever it stands outside code,
+however far the name is: "(F7)", "(F6, AIO-825)", "(S1 to S12)", "(F6; F7)", "(F7, from v0.6)". The one
+exception is a short form, "Guideline 7 (F7)". The list must end at ")", "," or ";", and a ";" may join a
+further one. The letter must again be one that a case has. The first heading is the first line that
+begins with `# ` outside the front matter and fenced code; a fence that is not closed hides nothing, a
+heading in an HTML comment counts, and behind a byte order mark no front matter is found.
 
 A list with commas, "and" or "or" is read whole. So is a range with "to", "-" or "–", of which only the
 two ends are checked. The lines of a wrapped paragraph are read as one text.
 
 The check does not see a number in any other place: "where S6 starts", one that begins a clause ("In
 the threat model, F6 says ..."), one before a bracket that holds more than the name ("B21
-(threat-model.md, section 6)"), one in a later sentence than the name, or one in a text that names the
-threat model only at its top, as `security.md` in the path rules does.
+(threat-model.md, section 6)"), or one in a later sentence than the name. Where the first heading names
+the threat model, a bracket as above is seen in these places too, but not "(see F7)", "(case B21)" far
+from the name, "(F1/F7)", "(F1 & F7)" or a number behind words, as in "(F1, from v0.6, F7)".
 
 It takes anything of the same form in one of these places for a case: Guideline 36 in "the G36 rules of
-the threat model", or a register type or another list's number alone in brackets, "(U16)", when a case
-has its letter. Put such a thing in a code span, where no number is read, or write it in words.
+the threat model", or a register type or another list's number alone in brackets, "(U16)", or at the
+front of a bracket in a file whose first heading names it, when a case has its letter. Put such a thing
+in a code span, where no number is read, or write it in words.
 
 It reads inline links and images. Reference-style links, anchors inside a file and angle-bracket
 targets with spaces are not checked. Links and numbers in fenced code and in inline code are quoted
@@ -63,12 +77,17 @@ LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 # Fenced code and inline code are quoted text, not links. A fence closes on the same run of marks.
 FENCE = re.compile(r"^(`{3,}|~{3,}).*?^\1", re.S | re.M)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
+# The settings before a Markdown text, between two lines of dashes. A `# ` line there is a comment.
+FRONT_MATTER = re.compile(r"\A---$.*?^---$", re.S | re.M)
+HEADING = re.compile(r"^# .*", re.M)
 # The most bytes one path rule may hold.
 RULE_LIMIT = 12 * 1024
 
 THREAT_MODEL = "docs/design/threat-model.md"
 # A table row that is a case: its first cell holds the number alone, bold or not.
 CASE = re.compile(r" {0,3}\|[ \t]*\**([A-Z]\d+)\**[ \t]*\|")
+# A table row that is an adversary: its first cell begins with the number and a full stop.
+ADVERSARY = re.compile(r" {0,3}\|[ \t]*\**([A-Z]\d+)\. ")
 # The threat model by name or by file, once `plain` has reduced a link to it to its name.
 NAME = re.compile(r"threat[ -]model(?:\.md)?(?!\w)", re.I)
 # The most characters between the name and a number that does not stand beside it.
@@ -91,13 +110,15 @@ BEFORE = re.compile(rf"{ITEMS}(?: {KIND})?{JOINT}")
 WORDS_BEFORE = re.compile(rf"{ITEMS}(?:['’]s)?(?: [a-z][\w-]*){{0,4}}{JOINT}")
 # The start of a bracket that holds only the name, alone or on both sides of a link's text.
 NAME_ONLY = re.compile(rf" \((?=(?:{NAME.pattern}[^()\d]* )?{NAME.pattern}\))", re.I)
+# Where the first heading names the threat model: a bracket that begins with a list, whatever follows.
+BRACKET = re.compile(rf"\({ITEMS}(?:; ?{ITEMS})*(?=[),;])")
 # Near the name, on either side.
 NEAR = re.compile(rf"\({ITEMS}\)|\b{KIND} {ITEMS}|\bits {ITEMS} {KIND}")
 # Where a paragraph, a table row, a list item, a heading or a quotation begins.
 BLOCK = re.compile(r"\n(?=[ \t]*(?:\n|[|#>]|[-*+] |\d+[.)] ))")
 SENTENCE = re.compile(r"(?<=[.!?]) |(?<=[.!?][)”\"]) ")
-# A bracket that only shortens the words before it, as in "Guideline 36 (G36)".
-SHORT_FORM = re.compile(r"\b(\d+) \([A-Z]\1\)")
+# A bracket that only shortens the guideline before it, as in "Guideline 36 (G36)".
+SHORT_FORM = re.compile(r"\b((?i:guideline) (\d+)) \([A-Z]\2\)")
 TEXT_LINK = re.compile(r"\[([^\[\]]*)\]\(([^()\s]*)\)")
 
 
@@ -128,11 +149,20 @@ def plain(block: str) -> str:
     return NAME_ONLY.sub(" of ", TEXT_LINK.sub(name, INLINE_CODE.sub(code, text)))
 
 
+def headed(text: str) -> bool:
+    """Whether the first heading of one Markdown text names the threat model."""
+    heading = HEADING.search(FENCE.sub("", FRONT_MATTER.sub("", text)))
+    return heading is not None and NAME.search(plain(heading[0])) is not None
+
+
 def cited(text: str, letters: set[str]) -> list[str]:
     """The numbers one Markdown text cites as cases of the threat model, whose cases have `letters`."""
     beside: list[str] = []  # Right beside the name, where any letter counts.
     around: list[str] = []  # Further away, where only a letter that a case has counts.
+    everywhere = headed(text)  # Then a bracket counts however far the name is.
     for block in BLOCK.split(FENCE.sub("", text)):
+        if everywhere:
+            around += BRACKET.findall(plain(block))
         for sentence in SENTENCE.split(plain(block)):
             gaps = NAME.split(sentence)
             # Each gap between two names lies behind the one and before the other. A cut at the reach
@@ -151,7 +181,7 @@ def cited(text: str, letters: set[str]) -> list[str]:
 
 
 def case_problems(texts: dict[str, str]) -> list[str]:
-    """Every number two cases have and every cited case that is not there, in `texts` by their paths."""
+    """Every number two cases have and every cited number that is not there, in `texts` by their paths."""
     if THREAT_MODEL not in texts:
         return [f"{THREAT_MODEL}: there is no threat model to read the cases from"]
     cases: dict[str, list[str]] = {}
@@ -166,10 +196,15 @@ def case_problems(texts: dict[str, str]) -> list[str]:
         if len(lines) > 1
     ]
     letters = {case[0] for case in cases}
+    rows = [row[1] for line in texts[THREAT_MODEL].split("\n") if (row := ADVERSARY.match(line))]
+    exist = set(cases) | {number for number in rows if number[0] not in letters}
     for source, text in texts.items():
         if source != THREAT_MODEL:
-            unknown = [case for case in cited(text, letters) if case not in cases]
-            found += [f"{source}: cites {case}, which is no case of the threat model" for case in unknown]
+            unknown = [number for number in cited(text, letters) if number not in exist]
+            found += [
+                f"{source}: cites {number}, which is no case or adversary of the threat model"
+                for number in unknown
+            ]
     return found
 
 
@@ -267,17 +302,18 @@ def self_test() -> None:
         self_test_cases(root)
 
 
-# Adversaries that share a number with a case, and a later column that names them.
+# Adversaries, and a later column that names them.
 MODEL = """| Adversary | Goal |
 | --- | --- |
-| A1. Someone on the field network | Tamper |
-| A2. A guest | Look |
+| K1. Someone on the field network | Tamper |
+| **K2. A guest** | Look |
 
 | # | Threat | By |
 | --- | --- | --- |
-| A1 | Guessing | A2 |
-| **B1** | Forged samples | A1 |
-| B2 | Forged responses | A1 |
+| A1 | Guessing | K2 |
+| **B1** | Forged samples | K1 |
+| B2 | Forged responses | K1 |
+| B3. Reworded, so no case and no adversary | | K1 |
 """
 
 # Each text cites B91 beside the threat model, in the forms the notes use.
@@ -315,6 +351,7 @@ CITES = [
     "See the [threat model and test plan](threat-model.md), B91.",
     "As `docs/design/threat-model.md`, B91, says.",
     "Threat model **B91** is bold.",
+    "The threat model has it from v0.91 (B91).",
 ]
 
 # None of these texts cites a case.
@@ -358,6 +395,63 @@ CITES_NOT = [
     "The threat model " + "x" * (REACH - 9) + " case B91",
     "suitcase B91 " + "x" * (REACH - 10) + " threat model",
     "Threat model B91a, or threat model B91.5, or LG91 in the threat model",
+    # The forms in which other notes cite an adversary or a list of their own.
+    "| No inbound path ([threat-model.md](threat-model.md), B1 and its adversary `K5`) | Rules |",
+    "| Another account holder (ARP or DNS spoofing, adversary K2) | The node refuses |",
+    "Out of service keeps one meaning (conflict K6).",
+    # Only a first heading that names the threat model lets words follow the list.
+    "The threat model is followed (B91, from v0.6).",
+]
+
+# Each of these cites B91 under a first heading that names the threat model, and nothing elsewhere.
+BRACKETS = [
+    "It holds (B91).",
+    "It holds (B91, AIO-825).",
+    "It holds (B1, B2 and B91).",
+    "Each change names its suite (B91 to B2).",
+    "| v0.8.1 Operate | Only where the browser keeps it apart (B91) | A note |",
+    "It holds (**B91**).",
+    "It holds (B1,\nB91).",
+    "The threat model is a note.\n\n- It holds (B91).",
+    "It holds (B91, owner, 2026-12-23).",
+    "It holds (B91; B2).",
+    "It holds (B91; see below).",
+    "It holds (B1, AIO-825; B91).",
+    "It holds (B91, from v0.6).",
+    "It holds (B91, see below).",
+    "It holds (B91, [the note](a.md)).",
+    "It comes from v0.91 (B91).",
+    "See section 91 (B91).",
+]
+
+# None of these cites a case, whatever the heading says.
+BRACKETS_NOT = [
+    "It holds `(B91)`.",
+    "It holds (`B91`).",
+    "```\nIt holds (B91).\n```",
+    "It holds B91.",
+    "It holds (B91 as it stands).",
+    "It holds (see B91).",
+    "It keeps an alarm in view (K3).",
+    "Unlike Guideline 36 (G36).",
+]
+
+# Texts whose first heading names the threat model, and texts where it does not.
+HEADED = [
+    "# Every crate: the threat model",
+    "---\npaths:\n  - \"crates/**\"\n---\n\n# Every crate: the threat model",
+    "---\n# Which files load this.\n---\n# The threat model",
+    "```\n# Quoted\n```\n# The threat model",
+    "Before.\n\n# The rules of [the model](threat-model.md)\n\n# Another",
+    "# The **threat** model",
+]
+NOT_HEADED = [
+    "# Every crate",
+    "# Every crate\n\n# The threat model",
+    "---\n# The threat model\n---\n# Every crate",
+    "```\n# The threat model\n```\n# Every crate",
+    "## The threat model",
+    "The threat model",
 ]
 
 
@@ -367,20 +461,37 @@ def self_test_cases(root: Path) -> None:
         got = [case for case in cited(text, set("ABG")) if case not in ("B1", "B2")]
         if got != (["B91"] if text in CITES else []):
             sys.exit(f"check-design-index self-test failed: cites {got} in {text!r}")
-    twice = f"{THREAT_MODEL}: more than one case is B1, on lines 9 and 11"
+    under = [(HEADED[0], text, ["B91"]) for text in BRACKETS]
+    under += [(HEADED[0], text, []) for text in BRACKETS_NOT]
+    under += [("# Every crate", text, []) for text in BRACKETS]
+    under += [(heading, "It holds (B91).", ["B91"]) for heading in HEADED]
+    under += [(heading, "It holds (B91).", []) for heading in NOT_HEADED]
+    for heading, body, expected in under:
+        text = f"{heading}\n\n{body}\n"
+        got = [case for case in cited(text, set("ABG")) if case not in ("B1", "B2")]
+        if got != expected:
+            sys.exit(f"check-design-index self-test failed: cites {got} in {text!r}, not {expected}")
+    twice = f"{THREAT_MODEL}: more than one case is B1, on lines 9 and 12"
     none = f"{THREAT_MODEL}: no table row has a case number alone in its first cell"
     trees = [
         # A row may be indented by three spaces. With four it is code.
         (THREAT_MODEL, MODEL + "   | B1 | Twice | A1 |\n    | B1 | Code | A1 |\n", [twice]),
         (THREAT_MODEL, "| B1. | Reworded |\n", [none]),
     ]
-    # A2 is an adversary only, and no case has the letter C.
-    cites = "\nThreat model A1, A2, B91 and C91, and the C92 row of the threat model.\n"
-    cases = ("A2", "B91", "C91", "C92")
+    # K1 and K2 are adversaries, K9 is nothing, B3 has a case's letter, and no case has the letter C.
+    cites = "\nThreat model A1, K1, K2, K9, B3, B91 and C91, and the C92 row of the threat model.\n"
+    cases = ("K9", "B3", "B91", "C91", "C92")
     for source in ("docs/design/README.md", "docs/design/b.md", ".claude/rules/x.md"):
         text = (root / source).read_text(encoding="utf-8") + cites
-        unknown = [f"{source}: cites {case}, which is no case of the threat model" for case in cases]
+        unknown = [
+            f"{source}: cites {case}, which is no case or adversary of the threat model" for case in cases
+        ]
         trees.append((source, text, unknown))
+    # An adversary's letter is not a case's: a bracket with it cites nothing.
+    rule = ".claude/rules/x.md"
+    text = "# The threat model\n\nA guest (K9) is kept out (B91).\n"
+    unknown = f"{rule}: cites B91, which is no case or adversary of the threat model"
+    trees.append((rule, text, [unknown]))
     for source, text, expected in trees:
         whole = (root / source).read_text(encoding="utf-8")
         (root / source).write_text(text, encoding="utf-8")
