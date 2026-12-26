@@ -87,6 +87,12 @@
 //! The store cannot be closed while a part can still write to it: each part that writes holds it open. One
 //! that was given up may do so until the process ends, and that is the same as a loss of power at that moment.
 //!
+//! # Two runtimes
+//!
+//! The core parts run where [`Node::start`] is called, and the services that are tasks on a [runtime of their
+//! own](ServiceRuntime), when whoever starts the node gives them another one. So no service that blocks its worker, and no
+//! flood of requests, holds up a claim or a release.
+//!
 //! # A part that hangs
 //!
 //! A supervisor on a thread of its own has the state of every part, and looks at a [heartbeat](Heartbeat) that each of

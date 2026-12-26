@@ -193,7 +193,8 @@ impl Parts {
         }
         if let Some(RunningDriver { read, task }) = self.driver {
             let stop = async {
-                // Its task does not tell that when it is stopped. A driver that hangs and does not say it runs.
+                // Its task does not tell that when it is stopped, so this asks the driver and takes no older copy of what
+                // it said. A driver that hangs and does not say it runs.
                 let had_ended =
                     aside(READ, move || read.health().state == NetworkState::Stopped).await;
                 task.stop().await;
