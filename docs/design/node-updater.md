@@ -576,6 +576,8 @@ is still there. Every step can run twice with the same result: a link
 rename leaves either link whole, and a store or history step looks, in each directory, at which of the live, converted and pre-update files exist
 before it moves one. Of each set the log moves first, with its index, and the database last. A directory is done when the place that the set
 comes from has no database any more. Putting back is the exact reverse. So the log of one set never lies beside the database of another.
+The mark of the node store ([data-and-service-patterns.md](data-and-service-patterns.md), “Opening the file”) is no part of a set and stays in `store/`.
+The updater's steps never write one beside a copy.
 The place that the outgoing set goes to is emptied before the record says that the swap has begun, so that no file of an earlier act stays
 in it. An act that is abandoned is recorded as such before `next/` is removed, and the next act removes a `next/` that was left.
 
