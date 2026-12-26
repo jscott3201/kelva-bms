@@ -54,13 +54,14 @@ wins: tell the lead so this file is corrected.
   in the note. The edge class binds: a box with 8 GB of memory and 64 GB of eMMC or SSD must carry
   5,000 points, 100 devices, 2,000 fault rules and 200 sequences inside 1 GB resident memory and
   1 GB of logical writes a day.
-- Each milestone tag needs a recorded run that meets the rows due by then. A failed row is a
+- The tags of v0.6, v0.8.1, v0.10, v0.11 and v0.12 need a recorded run that meets the rows due by then. Elsewhere the
+  tests of the row's own issue show a row that falls due. A failed row is a
   finding: never loosen a budget to pass. A budget changes only by an owner decision with the run
   attached.
 - The edge stand-in is an arm64 cloud virtual machine with 4 vCPU and 8 GB (owner, 2026-12-22), and a
   container held to 4 cores and 8 GB for repeats. Memory, bytes written and behaviour under load carry
   over. Startup, the daily seal, processor load, read times, the write lock, the command, stop switch and
-  alarm latencies, frame lateness and the update time are met there for the tag, marked "stand-in",
+  alarm latencies, frame lateness, accepted frame to write and the update time are met there for the tag, marked "stand-in",
   and stay open until the edge reference box shows them, which no longer holds the v0.12 tag (owner,
   2026-12-23). Resident memory is read again on the
   box (16 KB pages). Flash wear, real power cuts, the hardware watchdog and heat have no stand-in figure. The box boots from eMMC or an SSD, never a microSD card. 4 GB is recorded
@@ -70,7 +71,9 @@ wins: tell the lead so this file is corrected.
 - Count bytes written per writer (hot store, snapshots, node store, logs), not only bytes per
   sample, and check a soak run against the class's budget file in the repository
   (`bench/budgets/<class>.json`, AIO-396). A run names the release it is for, and the file says from which release each row
-  is due. A due row that was not measured is red; a row that is not due is listed as such and never counts as green.
+  is due, how many hours a run needs for it (24 for what is read over the run, 30 and a whole sealed UTC day for the two seal
+  rows), and whether a stand-in shows it only as such. A due row that was not measured is red, also when the run was too
+  short; a row that is not due is listed as such and never counts as green.
 - v0.12 is tagged after a simulated year and after 30 days of the packaged node in real time on an arm64
   and an x86-64 virtual machine beside the building simulator, which runs on a machine of its own, with the scenarios of the note's
   table run in that time. The year passes on the first candidate's commit before the stored formats freeze.
