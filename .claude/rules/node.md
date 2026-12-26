@@ -62,7 +62,7 @@ lead moves the rules in when the release opens.
   store guard inside the window, it is parked and the core runs on. Silence at the store counts for the back-off alone.
   A second thread of one service that hangs at the same time parks it; the API and the log writer may have three. A helper opens the
   connection and starts the thread. A start that hangs on the store is no failure and gets no second helper. A
-  replacement never calls `Store::open`. The API is never parked, by anybody: back-off
+  replacement never calls `Store::open`. From v0.6 a start of the node goes on when its API cannot open (AIO-1273), and `/var/lib/kelva/lifecycle/node.lock` lets one node of a box reach real equipment: it names that node's store, only a person takes the name out, and a node on loopback needs none (AIO-1274). The API is never parked, by anybody: back-off
   to 60 s, and the node keeps its socket and the count of its commands. Only its starts that hang count toward the
   three; a task that keeps a worker stops no start. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
   The core runtime is judged by its heartbeat, 10 s from when its task is started, and its silence is a core fault. Services are passed
@@ -84,7 +84,7 @@ lead moves the rules in when the release opens.
   the node. In a restricted start, record the stop and run the release sweep with only the driver
   write half running, before collection, the scan threads and the services; no start-up grace. The
   unit never gives up restarting. The start log is hostile input to its root reader. From v0.6 a start that is refused for
-  the node file, the head, the zone data or a taken port releases the claims from before first, but not in an update's health window,
+  the node file, the head or the zone data releases the claims from before first, but not in an update's health window,
   which the updater's `/run/kelva-updater/window.json` names (AIO-1264). So the unit has no `ExecStartPre=` check.
 - Core and services run on two Tokio runtimes; the console socket is on the core one. The ping goes out only
   while every core child shows progress, or a stop is inside its four minutes.

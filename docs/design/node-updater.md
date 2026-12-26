@@ -244,7 +244,7 @@ The updater itself never opens the store: every step on node data runs as `kelva
   against the fixed fields and events of the supervision note (`start`, `opened` with the store's start counter,
   `intent` for a planned restart, `end`, `cleared`); a line that fails is counted, and a log that fails as a whole
   counts as unhealthy;
-- `/run/kelva/health.json`, at most 16 KiB with a fixed schema: store open, the node's own call to its API (`/healthz`) answered `ok` (three missed in a row, 10 s each, count as unhealthy),
+- `/run/kelva/health.json`, at most 16 KiB with a fixed schema: store open, the node's own call to its API (`/healthz`) answered `ok` (three missed in a row, 10 s each, count as unhealthy; a node that opens no listener on purpose, because no interface has the management role, says that instead, and it counts as healthy),
   clock trusted, the state of both stop switches (written at once when one changes), each driver network back to its pre-update link state, each deployment back to its state or the one
   requalification gave it, and the store's published head revision (read before a switch's stop). A file older than
   60 seconds counts as unhealthy.
