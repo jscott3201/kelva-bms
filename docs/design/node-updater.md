@@ -267,7 +267,7 @@ so the window protects against failure, not against a node already taken.
 **Commit.** A healthy window is recorded, and the build two versions back is deleted. `previous` and `pre-update/` are
 kept until the next update is staged, for a rollback.
 
-**Return.** An unclean end, a readiness check missed past its grace, or a stale health file ends the window. The
+**Return.** An end that is neither a planned restart nor a person's stop (“When the updater itself fails”), a readiness check missed past its grace, or a stale health file ends the window. The
 updater writes the hold first, so that the service manager does not start the failed build again in the middle of it:
 
 - If the new build is still running, the updater asks it over the console socket to stop for a return. The node
@@ -309,22 +309,33 @@ return, restore and rollback, and the store that comes in takes it over.
   that went in. After a restore or a rollback that a person asked for: each claim that the stop has left open or ending.
 - **What each entry has:** the claim, its point and level, its slot and place on the device, every value that it may have left there (sent,
   reported by the device, and those before until the new one was seen), its end where it has one, and whether it is over. On a virtual
-  array the values are those that the node may have left on the device.
-- **What the ledger does with it,** before the first look at any device. It takes each entry in as a claim that is ending, or as one that is
-  over, under its own id and with a new number in this ledger. Where the ledger has that claim open, it ends that one. Its own other open
-  claim in the slot ends too. A claim that is over and not in this ledger is left out.
+  array the values are those that the node may have left on the device. It also has all that a row of the ledger must have (who made the
+  claim, why, when, its unit), but not its request key, and what the driver needs to reach the device: after a restore the site can be
+  another one, without that point.
+- **What the ledger does with it,** in one transaction before the first look at any device. The entries that are over come first. Where the
+  ledger has that claim open, it ends that one; elsewhere such an entry is left out. Then each other entry comes in as a claim that is
+  ending, with its own id and a new number in this ledger.
+  - **One claim in a slot is ending: the one that comes in,** and it has the values of both. The ledger's own open claim in the slot is
+    over at once, as replaced, or for the cause that its end already had. Its values go along, because the act may have come before a device
+    answered its release, and then its value is still there.
+  - When the ledger has the same claim open, its row becomes the one that is ending, with both sets of values.
+  - When it has the same claim as over, that row stays as it is, since it says who ended the claim and when. The entry gets a new id and
+    names the old one.
 - **The release** goes through command authority as any other: paced, after a read, and only where the slot still holds one of these values.
   It goes on while automation is stopped. The node takes no value for its own and puts none in force. A schedule or a sequence then claims
-  again by the rules it has. A High node alarm names the failed build and lists what was released and what could not be.
+  again by the rules it has. A High node alarm names the failed build and lists what was released and what could not be, a device that the
+  site does not have any more included.
 - **A list that comes late** ("The carry-over file") skips a slot with a claim that was made since the return, and takes away the contested
   mark, or the place on the list for a person, that it explains.
-- **It has a file and a bound of its own,** at most 20,000 claims and 16 MiB, in the older of the two builds' layouts and with the mode and the life of
+- **It has a file and a bound of its own,** at most 20,000 claims and 40 MiB, in the older of the two builds' layouts and with the mode and the life of
   the file with the ends. When it is missing, cannot be read or is too long, access stays as it is. The High node alarm then says that a value
   of the failed build may stay on the equipment and that a command which a person has released may be in force again, and names the
   window's times.
 - **What stays for a person.** A device may round a value, and the build may crash before it has read it back. Then nobody can tell that value
   from another writer's, and the slot is listed. So is every value in the node's levels whose origin nobody knows. An orphan is
   never released by itself, as command authority says.
+- **After a restore that stays,** a schedule's claim that a person has ended since the bundle was made is open again, as all else in an
+  older store is. Automation is stopped then, and a person starts it.
 
 **Restore.** The running node, in setup or in service, receives the bundle and the recovery key at the console or on
 the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. Until then the bundle waits in `/var/lib/kelva/incoming/` ([api-agent-interface.md](api-agent-interface.md), “A file coming in”). On `restore`, the updater writes the hold as a switch does and asks the node to stop for a restore, which is a planned shutdown: claims
@@ -613,11 +624,22 @@ takes. Its time bound is 10 minutes, twice the budget of a stop. The window unit
 of its window and 30 minutes. So no unit that hangs keeps the node down for ever. The service manager also starts a window unit that failed
 again by itself, and that one waits for the lock. So no window stays open with nobody to watch it.
 
-**A person who stops the node** in a window causes no return. Only a stop that the service manager reports as a success is a person's. A
-start or a stop that ran into its time bound gets the same signal and may end cleanly too, but the service manager reports it as a failure.
-The window unit then gives the lock back, does not end, and waits for the next start of the node. So a `systemctl restart` does not leave
-the new build without anybody to watch it. Its time bound does not count meanwhile: it asks the service manager for more time, again and
-again, for as long as it sees the node stopped. At that start it takes the lock again and watches for what is left of the window, 5
+**A person who stops the node** in a window causes no return. A stop is a person's when two things hold:
+
+- The node's own `end` line in the start log has one of the fixed causes of a stop signal or of a console stop ([supervision-recovery.md](supervision-recovery.md),
+  “The start log”). That includes a stop that a second signal cut short, and one that was not done after four minutes: a person wanted the node
+  down, and what it left on the equipment is there as after the same stop outside a window.
+- The service manager's result is a success or an exit code. A stop for a signal that leaves a value on a silent device ends with exit code 1, and one that is
+  not done with 3; a person's stop through the node has an exit code of its own for both. A time bound, a kill, a crash and the watchdog are not a person's.
+
+Neither is enough alone. A start or a stop that ran into its time bound gets the same signal and may end cleanly too, but the result stays that
+of the time bound. A build that ends by itself with exit code 0 has no such line, and the window returns it like any other that failed.
+A line that is missing, on a full disk for example, counts the same: a node that stays down unnoticed is the worse mistake. A build that crashes
+in the middle of a person's stop is returned as well.
+
+At a person's stop the window unit gives the lock back, does not end, and waits for the next start of the node. So a `systemctl restart` does not leave
+the new build without anybody to watch it. Its time bound does not count meanwhile: the unit is of `Type=notify` and asks the service manager
+for more time (`EXTEND_TIMEOUT_USEC`), again and again, for as long as it sees the node stopped. At that start it takes the lock again and watches for what is left of the window, 5
 minutes at least. While it waits, the recover unit can get through, and a request for an act gets `busy`, because the record has a window
 open. A stop while an act or its recovery is under way does not last: every act ends with a start of the node.
 
@@ -634,7 +656,8 @@ file cannot be read because of an error of the disk, the unit ends with an error
 damaged record between any two. With two faults of any kind, and with three when none of them damages both files of the
 record, no node stays down for good, none starts on stores that are half moved, and no window stays without its unit. The first pull request of AIO-546 brings it along as a test.
 A second one does the same for one slot of a device and the claims of a build
-that crashed, and comes along too. Of the cases with a list, only the device that rounds stays for a person. Both leave out virtual arrays,
+that crashed, and a third for two ledgers and one slot, in an update, in a restore that fails and in one that stays. They come along too. Of
+the cases with a list, only the device that rounds stays for a person. All leave out virtual arrays,
 leases that run out while the node is down, the ends of access in the carry-over file, a rename that was not synced, how long things take, and the console socket unit.
 
 **The carry-over file at recovery.** In every state recovery has a `kelva` step look for these files, with a limit of 10 s,
@@ -651,8 +674,8 @@ One lock, `updater/lock`, is held by every run of the request, recovery and wind
 
 ## The seam with restricted start
 
-An unclean end inside the window belongs to the updater: it returns to the previous build, and that end does not
-count toward restricted start. The count of three unclean ends in 30 minutes runs only on a committed build and
+An end inside the window belongs to the updater and never counts toward restricted start. The updater returns to the previous build after it,
+unless it was a planned restart or a person's stop, one that was not done included. The count of three unclean ends in 30 minutes runs only on a committed build and
 starts afresh after a return. An unclean end in the return window counts, but for one that a frozen service caused (supervision note, "Restarting the
 process").
 
@@ -686,5 +709,9 @@ Nothing of the engine, library or ontology. The stacks are not involved.
 - `sysupdate.d(5)` (systemd): directory targets, a current link and a kept count. Read 2026-12-20.
 - `openat2(2)`: `RESOLVE_BENEATH` and `RESOLVE_NO_SYMLINKS`, Linux 5.6 and later; the supported Debian stable and
   Ubuntu LTS kernels are newer. Not checked on the reference hardware (AIO-21).
+- systemd keeps the first failure of a unit as its result, so a time bound stays one when the node then ends with an exit code. Read in the
+  source of versions 255 and 257 by the build lead, not tried.
+- `systemd.service(5)`: a service of `Type=notify` that sends `EXTEND_TIMEOUT_USEC` runs past `RuntimeMaxSec=`. Read, not tried;
+  AIO-546 tries it.
 - Whether the service manager lets root with an empty capability bounding set start transient units as another
   user was not tried; AIO-546 checks it first.
