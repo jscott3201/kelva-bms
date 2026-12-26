@@ -56,9 +56,9 @@ use kelva_base::clock::trust::ClockTrust;
 use kelva_base::clock::{BootId, Clock};
 use kelva_base::id::{Id, Kind, ServiceId};
 use kelva_base::journal::{
-    Act, Actor, Body, Entry, IDENTITY_SHAPE, NodeService, NotAStart, NotAnEntry, NotAppended,
-    Place, SERVICE_SHAPE, SHAPE, SUBJECT_SHAPE, Stamp, Stamps, Subject, Who, append, append_late,
-    journal_id, journal_kinds, newest,
+    Act, Actor, Body, Entry, EntryKind, IDENTITY_SHAPE, NodeService, NotAStart, NotAnEntry,
+    NotAppended, Place, SERVICE_SHAPE, SHAPE, SUBJECT_SHAPE, Stamp, Stamps, Subject, Who, append,
+    append_late, journal_id, journal_kinds, newest,
 };
 use kelva_base::store::start::{self, NotRaised};
 use kelva_base::store::{Store, StoreError, Writer};
@@ -80,6 +80,9 @@ journal_kinds! {
     Stopped = "node.process.stopped";
     ZoneDataChanged = "node.zone_data.changed";
 }
+
+/// The kind of the entry with which each start begins.
+pub(super) const START: EntryKind = Started::KIND;
 
 /// What a start that was counted needs for its later entries.
 pub(super) struct Journal {

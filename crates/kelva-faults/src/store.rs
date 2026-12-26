@@ -215,7 +215,7 @@ impl fmt::Display for StoreError {
             Self::Full => f.write_str("the disk with the events is full"),
             Self::ReadOnly => f.write_str("the file of the events may not be written to"),
             Self::Gone => f.write_str(
-                "the file of the events or its log is not at its path, and the last events may be missing",
+                "the file of the events or its log is not at its path, or the file was emptied, and the last events may be missing",
             ),
             Self::OtherProgram => {
                 f.write_str("the file of the events is a database of another program")

@@ -161,6 +161,7 @@ mod runtimes;
 mod snapshots;
 mod specs;
 mod start;
+mod starts;
 mod supervisor;
 mod timekeeping;
 mod untold;
@@ -388,7 +389,8 @@ impl Node {
                 Ok(Self {
                     parts,
                     metering: Metering::of(meter, &sources.store, clock.clone())
-                        .with_memory_of(&sources),
+                        .with_memory_of(&sources)
+                        .with_starts_of(&sources, clock.clone()),
                     health: Told::new(sources, clock),
                     asked,
                     cause: Cause::Asked,
@@ -447,8 +449,9 @@ impl Node {
             cause,
             ..
         } = self;
-        // It holds the store, which closes only when nothing does any more.
+        // Both hold the store, which closes only when nothing does any more.
         drop(health);
+        metering.let_go_of_the_store();
         let stopped = parts.stop(cause).await;
         metering.tell_the_last().await;
         stopped

@@ -70,15 +70,17 @@ fn a_look_sees_what_a_killed_node_has_left_in_the_log_and_leaves_it_there() {
 /// was killed.
 #[test]
 fn a_look_leaves_a_log_that_lies_alone_and_says_that_it_does() {
-    for (is_there, is_running, is_linked) in [
-        (true, true, false),
-        (true, false, false),
-        (true, false, true),
-        (false, true, false),
-        (false, false, false),
-        (false, false, true),
+    // One byte is nothing for SQLite.
+    for (left_in_it, is_running, is_linked) in [
+        (Some(""), true, false),
+        (Some("\n"), false, false),
+        (Some("\n"), false, true),
+        (None, true, false),
+        (None, false, false),
+        (None, false, true),
     ] {
-        let case = format!("there {is_there}, running {is_running}, linked {is_linked}");
+        let is_there = left_in_it.is_some();
+        let case = format!("there {left_in_it:?}, running {is_running}, linked {is_linked}");
         let folder = Folder::new();
         let (store, mut writer) = open(&folder);
         write(&mut writer, "one").unwrap();
@@ -88,10 +90,9 @@ fn a_look_leaves_a_log_that_lies_alone_and_says_that_it_does() {
         };
         let links = Folder::new();
         let elsewhere = links.0.join("taken away");
-        if is_there {
-            fs::write(left.file(), "").unwrap();
-        } else {
-            fs::rename(left.file(), &elsewhere).unwrap();
+        match left_in_it {
+            Some(text) => fs::write(left.file(), text).unwrap(),
+            None => fs::rename(left.file(), &elsewhere).unwrap(),
         }
         let path = if is_linked {
             // One of them says where it leads from its own folder.
@@ -109,6 +110,8 @@ fn a_look_leaves_a_log_that_lies_alone_and_says_that_it_does() {
         assert_eq!(look.check(&[NOTES], &[]), Err(StoreError::Gone), "{case}");
         let alone = InTheWay::LogAlone { bytes, is_there };
         assert_eq!(look.in_the_way(), Some(alone), "{case}");
+        let refused = open_to_read(&path, &[NOTES]).map(drop);
+        assert_eq!(refused, Err(StoreError::Gone), "{case}");
         seen(&look).unwrap_err();
         assert!(left.files() == before, "the files changed: {case}");
 
@@ -141,6 +144,9 @@ fn a_log_with_nothing_but_its_header_is_as_none_and_one_byte_more_is_not() {
             let look = Look::at(&folder.file());
             assert_eq!(look.check(&[NOTES], &[]).is_ok(), is_as_none, "{case}");
             assert_eq!(look.in_the_way().is_none(), is_as_none, "{case}");
+            let has_no_table =
+                open_to_read(&folder.file(), &[NOTES]).unwrap_err() == StoreError::NoTable;
+            assert_eq!(has_no_table, is_there && is_as_none, "{case}");
             assert!(folder.files() == before, "the files changed: {case}");
         }
     }

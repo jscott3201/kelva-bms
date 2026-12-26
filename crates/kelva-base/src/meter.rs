@@ -37,6 +37,7 @@
 //! The design is the performance budget note, `docs/design/performance-budget.md` (AIO-393).
 
 mod memory;
+mod starts;
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -45,7 +46,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 pub use self::memory::Memory;
-use crate::clock::{Clock, Moment};
+pub use self::starts::Starts;
+use crate::clock::{Clock, Moment, MonotonicTime};
 use crate::store::{LockTimes, LongestWaits};
 
 const HOUR: u64 = 3600;
@@ -83,7 +85,7 @@ pub enum Reason {
     TooShort,
     /// The part was asked and did not answer in time, or it has not answered since an earlier look.
     NoAnswer,
-    /// What the number comes from could not be read, so a count has missed some.
+    /// What the number comes from could not be read, so a count has missed some, or there is none.
     NotRead,
     /// The operating system does not say it in a way that the node knows. It does on Linux.
     NotOnThisSystem,
@@ -194,6 +196,8 @@ pub enum Answer {
     Held(Vec<LockTimes>, Found),
     /// The longest that a change has waited in each lane of a store since it was opened.
     Waited(LongestWaits, Found),
+    /// How often the node has started within an hour, or why nobody can say.
+    Starts(Result<Starts, Reason>),
 }
 
 /// How a part is read.
@@ -388,6 +392,12 @@ impl Meter {
             clock,
             parts: Mutex::default(),
         }))
+    }
+
+    /// When it was made, by the boot clock.
+    #[must_use]
+    pub fn began(&self) -> MonotonicTime {
+        self.0.since.monotonic()
     }
 
     /// Adds the part `name`, which no other has. What a writer has written before counts too, in the hour that runs.

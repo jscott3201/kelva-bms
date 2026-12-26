@@ -338,6 +338,8 @@ where
         latest: latest.clone(),
         engines: vec![rule.footprint()],
         api: footprint.clone(),
+        start,
+        began,
         store,
     };
     let rules = vec![WatchedRule {

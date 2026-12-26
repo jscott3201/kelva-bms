@@ -10,10 +10,10 @@
 //! connection that only reads too, and after a kill it builds the index anew from the log. The index has nothing that is
 //! stored. Whoever opens the store next takes both as they are.
 //!
-//! **A file without a byte in it is never opened,** and neither is one that is not there. SQLite takes a log beside such a file
-//! for one that belongs to nothing, and deletes it at the first read, on a connection that only reads too. That log can have
-//! everything that was stored. So a look only says that it is [there alone](InTheWay::LogAlone). One that is no longer than
-//! its header has nothing, and is as none.
+//! **An empty file is never opened,** and neither is one that is not there. SQLite takes a log beside such a file for one that
+//! belongs to nothing, and deletes it at the first read, on a connection that only reads too. A file with one byte is empty
+//! for it as well. That log can have everything that was stored. So a look only says that it is
+//! [there alone](InTheWay::LogAlone). One that is no longer than its header has nothing, and is as none.
 //!
 //! **So nobody may look whose files the node cannot write to.** Its own user may, and so may root: SQLite gives what it makes
 //! for root to the owner of the database. Whoever calls this sees to that. SQLite documents it under "Read-Only Databases" in
@@ -27,7 +27,7 @@ use std::sync::{Arc, OnceLock};
 
 use rusqlite::{Connection, OpenFlags, Transaction};
 
-use super::files::{FileNumber, Files, LOG_HEADER, behind_links, found_at, number_in};
+use super::files::{FileNumber, Files, LOG_HEADER, behind_links, found_at, is_empty, number_in};
 use super::said::Said;
 use super::{Shape, Store, StoreError, connect, has_table, has_tables, is_new, refuse_tables, set};
 
@@ -159,7 +159,7 @@ impl Look {
         let bytes = look_at(log.as_ref())?.map_or(0, |log| log.len());
         let found = look_at(path)?;
         let is_there = found.is_some();
-        if let Some(found) = found.filter(|it| !it.is_file() || it.len() > 0) {
+        if let Some(found) = found.filter(|it| !is_empty(it)) {
             return Ok(Some(number_in(&found)));
         }
         if bytes > LOG_HEADER {

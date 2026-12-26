@@ -67,19 +67,20 @@ async fn beside_a_running_node_the_check_answers_and_the_node_goes_on() {
 /// Here the log has the whole store. The node that runs has it open, and goes on with it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_log_beside_a_store_that_is_empty_or_gone_is_still_there_after_the_check() {
-    for (is_there, is_running) in [(true, true), (true, false), (false, true), (false, false)] {
-        let case = format!("there {is_there}, running {is_running}");
+    // One byte, as `echo` leaves it, is nothing for SQLite.
+    let cases = [Some(""), Some("\n"), None].map(|it| [(it, true), (it, false)]);
+    for (left_in_it, is_running) in cases.into_iter().flatten() {
+        let is_there = left_in_it.is_some();
+        let case = format!("there {left_in_it:?}, running {is_running}");
         let site = Site::new().await;
         let mut node = site.start();
         if !is_running {
             node.signal(Signal::KILL);
             assert_eq!(node.end_within(LONG), None);
         }
-        if is_there {
-            let store = OpenOptions::new().write(true).open(site.store());
-            store.unwrap().set_len(0).unwrap();
-        } else {
-            fs::remove_file(site.store()).unwrap();
+        match left_in_it {
+            Some(text) => fs::write(site.store(), text).unwrap(),
+            None => fs::remove_file(site.store()).unwrap(),
         }
         let before = files(&site);
         let log = &before["node.db-wal"].1;

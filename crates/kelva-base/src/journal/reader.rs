@@ -70,7 +70,7 @@ pub(super) const LARGEST_PAGE: usize = 1024 * 1024;
 /// How many numbers before a page are looked at for the start before it. A damaged page of the file has about 20 of the
 /// smallest entries, so it takes three of them in a row, or that many steps of the command line tool, until none is
 /// found. It has a bound because each number costs as much as an entry of the page.
-const LOOK_BACK: usize = 64;
+pub(super) const LOOK_BACK: usize = 64;
 
 /// A place in one journal: right after the entry that was read last.
 ///
