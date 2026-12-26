@@ -477,8 +477,9 @@ line says how many are lost.
 ### See what the node uses
 
 The node measures how many bytes it writes, how long its parts keep the store to themselves, and how much memory it takes. It
-also counts how often it has started within an hour. The log has these lines when the node has started, once an hour, and at
-the end of a stop. All of them together take less than 100 KB on a day without a restart. Each restart adds up to about 6 KB.
+also counts how often it has started within an hour and how late its fault rules run, and says how worn the flash is that holds
+the store. The log has these lines when the node has started, once an hour, and at the end of a stop. All of them together take
+less than 100 KB on a day without a restart. Each restart adds up to about 7 KB.
 
 A node that [ends itself](#when-the-node-ends-itself) with exit code 3 writes no last ones. Neither does one that is
 killed, or that gets a second signal while it stops.
@@ -493,6 +494,10 @@ killed, or that gets a second signal while it stops.
 | `memory that no part explains` | `not_accounted` is what is left of that `total` without the parts whose own number is `estimated`. |
 | `starts within an hour` | `within_an_hour` counts the starts of the node in the hour that ended when this run began, this start included. The number stays the same until the next start. `across_reboots` says how many times the machine itself was started in between, without the times after which no node started. Above `0`, some of the starts can be [from before that hour](#when-the-node-starts-too-often). `at_least=true` means that there can be more: the node looks at 100 starts at most, or it could not read what was before them. |
 | `too many starts within an hour` | The same, when they are three or more, also when you made all of them yourself. [See why the node restarts](#when-the-node-starts-too-often). It is a warning until this run is an hour old. |
+| `how worn the flash was when the box started` | What an eMMC with the store says of itself: `life_a` and `life_b` are the shares of its estimated life that its two types of memory have used, and `pre_end_of_life` is about its spare blocks. **The figures are from the last start of the machine**, `hours_ago`, and [stay the same until the next one](#when-the-flash-wears-out). It is a warning when one of them could not be read, which then says `unknown not_read`. |
+| `the flash was nearly worn out when the box started` | [Replace the device soon](#when-the-flash-wears-out). The warning comes each hour until the node stops. |
+| `nobody can say how worn the flash is` | `device` is the disk with the store, and `reason` says why it has no figures, as in the table further down. Without `device` nobody can tell which disk it is. |
+| `how late the frames started` | A frame is one run of the fault rules of one `thread`, and it is due once in each period of a rule. `frames` counts those since the start of the node by how late they began, as a share of that period: `up to 5 %` are those over 1 % and up to 5 %, and `later` are those over 50 %. If the last numbers grow from hour to hour, the machine has too much to do. A frame that was lost is not here. It is in `a scan thread fell behind`. |
 | `a part does not say what it uses` | The part did not answer within a second, or it is still busy with the question before, and `reason` is `no_answer`. If the line comes again an hour later, the part hangs. With `part="starts"` the disk is slow, and the number has a line of its own as soon as it is there. A stop right after the start gives that line too, and nothing is wrong then. With `part="starts"` and the reason `not_read`, nobody knows how often the node has started. The line `not every start in the journal could be read`, which came once before it, says why. |
 | `not every start in the journal could be read` | `error` says why. It can be an error of the disk that does not come again, or damage to the store. The next start looks again. If the line comes then too, look for errors of the disk in the log of the operating system. |
 | `the log has no last lines about what the node uses` | At the end of a stop nobody could read the numbers within 2 seconds. This run has no last ones. |
@@ -518,7 +523,9 @@ A word behind each number says how good it is, in `found` or in the number itsel
 | `too_short` | The node has not run for 24 hours yet. |
 | `not_read` | The node could not read what the number comes from. |
 | `no_answer` | A part did not say how much memory it takes, so nobody knows what is left either. |
-| `not_on_this_system` | The node reads the memory of the process only on Linux. |
+| `not_on_this_system` | The node reads the memory of the process and the wear of the flash only on Linux. |
+| `not_supported` | The disk does not say how worn it is, or not in a way that the node knows. It knows that of an eMMC. An encrypted volume and one of a volume manager say nothing, also when they are on an eMMC. |
+| `needs_privilege` | An NVMe drive says how worn it is, but Linux tells that only to an administrator. The node never runs as one. |
 | `parts_say_more` | The estimates of the parts are higher together than the whole process. Either Linux has moved memory of the node to swap, which `total` leaves out, or one of the estimates is too high. If the machine uses no swap, please [report it](#report-the-memory-of-a-node). |
 
 To see how much the node has written between two times, take the difference of `total` in two lines with the same `since`.
@@ -590,6 +597,21 @@ If `across_reboots` is `0`, all of the starts were within the hour, unless the j
 
 The starts after you made a copy of the store are not in the copy. So after you
 [put it back](#put-back-a-copy-of-the-store), the node counts those from before the copy.
+
+#### When the flash wears out
+
+Flash takes only so many writes. An eMMC is soldered to its board, so when it is worn out, the board has to go. The node warns
+when the device has used 80 % of its spare blocks (`warning`), hardly has any left (`urgent`), or has used `all` of its estimated
+life. Nothing fails at that moment. But a device that is worn out takes no more writes, or loses some of what it has.
+
+1. Stop the node, and make a copy of the store and of the files beside it. Keep it on another machine.
+2. Plan the exchange of the board, or move the store to another disk.
+
+**Restart the machine to get new figures.** Linux reads them from the device only when the machine starts. A restart of the node
+alone shows the same ones again. So on a machine that runs for a year the figures are a year old, and the warning can come only
+after its next start.
+
+An NVMe drive, an SSD and an SD card give no warning. Ask such a drive with a tool of the operating system.
 
 ### Why the node uses that time zone data
 
