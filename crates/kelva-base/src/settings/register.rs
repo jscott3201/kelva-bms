@@ -198,7 +198,8 @@ register! {
     /// authority change.
     ///
     /// It is the one setting that a node can have another value of today: the node file names a zone, or the head revision
-    /// has one. A zone that the node does not know refuses the start, and nothing takes its place.
+    /// has one. Nothing else gives a zone yet, and both are read when the node starts. A zone that the node does not know
+    /// refuses the start, and nothing takes its place.
     SITE_TIME_ZONE: Text(Wording {
         default: "Etc/UTC",
         longest: LONGEST_ZONE_NAME,
@@ -213,7 +214,7 @@ register! {
         personal: false,
         group: Group::DisplayAndLocale,
         changed: Changed::Configured,
-        takes_effect: TakesEffect::AtTheNextStartOfTheNode,
+        takes_effect: TakesEffect::AtOnce,
         owning_note: UNITS_LOCALE_TIME,
     }
 }

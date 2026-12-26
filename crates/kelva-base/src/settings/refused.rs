@@ -9,7 +9,8 @@ use super::value::{FixedFloor, Value, ValueType};
 /// Why a value may not be set. It never says what the value was, because whoever sent it knows that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// No setting has this key. It does not repeat the key, which may be hostile.
+    /// No setting has this key. It does not repeat the key, which may be hostile. Whoever asked still has it, and names it in
+    /// the answer, escaped.
     Unknown,
     /// The value is not of the type of the setting: a count where a duration stands, a fraction of a millisecond, a text
     /// that is too long or has other characters.

@@ -98,7 +98,9 @@ fn a_reader_gets_the_default_and_the_key_of_the_declaration() {
     }
 }
 
-/// The notes say so in words: `supervision-recovery.md`, "Settings", for the first five, and `settings-and-rights.md`.
+/// The notes say so in words: `supervision-recovery.md`, "Settings", for the first five, and `settings-and-rights.md` for
+/// the others. That a zone counts at once is in `units-locale-time.md`, "Zone rules", and `configuration-identity.md` has
+/// each part of the node take a new site revision while it runs ("Apply").
 #[test]
 fn who_may_change_a_setting_and_when_that_counts_is_as_the_notes_have_it() {
     use {Changed::*, TakesEffect::*};
@@ -114,6 +116,7 @@ fn who_may_change_a_setting_and_when_that_counts_is_as_the_notes_have_it() {
             it.changed,
             it.takes_effect,
             marks,
+            it.owning_note,
         )
     };
     let (box_settings, others) = ALL.split_at(5);
@@ -125,6 +128,7 @@ fn who_may_change_a_setting_and_when_that_counts_is_as_the_notes_have_it() {
             Operated,
             AtOnce,
             (false, false, false),
+            "docs/design/supervision-recovery.md",
         );
         assert_eq!(of(declared), expected, "{}", declared.key);
     }
@@ -135,13 +139,15 @@ fn who_may_change_a_setting_and_when_that_counts_is_as_the_notes_have_it() {
         Configured,
         AtTheNextStartOfTheInstance,
         (false, false, false),
+        "docs/design/runtime-host.md",
     );
     let zone = (
         Group::DisplayAndLocale,
         SaferDirection::None,
         Configured,
-        AtTheNextStartOfTheNode,
+        AtOnce,
         (true, false, false),
+        "docs/design/units-locale-time.md",
     );
     assert_eq!(others, [warming, zone]);
 }

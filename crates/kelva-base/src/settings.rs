@@ -253,7 +253,8 @@ impl Declaration {
 ///
 /// # Errors
 ///
-/// [`Refused::Unknown`] when no setting has it.
+/// [`Refused::Unknown`] when no setting has it. The refusal does not have the key, so whoever asked names it in the answer,
+/// escaped: a file with many keys is refused as a whole, and a person has to learn which one is wrong.
 pub fn by_key(key: &str) -> Result<&'static Declaration, Refused> {
     let mut all = ALL.iter().copied();
     all.find(|it| it.key == key).ok_or(Refused::Unknown)
@@ -331,12 +332,10 @@ pub enum Changed {
 /// When a change of a setting counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TakesEffect {
-    /// From the next time that it is read.
+    /// While the node runs: from the next time that it is read, or once its reader has the new site revision.
     AtOnce,
     /// When the instance of the rule or the sequence is started again.
     AtTheNextStartOfTheInstance,
-    /// When the node is started again.
-    AtTheNextStartOfTheNode,
 }
 
 #[cfg(test)]

@@ -24,6 +24,16 @@ fn faults(all: &[&Declaration]) -> Vec<(&'static str, &'static str)> {
             of_the_box == 0 || of_the_box == it.scopes.len(),
             "it has scopes of the box and of the site",
         );
+        // It changes live, and no site revision has it.
+        let is_operated = it.changed == Changed::Operated;
+        hold(
+            of_the_box == 0 || is_operated,
+            "a site revision never has a setting of the box",
+        );
+        hold(
+            of_the_box == 0 || !it.personal,
+            "nobody has a setting of the box for themselves",
+        );
         let is_new = |(index, scope)| !it.scopes[..index].contains(scope);
         hold(
             it.scopes.iter().enumerate().all(is_new),
@@ -119,11 +129,12 @@ fn of_a_figure<V: Copy + PartialOrd>(
     );
 }
 
-/// Two words or more, each of small letters, digits and `_`, with a letter first.
+/// Two words or more, each of small letters and digits with a letter first, and with single `_` inside.
 fn is_a_key(key: &str) -> bool {
     let is_a_word = |word: &str| {
-        let is_plain = |it: char| it.is_ascii_lowercase() || it.is_ascii_digit() || it == '_';
-        word.starts_with(|it: char| it.is_ascii_lowercase()) && word.chars().all(is_plain)
+        let is_plain = |it: char| it.is_ascii_lowercase() || it.is_ascii_digit();
+        let is_piece = |it: &str| !it.is_empty() && it.chars().all(is_plain);
+        word.starts_with(|it: char| it.is_ascii_lowercase()) && word.split('_').all(is_piece)
     };
     key.contains('.') && key.split('.').all(is_a_word)
 }
@@ -171,6 +182,16 @@ fn a_declaration_that_breaks_a_rule_is_found_by_that_rule_alone() {
     };
     for right in [
         DOORS,
+        Declaration {
+            key: "example.back_doors_2",
+            ..DOORS
+        },
+        Declaration {
+            scopes: &[Scope::Site],
+            changed: Changed::Configured,
+            personal: true,
+            ..DOORS
+        },
         narrower(&[TIGHTER]),
         floor(FixedFloor::Lowest(3)),
         floor(FixedFloor::Highest(9)),
@@ -239,6 +260,34 @@ fn a_declaration_that_breaks_a_rule_is_found_by_that_rule_alone() {
                 ..DOORS
             },
             key,
+        ),
+        (
+            Declaration {
+                key: "example.doors_",
+                ..DOORS
+            },
+            key,
+        ),
+        (
+            Declaration {
+                key: "example.back__doors",
+                ..DOORS
+            },
+            key,
+        ),
+        (
+            Declaration {
+                changed: Changed::Configured,
+                ..DOORS
+            },
+            "a site revision never has a setting of the box",
+        ),
+        (
+            Declaration {
+                personal: true,
+                ..DOORS
+            },
+            "nobody has a setting of the box for themselves",
         ),
         (
             Declaration {

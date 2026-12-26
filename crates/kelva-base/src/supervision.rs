@@ -44,7 +44,8 @@
 //!
 //! How often it may be started again, its waits and its stall limit are [settings](crate::settings). Until somebody can set
 //! another value (AIO-553), every service has the default, which its [specification](ChildSpec::service) takes from the
-//! declaration. What a core part has, and how long a part may take to stop, are constants.
+//! declaration. The stall limit of a core part, and how long a part may take to stop, are constants. A core part has the
+//! restart limit and the waits of a service as well, but it is never started again, so they have no effect there.
 //!
 //! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "The supervisor" and "Fencing a
 //! given-up commander".
