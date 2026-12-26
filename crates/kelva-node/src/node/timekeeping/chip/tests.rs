@@ -63,19 +63,20 @@ fn chips_that_the_node_may_not_read_do_not_answer() {
     use std::os::unix::fs::PermissionsExt;
 
     /// Gives the rights back, also when the read panics. The folder cannot be removed without them.
-    struct Open<'a>(&'a dyn Fn(u32));
+    struct Open<'a>(&'a dyn Fn(u32) -> std::io::Result<()>);
     impl Drop for Open<'_> {
         fn drop(&mut self) {
-            (self.0)(0o755);
+            // A second panic here would end the process and hide the first.
+            let _ = (self.0)(0o755);
         }
     }
 
     let folder = Folder::new();
     System::in_folder(&folder).chip("rtc0", "1\n", "77\n");
     let chips = folder.0.join("rtc");
-    let may = |mode| fs::set_permissions(&chips, fs::Permissions::from_mode(mode)).unwrap();
+    let may = |mode| fs::set_permissions(&chips, fs::Permissions::from_mode(mode));
     let open = Open(&may);
-    may(0);
+    may(0).unwrap();
     let is_root = fs::read_dir(&chips).is_ok();
     let says = read_all(&folder);
     drop(open);

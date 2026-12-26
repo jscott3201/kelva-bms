@@ -287,7 +287,8 @@ impl Drop for Folder {
 }
 
 /// Removes the folder and what is in it, as far as this user can. A test may have taken the rights from a folder in
-/// it, which then cannot be emptied until they are given back. Root needs none, so it changes none.
+/// it, which then cannot be emptied until they are given back. They are given back only when the first removal
+/// fails, whatever the reason: root lacks no right, but changes them too when it fails for another.
 fn remove(folder: &Path) {
     if fs::remove_dir_all(folder).is_err() {
         give_back(folder);
@@ -330,4 +331,20 @@ fn a_folder_with_closed_folders_goes_and_what_its_link_leads_to_stays_as_it_is()
     let mode = fs::metadata(&kept).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o500);
     assert_eq!(fs::read_to_string(kept.join("file")).unwrap(), "text");
+}
+
+/// The folder that holds the link is closed, so the link cannot be removed and is still there when the rights are
+/// given back.
+#[test]
+fn a_link_in_place_of_the_folder_changes_no_rights_of_what_it_leads_to() {
+    let (holder, outside) = (Folder::new(), Folder::new());
+    let kept = outside.at("kept");
+    fs::create_dir(&kept).unwrap();
+    symlink(&kept, holder.at("link")).unwrap();
+    for path in [&kept, &holder.0] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o500)).unwrap();
+    }
+    remove(&holder.at("link"));
+    let mode = fs::metadata(&kept).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o500);
 }
