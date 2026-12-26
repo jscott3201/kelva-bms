@@ -3,7 +3,7 @@
 use std::os::unix::fs::symlink;
 
 use super::*;
-use crate::store::files::LOG_HEADER;
+use crate::store::files::{LOG_HEADER, found_at, number_of};
 
 /// The notes that a look finds, and how many letters.
 fn seen(look: &Look) -> Result<(Vec<String>, i64), StoreError> {
@@ -164,6 +164,22 @@ fn a_log_that_cannot_be_looked_at_is_not_taken_for_none() {
     }
 }
 
+/// Whoever saw no file yet, and then its log, would keep a person from starting a node that is well.
+#[test]
+fn a_store_that_is_made_between_the_two_looks_has_no_log_that_lies_alone() {
+    let folder = Folder::new();
+    let look = Look::at(&folder.file());
+    let mut first_start = None;
+    let found = look.number_unless_empty(&folder.file(), |path| {
+        let found = found_at(path);
+        first_start.get_or_insert_with(|| open(&folder));
+        found
+    });
+    assert!(fs::metadata(folder.log()).unwrap().len() > LOG_HEADER);
+    assert_eq!(found, Ok(number_of(&folder.file()).unwrap()));
+    assert_eq!(look.in_the_way(), None);
+}
+
 /// Whoever opens the file to write plays the journal back into it. A start does so.
 #[test]
 fn a_look_does_not_take_back_what_a_killed_program_had_begun() {
@@ -255,6 +271,17 @@ fn a_look_refuses_what_a_start_refuses_and_with_the_same_error() {
         assert_eq!(looked.is_err(), is_refused, "{does}");
         assert_eq!(look.in_the_way(), None, "{does}");
     }
+}
+
+/// SQLite has the same word for both: that the file can only be read.
+#[test]
+fn a_look_that_cannot_write_does_not_blame_the_journal_of_a_killed_program() {
+    let folder = Folder::new();
+    drop(open(&folder));
+    let look = Look::at(&folder.file());
+    let refused = look.read_tables(&[NOTES], |moment| insert(moment, "one"));
+    assert_eq!(refused, Err(StoreError::ReadOnly));
+    assert_eq!(look.in_the_way(), None);
 }
 
 /// Only a damaged file stays as it is. Another error can be gone the next time.

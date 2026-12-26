@@ -20,6 +20,8 @@
 //! [Write-Ahead Logging](https://www.sqlite.org/wal.html), and under "Recovery" in
 //! [WAL-mode File Format](https://www.sqlite.org/walformat.html).
 
+use std::fs::Metadata;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -128,7 +130,7 @@ impl Look {
     fn open(&self) -> Result<(Connection, Option<Files>), StoreError> {
         let path = std::path::absolute(&self.path)?;
         // Right before the connection. Whoever empties the file after this can still lose the log.
-        let Some(database) = self.number_unless_empty(&path)? else {
+        let Some(database) = self.number_unless_empty(&path, found_at)? else {
             return Ok((Connection::open_in_memory()?, None));
         };
         let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -144,16 +146,22 @@ impl Look {
     }
 
     /// The number of the file at `path`, and `None` when there is none or it is empty. That is an error when the log beside it
-    /// has something, or when nobody can say whether it has.
-    fn number_unless_empty(&self, path: &Path) -> Result<Option<FileNumber>, StoreError> {
-        let found = found_at(path)?;
+    /// has something, or when nobody can say whether it has. `look_at` is [`found_at`], but for a test.
+    pub(super) fn number_unless_empty(
+        &self,
+        path: &Path,
+        mut look_at: impl FnMut(&Path) -> io::Result<Option<Metadata>>,
+    ) -> Result<Option<FileNumber>, StoreError> {
+        let mut log = self.place()?.into_os_string();
+        log.push("-wal");
+        // The log first. A first start can make both meanwhile, and SQLite writes the database before there is a log. So a log
+        // that was seen here has its file by the next look, unless it lies alone.
+        let bytes = look_at(log.as_ref())?.map_or(0, |log| log.len());
+        let found = look_at(path)?;
         let is_there = found.is_some();
         if let Some(found) = found.filter(|it| !it.is_file() || it.len() > 0) {
             return Ok(Some(number_in(&found)));
         }
-        let mut log = self.place()?.into_os_string();
-        log.push("-wal");
-        let bytes = found_at(log.as_ref())?.map_or(0, |log| log.len());
         if bytes > LOG_HEADER {
             let alone = InTheWay::LogAlone { bytes, is_there };
             self.in_the_way.get_or_init(|| alone);

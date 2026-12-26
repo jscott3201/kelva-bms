@@ -9,7 +9,8 @@
 //!
 //! It stores nothing and takes no lock, so it answers beside a node that runs. It only [looks](Look) at the store, and for
 //! that it has to be the user whose file it is, or root. Anybody else could leave a log and an index there that the node may
-//! not write to. It does not open a file that is empty, because SQLite would delete the log beside it.
+//! not write to. For the same reason it does not look at a store that its owner may not write to. And it does not open a file
+//! that is empty, because SQLite would delete the log beside it.
 //!
 //! # What it knows
 //!
@@ -260,7 +261,23 @@ fn may_look(path: &Path) -> Result<bool, String> {
     // Nobody opens one that is empty, so this has to be asked. It is not opened here either: whoever closes a file takes away
     // the locks that its process has on it.
     access(path, Access::READ_OK).map_err(|error| error.to_string())?;
+    is_open_to_its_owner(found.mode())?;
     Ok(true)
+}
+
+/// Whether the owner of a store with this mode may use it. SQLite gives the mode to the log and the index that it makes for a
+/// look. They keep it when somebody changes that of the store, and would refuse the start then.
+///
+/// It goes by the mode, because root may read and write whatever that is.
+pub(crate) fn is_open_to_its_owner(mode: u32) -> Result<(), String> {
+    let what = match (mode & 0o400, mode & 0o200) {
+        (0, _) => "read",
+        (_, 0) => "write to",
+        _ => return Ok(()),
+    };
+    Err(format!(
+        "its owner may not {what} it. The node cannot do that either, and a start is refused until that is changed"
+    ))
 }
 
 /// Whether the user `user` may look at a store that belongs to `owner`.

@@ -1,7 +1,7 @@
 //! What the check of a node file says of the next start, held against that start.
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -19,7 +19,7 @@ use super::publishing::{HAS_CHANGED, beside_a_hanging_thread, count, leave_no_si
 use super::site_store::SiteStore;
 use crate::configuration::time_zone_row;
 use crate::head::NoHead;
-use crate::look_ahead::{Outlook, Takes, is_for, of, takes, what_it_means};
+use crate::look_ahead::{Outlook, Takes, is_for, is_open_to_its_owner, of, takes, what_it_means};
 use crate::node::StartFailed;
 
 impl Building {
@@ -378,6 +378,47 @@ fn only_the_user_whose_store_it_is_and_root_may_look() {
         says.ends_with("; run the check as user 1000 or as root"),
         "{says}"
     );
+}
+
+/// SQLite gives the mode of the store to what it makes beside it, and that would refuse the start after the store itself was
+/// put right.
+#[tokio::test(start_paused = true)]
+async fn a_store_that_its_owner_may_not_write_to_is_not_looked_into_and_starts_when_that_is_changed()
+ {
+    let building = after("").await;
+    let store = building.store();
+    let before = files(&building);
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o444)).unwrap();
+    let Outlook::NotKnown(why) = building.outlook().await else {
+        panic!("it was looked into");
+    };
+    let begins = format!(
+        "This check has not looked into the store {store:?}: its owner may not write to it. The node cannot do that either, \
+         and a start is refused until that is changed. So it does not say what a start would change, "
+    );
+    assert!(why.starts_with(&begins), "{why}");
+    assert!(files(&building) == before, "the check has left something");
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o644)).unwrap();
+    let node = building.start("first").await;
+    assert!(node.node.stop().await.is_in_order());
+}
+
+/// Root gets this answer for each of them. The rights of a group and of everybody else are no matter.
+#[test]
+fn a_store_is_for_its_owner_to_read_and_to_write() {
+    for (mode, may_not) in [
+        (0o100_600, None),
+        (0o100_644, None),
+        (0o100_466, Some("write to it")),
+        (0o100_266, Some("read it")),
+        (0o100_066, Some("read it")),
+    ] {
+        let says = is_open_to_its_owner(mode).err();
+        let expected = may_not.map(|what| format!("its owner may not {what}. "));
+        assert_eq!(says.is_some(), expected.is_some(), "{mode:o}");
+        let (says, expected) = (says.unwrap_or_default(), expected.unwrap_or_default());
+        assert!(says.starts_with(&expected), "{mode:o}: {says}");
+    }
 }
 
 /// Another program that keeps the file to itself, as one does that copies it.

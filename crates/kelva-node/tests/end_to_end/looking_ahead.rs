@@ -119,6 +119,29 @@ async fn a_log_beside_a_store_that_is_empty_or_gone_is_still_there_after_the_che
     }
 }
 
+/// Since the restart the log has only what was stored after it. The guide sends a person on to the next step then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_has_started_again_cannot_write_an_empty_store_back_and_the_check_says_the_same_as_before()
+ {
+    let site = Site::after_a_kill().await;
+    for is_again in [false, true] {
+        let mut node = site.start();
+        if is_again {
+            node.turn_on_the_fan();
+            let store = OpenOptions::new().write(true).open(site.store());
+            store.unwrap().set_len(0).unwrap();
+        }
+        node.signal(Signal::TERM);
+        assert_eq!(node.end_within(LONG), Some(i32::from(is_again)));
+        assert!(site.fans_slot_is_empty().await);
+    }
+    let before = files(&site);
+    let says = check(&site, NAME, "Proof of the fan");
+    let begins = format!("The store {:?} is empty, but the log ", site.store());
+    assert!(says.lines().last().unwrap().starts_with(&begins), "{says}");
+    assert!(files(&site) == before);
+}
+
 /// The file names no zone any more, and the site keeps the one that it has. A person who reads "UTC" would expect that the start
 /// changes it.
 #[tokio::test(flavor = "multi_thread")]
