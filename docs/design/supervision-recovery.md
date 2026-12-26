@@ -46,7 +46,7 @@ The node stays one process and one binary (owner decision). Inside it:
 | Decided 2026-12-20 (owner, question 3): agents read part state and recommend; people act | See "Managing and watching the parts" |
 | Decided 2026-12-20 (owner, question 4): parsers of imported and uploaded files run in a child process from v0.4 Serve | See "Untrusted heavy work" |
 | Decided 2026-12-20 (owner, question 5): the node publishes a heartbeat object on its BACnet device from v0.6 Command | See "Failover and the field" |
-| Owner, 2026-12-20: sensible defaults with room to change them | Every figure here is a box setting, except the stall and stop limits of the core parts ("Settings") |
+| Owner, 2026-12-20: sensible defaults with room to change them | Every figure here is a box setting, except the stall limits of the core parts, and until AIO-553 the stop limits of all parts and the store lock guard ("Settings") |
 
 ## Failure classes
 
@@ -464,6 +464,10 @@ systemd restarts the node after `RestartSec=1s`, doubling to 60 s with `RestartS
   itself (a core fault, a planned restart, a console stop) or stops for a signal, it writes `end` with its cause just before it exits. The
   unit's `ExecStopPost=` then writes `end` from the exit status systemd passes only when the last line for this start
   is not already an end, checked under the file's lock, so a killed node still gets one and no start gets two.
+- **The causes of a stop that somebody asked for are fixed** (design lead, 2026-12-26, AIO-546): `stop_signal`, and `console_stop` for a person's
+  stop through the node. A stop that a second signal cut short has `_cut_short` after that, and one that was not done after four minutes
+  `_not_done`. A stop that the updater asks for has its act as the cause. An end with one of these causes is `clean`, also with exit code 1
+  because a value is left, so it does not count toward a restricted start. Only one that was not done is not: something hung there.
 - Each line is one `write` of at most 512 bytes to a file opened with `O_APPEND` and synced. Every writer holds an
   advisory lock on the file. The node keeps the last 512 lines: at start, under the lock, it writes the kept lines to
   a new file and renames it into place, so a reader sees the old file or the new one.
@@ -734,7 +738,7 @@ fault reach the equipment or hide one; a value outside it is refused with the re
 | Restart limit of a service; for the API only when its alarm is raised | 3 in 10 minutes | 1 to 20, in 1 to 120 minutes | Yes | Live |
 | Back-off of a service | 1 s doubling to 60 s | First 0.1 to 30 s; ceiling 1 to 900 s, for the API 60 s at most | Yes | Live |
 | Restart rule of a service | Always | Always, only after an unasked end, or never (a part restarted only by a person); for the API and the log writer always | Yes | Live |
-| Stall limit of a service | 30 s | 5 to 600 s | Yes | Live |
+| Stall limit of a service | 30 s | 10 to 600 s, for the recorder from 18 s. One failed try at a busy store takes 7.3 s, its wait and its own work together, and an idle wait of up to 2 s may follow before the next mark. The recorder's stays above its stop limit, because a disk may hold it up for that long | Yes | Live |
 | Stop limit of a service | Its own, each with its reason in the code: 17 s for the recorder, 12 s for the API, 8 s for the state writer, 1 s for the loader | Fixed until AIO-553. A service then never gets less than its own work at a stop needs, and a longer limit makes the whole stop longer | Yes | Live |
 | Store lock guard for a service | 2 s | Fixed until AIO-553. Then 0.5 to 4 s, always under the store's longest wait of 5 s, and only as long as two tries of the recorder and one of the state writer still fit into their stop limits, which today ends at about 2.2 s | Yes | Live |
 | Restricted start | 3 unclean ends in 30 minutes | 2 to 10 ends, in 10 to 240 minutes; cannot be turned off | No | Live |

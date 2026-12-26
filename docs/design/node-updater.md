@@ -267,7 +267,7 @@ so the window protects against failure, not against a node already taken.
 **Commit.** A healthy window is recorded, and the build two versions back is deleted. `previous` and `pre-update/` are
 kept until the next update is staged, for a rollback.
 
-**Return.** An unclean end, a readiness check missed past its grace, or a stale health file ends the window. The
+**Return.** An end that is neither a planned restart nor a person's stop (“When the updater itself fails”), a readiness check missed past its grace, or a stale health file ends the window. The
 updater writes the hold first, so that the service manager does not start the failed build again in the middle of it:
 
 - If the new build is still running, the updater asks it over the console socket to stop for a return. The node
@@ -624,11 +624,19 @@ takes. Its time bound is 10 minutes, twice the budget of a stop. The window unit
 of its window and 30 minutes. So no unit that hangs keeps the node down for ever. The service manager also starts a window unit that failed
 again by itself, and that one waits for the lock. So no window stays open with nobody to watch it.
 
-**A person who stops the node** in a window causes no return. A stop is a person's only when the service manager reports a success and the
-node's own `end` line in the start log says that it ended for a stop signal or for a console stop. Neither is enough alone. A start or a stop
-that ran into its time bound gets the same signal and may end cleanly too, but the service manager reports it as a failure. A build that ends
-by itself with exit code 0 is a success for the service manager, but has no such line, and the window returns it like any other that failed.
-A line that is missing, on a full disk for example, counts the same: a node that stays down unnoticed is the worse mistake.
+**A person who stops the node** in a window causes no return. A stop is a person's when two things hold:
+
+- The node's own `end` line in the start log has one of the fixed causes of a stop signal or of a console stop ([supervision-recovery.md](supervision-recovery.md),
+  “The start log”). That includes a stop that a second signal cut short, and one that was not done after four minutes: a person wanted the node
+  down, and what it left on the equipment is there as after the same stop outside a window.
+- The service manager's result is a success or an exit code. A stop that leaves a value on a silent device ends with exit code 1, and one that is
+  not done with 3. A time bound, a kill, a crash and the watchdog are not a person's.
+
+Neither is enough alone. A start or a stop that ran into its time bound gets the same signal and may end cleanly too, but the result stays that
+of the time bound. A build that ends by itself with exit code 0 has no such line, and the window returns it like any other that failed.
+A line that is missing, on a full disk for example, counts the same: a node that stays down unnoticed is the worse mistake. A build that crashes
+in the middle of a person's stop is returned as well.
+
 At a person's stop the window unit gives the lock back, does not end, and waits for the next start of the node. So a `systemctl restart` does not leave
 the new build without anybody to watch it. Its time bound does not count meanwhile: the unit is of `Type=notify` and asks the service manager
 for more time (`EXTEND_TIMEOUT_USEC`), again and again, for as long as it sees the node stopped. At that start it takes the lock again and watches for what is left of the window, 5
@@ -701,6 +709,8 @@ Nothing of the engine, library or ontology. The stacks are not involved.
 - `sysupdate.d(5)` (systemd): directory targets, a current link and a kept count. Read 2026-12-20.
 - `openat2(2)`: `RESOLVE_BENEATH` and `RESOLVE_NO_SYMLINKS`, Linux 5.6 and later; the supported Debian stable and
   Ubuntu LTS kernels are newer. Not checked on the reference hardware (AIO-21).
+- systemd keeps the first failure of a unit as its result, so a time bound stays one when the node then ends with an exit code. Read in the
+  source of versions 255 and 257 by the build lead, not tried.
 - `systemd.service(5)`: a service of `Type=notify` that sends `EXTEND_TIMEOUT_USEC` runs past `RuntimeMaxSec=`. Read, not tried;
   AIO-546 tries it.
 - Whether the service manager lets root with an empty capability bounding set start transient units as another
