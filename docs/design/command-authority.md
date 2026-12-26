@@ -454,7 +454,7 @@ The 24 hours count on the boot clock, never the civil clock, and survive a resta
 
 ### Leases across a restart
 
-Claims and their end times are in the ledger, so they survive a restart. On start-up, before the node trusts any claim:
+Claims and their end times are in the ledger, so they survive a restart. **From v0.6 a start first asks whether the store is still in its own box.** In another one nothing below happens: no claim is written, ended or released, and none is decided, until an administrator confirms the move ([configuration-identity.md](configuration-identity.md), “A store that starts in another box”; design lead, 2026-12-26, AIO-1275). Otherwise, on start-up, before the node trusts any claim:
 
 1. Each claim is checked against its device. A claim whose write never landed is ended, with the cause “write not confirmed”. No claim row is ever deleted. A claim whose slot holds another value is recorded as replaced.
 2. A claim that expired while the node was down is released. In the same boot, which the stored boot id shows, the boot deadline decides exactly. In a new boot the wall-clock end decides, if the claim has one and the clock is trusted now. On a box without a time server that clock may have fallen behind, and the claim is then held longer by as much, usually a minute or two and no more than 30 minutes after a short reboot; one that ran ahead ends it sooner by as much ([units-locale-time.md](units-locale-time.md), “Clock trust and steps”). A claim that was made later than the clock now reads is released, and none gets more time than it was first given.
@@ -521,6 +521,7 @@ Agent claims always release. An agent has no hold setting.
 | A planned shutdown: any stop signal, from `systemctl stop`, a host shutdown or a package upgrade; the node never reads intent from a signal ([`supervision-recovery.md`](supervision-recovery.md)) | Automation claims are released, paced, before exit. Operator overrides are listed and released unless a person chooses to leave them |
 | A return to the previous build after a failed health window (the updater's console stop for a return) | Claims whose value was sent since the switch are released, paced, also one from before with a new value; the others are kept, and in the window of a restore or a rollback none is ([`node-updater.md`](node-updater.md)), except Request claims, which the returned node releases with their requests at its first start. What a crash or a device that did not answer has left is released by the build that comes back |
 | A restore or a rollback (the updater's console stop for either) | Every claim is released, paced, as at a planned shutdown, because the restored or rolled-back ledger replaces the running one; while the updater holds `/var/lib/kelva/updater-out/hold`, neither the node nor its console socket starts ([`node-updater.md`](node-updater.md)) |
+| The store starts in another box, or a node of the same site answers with this node’s BACnet instance | The node reads and commands nothing. Its claims are kept as they are and nothing releases them, a stop signal included, until an administrator confirms that the first box is off (AIO-1275) |
 | The node loses power or crashes | Nothing can be released until it is back. See below |
 
 ### The hard stop

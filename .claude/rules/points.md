@@ -96,6 +96,7 @@ lead moves the rules in when the release opens.
   slot until then. A release or expiry meanwhile is recorded at once and the claim counts as ending;
   at the second look the node empties the slot if the write landed after all, and only then is the
   claim over.
+- On boot, from v0.6, a store in another box ends and releases no claim until the move is confirmed (AIO-1275).
 - On boot every claim is checked against its device. Orphan slots are listed, never released
   automatically. A claim that comes along from a store the updater replaced is no orphan: it is taken in
   as ending before the first look, and released only where the slot holds one of its listed values. A slot a field schedule holds, or one the slot survey recorded for another writer, is
