@@ -370,16 +370,21 @@ impl<T: TransportPort + 'static> Reading<T> {
             let answer = answer.map_err(|error| format!("does not answer the reader: {error}"))?;
             // What came before the answer is looked at before it, so that the changes are counted in their order.
             self.listen();
+            let results = answer.list_of_read_access_results;
             let mut seen = device.seen();
-            // A point without a value is one that was not read, and `found` tells that.
-            for (point, result) in points.iter().zip(answer.list_of_read_access_results) {
-                let value = result
-                    .list_of_results
-                    .first()
-                    .and_then(|it| it.property_value.as_ref());
-                if let Some(value) = value.and_then(|value| present_value(value)) {
-                    self.takes(device, seen.read(*point, &value, made, begun));
-                }
+            for point in points {
+                let object = seen.points()[*point].object;
+                let mut of_point = results
+                    .iter()
+                    .filter(|it| it.object_identifier == object)
+                    .flat_map(|it| &it.list_of_results)
+                    .filter(|it| it.property_identifier == PropertyIdentifier::PRESENT_VALUE);
+                let came = match of_point.find_map(|it| present_value(it.property_value.as_ref()?))
+                {
+                    Some(value) => seen.read(*point, &value, made, begun),
+                    None => seen.trouble(*point, "an answer to the reader has no value for it"),
+                };
+                self.takes(device, came);
             }
         }
         Ok(())
@@ -396,8 +401,12 @@ impl<T: TransportPort + 'static> Reading<T> {
                 .client
                 .subscribe_cov(&mac[..], PROCESS, object, false, lifetime);
             if let Err(why) = subscribed.await {
-                self.takes(device, device.seen().refused(*point, &why));
+                let what = format!("the subscription is refused: {why}");
+                self.takes(device, device.seen().trouble(*point, &what));
             }
+            // Each one brings a notification at once. When all devices subscribe together, as in a run that ends before
+            // the reader has come to them, there is no room for those until the next look at them.
+            self.listen();
         }
     }
 

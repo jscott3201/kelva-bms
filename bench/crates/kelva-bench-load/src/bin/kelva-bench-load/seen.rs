@@ -189,13 +189,13 @@ impl Seen {
         point.asked = Some(point.proven);
     }
 
-    /// The subscription to the point `point` was not granted.
+    /// Something is wrong with the point `point`, but not its value.
     ///
     /// # Errors
     ///
     /// Always, unless something was wrong with the point before.
-    pub fn refused(&mut self, point: usize, why: &Error) -> Result<(), String> {
-        self.points[point].trouble(&format!("the subscription is refused: {why}"))
+    pub fn trouble(&mut self, point: usize, what: &str) -> Result<(), String> {
+        self.points[point].trouble(what)
     }
 
     /// A notification for the point `point` came. `begun` is what the device has begun by now.

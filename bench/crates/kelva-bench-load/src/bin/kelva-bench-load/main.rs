@@ -38,10 +38,13 @@
 //!
 //! - a value, read or told, is not one that the point had at that time by the plan of the seed. The time is not that of
 //!   a clock but what the device had made and begun, so a slow machine does not turn a right value into a wrong one;
-//! - a point was not read at the beginning and at the end, a device does not answer the reader or is not in the list;
-//! - a subscription is refused, or did not tell the last value of its point;
+//! - a point was not read at the beginning and at the end, or an answer has no value for a point that was asked for;
+//! - a device does not answer the reader, or is not in the list;
+//! - a subscription is refused, or has not told the last value of its point when the run ends;
+//! - the reader did not keep up with the notifications, and missed some;
 //! - a class changed more or less often than the mix says, by [`rate::holds`](kelva_bench_load::rate::holds). The
-//!   report says that of each class without `--check` too;
+//!   report says that of each class without `--check` too. A random seed does that by chance in about one of 76 runs of
+//!   `edge` for 60 seconds;
 //! - a change was made more than a second after its time. The machine is too slow for the load then.
 //!
 //! Each mistake is a line on standard error, up to fifty of them, and the exit code is 1. The report comes too.
@@ -53,6 +56,10 @@
 //! - the values that a polled point had between two reads. `seen` in the report is how many changes the reader saw.
 //! - a notification that tells an older value of its point once more, back to the read before the latest renewal of the
 //!   subscription, or one that comes twice.
+//! - a subscription that told nothing for a time in the middle of the run and then went on.
+//! - what a notification says beside the value, such as a status flag for a fault.
+//! - a request that was answered only when it was sent again.
+//! - a reader that was held up and read less often than the mix says. `seen` is lower then.
 //!
 //! # Who reaches the devices
 //!

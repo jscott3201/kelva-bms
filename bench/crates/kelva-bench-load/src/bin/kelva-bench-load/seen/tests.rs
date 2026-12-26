@@ -72,24 +72,32 @@ fn a_value_that_comes_again_proves_no_more_than_the_earliest_time_that_it_can_be
     seen.told(0, &was[own[0] as usize], own[1]).unwrap();
 }
 
+/// The first subscription is asked for at the beginning, and renewed when `read` changes are made.
 #[test]
-fn a_notification_is_right_from_what_was_read_before_the_subscription_to_what_is_begun_and_else_wrong()
- {
+fn a_notification_is_right_from_what_was_read_before_the_renewal_to_what_is_begun_and_else_wrong() {
     let mix = mix(50);
     let (was, _) = first_point(&mix);
+    let mut before = 0;
     for (read, begun) in [(0, 10), (30, 30), (30, 60), (200, 230)] {
         let mut wrong = 0;
         for value in (0..50).map(|it| PropertyValue::Real(it as f32)) {
             let mut seen = nothing(&mix);
-            seen.read(0, &was[read], read as u64, read as u64).unwrap();
-            seen.subscribes(0);
+            for made in [0, read] {
+                seen.read(0, &was[made], made as u64, made as u64).unwrap();
+                seen.subscribes(0);
+            }
             let is_right = was[read..=begun].contains(&value);
             let told = seen.told(0, &value, begun as u64);
             assert_eq!(told.is_ok(), is_right, "{value:?} from {read} to {begun}");
             wrong += usize::from(!is_right);
+            before += usize::from(!is_right && was[..read].contains(&value));
         }
         assert!((1..50).contains(&wrong));
     }
+    assert!(
+        before > 0,
+        "no value that the point had only before the renewal"
+    );
 }
 
 #[test]
@@ -148,12 +156,9 @@ fn of_the_mistakes_of_a_point_the_first_is_told_and_no_terminal_obeys_it() {
         "{why}"
     );
     assert!(!why.contains('\u{1b}') && why.len() < 250, "{why}");
-    let refused = Error::invalid_config("refused");
-    assert_eq!(
-        (seen.read(1, &odd, 0, 0), seen.refused(1, &refused)),
-        (Ok(()), Ok(()))
-    );
-    assert!(seen.refused(0, &refused).is_err());
+    let again = (seen.read(1, &odd, 0, 0), seen.trouble(1, "another"));
+    assert_eq!(again, (Ok(()), Ok(())));
+    assert!(seen.trouble(0, "another").is_err());
 }
 
 /// What the reader gets, in the order in which the device's socket sent it.

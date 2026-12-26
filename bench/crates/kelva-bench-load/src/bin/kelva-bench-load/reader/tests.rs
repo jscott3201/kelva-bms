@@ -315,16 +315,111 @@ async fn each_subscription_that_a_device_refuses_is_found_once_and_the_other_poi
     );
 }
 
+/// What the reader found when `change` was done to each answer with values from the 20th second to the 390th of 400, or
+/// to every one of the run.
+async fn found_of_answers(is_for_ever: bool, change: impl Fn(&mut Vec<u8>)) -> Vec<String> {
+    let mix = Mix::shipped().unwrap();
+    let found = found(&mix, Duration::from_secs(400), PLENTY, |at, frame| {
+        // The service of an answer is behind the type of the message and the number of the request.
+        let has_values = kind(frame) == Kind::Answers && frame.get(4) == Some(&14);
+        if has_values && (is_for_ever || (20..390).contains(&at.as_secs())) {
+            change(frame);
+        }
+        true
+    });
+    found.await.findings
+}
+
+const NO_VALUE: &str = ": an answer to the reader has no value for it";
+/// Where the first point of an answer begins, and what it takes there with its value, which is a REAL.
+const FIRST: usize = 5;
+const OF_A_POINT: usize = 16;
+
+/// Once a point is a mistake, it is not told again.
+#[tokio::test(start_paused = true)]
+async fn a_point_that_answers_with_an_error_for_a_time_is_found() {
+    let found = found_of_answers(false, |frame| {
+        // Its value goes, and "device" and "operational problem" stand in its place.
+        let value = FIRST + 8..FIRST + OF_A_POINT - 1;
+        assert_eq!((frame[value.start], frame[value.end - 1]), (0x4E, 0x4F));
+        frame.splice(value, [0x5E, 0x91, 2, 0x91, 25, 0x5F]);
+    });
+    let found = found.await;
+    // The first temperature, and the first position in the one read of those between the beginning and the end.
+    assert!(
+        found.len() == 2 && found[0].ends_with(&format!(" ANALOG_INPUT,1{NO_VALUE}")),
+        "{found:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_point_that_an_answer_leaves_out_for_a_time_is_found() {
+    let found = found_of_answers(false, |frame| frame.truncate(FIRST + OF_A_POINT)).await;
+    // The polled ones, and those that are read once between the beginning and the end. Each time the first is there.
+    assert_eq!(
+        (found.len(), found.iter().all(|it| it.ends_with(NO_VALUE))),
+        (29 + 19, true),
+        "{found:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_point_whose_values_come_under_the_name_of_another_object_or_property_is_found() {
+    // The last octet of the object, and the property.
+    for name in [FIRST + 4, FIRST + 7] {
+        let found = found_of_answers(true, |frame| frame[name] ^= 0x40).await;
+        let named = format!(" ANALOG_INPUT,1{NO_VALUE}");
+        assert!(found.iter().any(|it| it.ends_with(&named)), "{found:?}");
+        let unread = " at the end for 1 of its points, ANALOG_INPUT,1 ";
+        assert!(found.last().unwrap().contains(unread), "{found:?}");
+    }
+}
+
+/// Each of the 50 subscriptions brings a notification at once, and there is room for two.
+#[tokio::test(start_paused = true)]
+async fn many_subscriptions_in_one_moment_need_no_room_for_all_of_their_notifications() {
+    let mix = mix_of(50, "cov");
+    let found = found(&mix, Duration::from_millis(1), 2, |_, _| true).await;
+    assert_eq!(found.findings, [""; 0]);
+}
+
+/// Each second 16 points tell a change. There is room for two, and they are looked at ten times.
 #[tokio::test(start_paused = true)]
 async fn a_notification_that_the_reader_had_no_room_for_is_found() {
-    let mix = Mix::shipped().unwrap();
-    let found = found(&mix, Duration::from_secs(1), 2, |_, _| true)
+    let mix = mix_that_changes_every(1);
+    let found = found(&mix, Duration::from_secs(10), 2, |_, _| true)
         .await
         .findings;
     assert!(
         found[0].starts_with("the reader did not keep up, and missed "),
         "{found:?}"
     );
+}
+
+/// The notifications of 25 seconds and the answer with the last values come in one moment.
+#[tokio::test(start_paused = true)]
+async fn what_was_told_before_an_answer_came_is_looked_at_before_it_so_each_change_counts_once() {
+    let mix = mix_of(50, "cov");
+    let (mut device, mut wire, reading) = parts(&mix, PLENTY).await;
+    let (phase, told) = watch::channel(Phase::Runs);
+    let read = tokio::spawn(reading.read_until_the_end(told));
+    let _ = timeout(Duration::from_millis(1), wire.pass(|_| true)).await;
+    let (_end, until) = watch::channel(Duration::from_secs(25));
+    let made = device.change(Instant::now(), until).await.unwrap();
+    phase.send_replace(Phase::Ended);
+    let request = wire.of_reader.recv().await.unwrap();
+    wire.to_device
+        .send_unicast(&request.npdu, &[])
+        .await
+        .unwrap();
+    // The clock goes on when nobody has anything to do any more, so the answer is there then.
+    sleep(Duration::from_millis(1)).await;
+    assert_eq!(wire.of_device.len() as u64, made.changes[0] + 1);
+    let found = tokio::select! {
+        found = read => found.unwrap(),
+        () = wire.pass(|_| true) => panic!("the wire ended"),
+    };
+    assert_eq!((found.findings, found.changes), (vec![], made.changes));
 }
 
 #[tokio::test]

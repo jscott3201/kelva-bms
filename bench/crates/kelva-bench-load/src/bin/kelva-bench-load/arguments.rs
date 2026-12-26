@@ -66,7 +66,9 @@ and prints a report as JSON when it ends. Ctrl+C or SIGTERM ends it, and the rep
                     this machine reaches them. No broadcast is sent from any address
   --check           Read the devices for the whole run, as a node does, and hold every value against
                     the plan, and the number of changes of each class against the mix. Each mistake
-                    is a line on standard error
+                    is a line on standard error. Give a seed that was good before: a random one
+                    makes about 1 of 76 runs of edge for 60 seconds bad by chance, because one of
+                    the five classes changes too often or too seldom
   -h, --help        Print this and exit
 
 A device that no longer answers, or a point that did not take a change, ends the run with the name
