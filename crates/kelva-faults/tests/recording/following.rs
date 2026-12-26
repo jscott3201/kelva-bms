@@ -158,6 +158,11 @@ fn a_reader_makes_no_file_and_no_table() {
     let refused = EventReader::open(&folder.file()).unwrap_err();
     assert_eq!(refused, StoreError::NoTable);
     assert_eq!(fs::read(folder.file()).unwrap(), b"");
+
+    // One byte more than the header of a log, so somebody has emptied the file. The log of the node says it.
+    fs::write(folder.file().with_extension("db-wal"), [7; 33]).unwrap();
+    let refused = EventReader::open(&folder.file()).unwrap_err().to_string();
+    assert!(refused.contains("the file was emptied"), "{refused}");
 }
 
 #[test]

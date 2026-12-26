@@ -77,7 +77,7 @@ use rusqlite::{
 use self::bytes::Bytes;
 use self::checkpoint::Checkpointer;
 pub use self::checkpoint::Checkpoints;
-use self::files::{FileNumber, Files, is_empty, number_at, number_of};
+use self::files::{FileNumber, Files, found_at, is_empty, number_at, number_of};
 pub use self::guard::Trips;
 pub use self::holding::{Holder, LockTimes, LongHold};
 pub use self::look::{InTheWay, Look, ReadTables};
@@ -417,7 +417,7 @@ fn another(files: &Files, shapes: &[Shape], wait: &Wait) -> Result<(Connection, 
     files.check()?;
     let connection = connection?;
     // Right before the first read. Whoever empties the file after this can still lose the log.
-    if is_empty(files.path())? {
+    if found_at(files.path())?.as_ref().is_some_and(is_empty) {
         return Err(StoreError::Gone);
     }
     settle(&connection, wait)?;
@@ -509,14 +509,15 @@ impl Drop for Shared {
 /// # Errors
 ///
 /// [`StoreError::NoTable`] when one of the tables is not there yet, [`StoreError::Gone`] when there is no
-/// file, and [`StoreError::Setting`] when the file has no write-ahead log, which a store always has once it
-/// was opened to write. Else as for [`Store::open`] and [`Store::writer`].
+/// file or an emptied one beside a log that has something, and [`StoreError::Setting`] when the file has no write-ahead log,
+/// which a store always has once it was opened to write. Else as for [`Store::open`] and [`Store::writer`].
 pub fn open_to_read(path: &Path, shapes: &[Shape]) -> Result<Connection, StoreError> {
     let path = std::path::absolute(path)?;
     number_at(&path)?;
     let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    // Also a connection that only reads would take its log away.
-    if is_empty(&path)? {
+    // Also a connection that only reads takes away the log beside an empty file.
+    let found = Look::at(&path).number_unless_empty(&path, found_at)?;
+    if found.is_none() {
         return Err(StoreError::NoTable);
     }
     if is_new(&connection.unchecked_transaction()?)? || !has_tables(&connection, shapes)? {
@@ -785,7 +786,7 @@ impl fmt::Display for StoreError {
             Self::Full => f.write_str("the disk with the node store is full"),
             Self::ReadOnly => f.write_str("the node store may not be written to"),
             Self::Gone => f.write_str(
-                "the node store or its log is not at its path, and what was stored last may be missing",
+                "the node store or its log is not at its path, or the store was emptied, and what was stored last may be missing",
             ),
             Self::OtherProgram => {
                 f.write_str("the file of the node store is a database of another program")

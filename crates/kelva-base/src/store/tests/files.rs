@@ -378,32 +378,36 @@ fn an_orderly_stop_leaves_a_backup_alone_that_was_put_in_the_place_of_the_files(
     }
 }
 
-fn empty(path: &Path) {
-    let file = fs::OpenOptions::new().write(true).open(path);
-    file.unwrap().set_len(0).unwrap();
-}
-
 /// SQLite takes the log beside an empty file for one that belongs to nothing, and deletes it as soon as somebody opens the
-/// file and reads. Here that log has the whole store.
+/// file and reads. One byte, as `echo > node.db` leaves it, is nothing for it too. Here that log has the whole store.
 #[test]
 fn nobody_reads_a_file_that_was_emptied_so_its_log_stays_and_the_end_of_the_store_writes_all_of_it_back()
  {
-    let folder = Folder::new();
-    let (store, mut writer) = open(&folder);
-    write(&mut writer, "before").unwrap();
-    empty(&folder.file());
-    let log = fs::read(folder.log()).unwrap();
-    let of_a_service = store.service_writer("notes", &[NOTES], SERVICE_LIMIT);
-    for refused in [store.writer(&[NOTES]).map(drop), of_a_service.map(drop)] {
-        assert_eq!(refused, Err(StoreError::Gone));
+    for nothing in ["", "\n"] {
+        let folder = Folder::new();
+        let (store, mut writer) = open(&folder);
+        write(&mut writer, "before").unwrap();
+        fs::write(folder.file(), nothing).unwrap();
+        let log = fs::read(folder.log()).unwrap();
+        let of_a_service = store.service_writer("notes", &[NOTES], SERVICE_LIMIT);
+        for refused in [
+            store.writer(&[NOTES]).map(drop),
+            of_a_service.map(drop),
+            open_to_read(&folder.file(), &[NOTES]).map(drop),
+        ] {
+            assert_eq!(refused, Err(StoreError::Gone), "{nothing:?}");
+        }
+        assert!(fs::read(folder.log()).unwrap() == log, "{nothing:?}");
+        // The connections that were open go on.
+        write(&mut writer, "after").unwrap();
+        drop((store, writer));
+        assert_eq!(notes(&folder), ["before", "after"], "{nothing:?}");
     }
-    let refused = open_to_read(&folder.file(), &[NOTES]).map(drop);
-    assert_eq!(refused, Err(StoreError::NoTable));
-    assert!(fs::read(folder.log()).unwrap() == log);
-    // The connections that were open go on.
-    write(&mut writer, "after").unwrap();
-    drop((store, writer));
-    assert_eq!(notes(&folder), ["before", "after"]);
+    // Two bytes count as a page, and SQLite reads the log.
+    let folder = Folder::new();
+    let (store, _writer) = open(&folder);
+    fs::write(folder.file(), "no").unwrap();
+    store.writer(&[NOTES]).map(drop).unwrap();
 }
 
 /// Its thread opens a connection for the first one.
@@ -412,7 +416,7 @@ fn a_checkpoint_of_a_file_that_was_emptied_fails_and_leaves_the_log() {
     let folder = Folder::new();
     let (store, mut writer) = open(&folder);
     write(&mut writer, "before").unwrap();
-    empty(&folder.file());
+    fs::write(folder.file(), "\n").unwrap();
     let log = fs::read(folder.log()).unwrap();
     checkpoint::fill_the_log(&mut writer);
     let failed = Some(StoreError::NotOpen(StoreError::Gone.into()));

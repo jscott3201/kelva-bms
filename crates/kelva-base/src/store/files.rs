@@ -164,10 +164,13 @@ pub(super) fn found_at(path: &Path) -> io::Result<Option<Metadata>> {
     }
 }
 
-/// Whether there is a file at `path` with nothing in it. No store is like that once it was opened, because the switch to the
-/// log writes the first page.
-pub(super) fn is_empty(path: &Path) -> io::Result<bool> {
-    Ok(found_at(path)?.is_some_and(|found| found.len() == 0))
+/// Whether SQLite takes this file for an empty database, and so deletes a log beside it at the first read. No store is like
+/// that once it was opened, because the switch to the log writes the first page.
+///
+/// **One byte is empty too,** as after `echo > node.db`: SQLite gives such a file the length 0 (`unixFileSize` in its source,
+/// 3.55.0). From two bytes on it counts a page.
+pub(super) fn is_empty(found: &Metadata) -> bool {
+    found.is_file() && found.len() <= 1
 }
 
 fn is_nothing_there(error: &io::Error) -> bool {
