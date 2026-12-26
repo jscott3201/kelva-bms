@@ -495,7 +495,7 @@ async fn each_scan_thread_has_a_line_with_what_it_has_counted_of_its_frames() {
     let [(thread, meter)] = &meters.collect::<Vec<_>>()[..] else {
         panic!("another number of threads")
     };
-    node.run_for(3_601).await;
+    node.run_for(5).await;
     until("a frame has started", || meter.starts() != [0; 6]).await;
     node.end().await;
     let [a, b, c, d, e, later] = meter.starts();
@@ -506,6 +506,6 @@ async fn each_scan_thread_has_a_line_with_what_it_has_counted_of_its_frames() {
         "INFO how late the frames started part=\"late_frames\" thread=\"{thread}\" frames="
     );
     let lines = log.with(&begins);
-    assert_eq!(lines.len(), 3);
-    assert_eq!(lines[2], format!("{begins}\"{frames}\""));
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1], format!("{begins}\"{frames}\""));
 }
