@@ -12,9 +12,9 @@ struct Run {
     /// How long it is from the start and from each entry to the next one, and at last to the end.
     entries: Vec<Duration>,
     stops: bool,
-    /// How long it is to the next start, and whether the box is off for that time.
+    /// How long the box is off after it, and then how long it is on before the next start.
+    is_off: Option<Duration>,
     until_the_next: Duration,
-    is_off: bool,
     /// By how many hours somebody sets the time of day in the middle of the run.
     set_by: Option<i8>,
     damage: Damage,
@@ -50,17 +50,17 @@ fn run() -> impl Strategy<Value = Run> {
     let parts = (
         vec(time(), 1..4),
         any::<bool>(),
+        proptest::option::of(time()),
         time(),
-        any::<bool>(),
         set_by,
         damage,
     );
     parts.prop_map(
-        |(entries, stops, until_the_next, is_off, set_by, damage)| Run {
+        |(entries, stops, is_off, until_the_next, set_by, damage)| Run {
             entries,
             stops,
-            until_the_next,
             is_off,
+            until_the_next,
             set_by,
             damage,
         },
@@ -101,12 +101,11 @@ fn lived(runs: &[Run]) -> (House, Vec<u32>) {
         };
         can_be_found = !matches!(damage, Damage::OfTheStart | Damage::TheStartIsGone);
         damages.push((damage, start, last));
-        if run.is_off {
-            house.is_off(run.until_the_next);
-        } else {
-            house.running = None;
-            house.wait(run.until_the_next);
+        house.running = None;
+        if let Some(time) = run.is_off {
+            house.is_off(time);
         }
+        house.wait(run.until_the_next);
     }
     house.start();
     boots.push(house.boots);

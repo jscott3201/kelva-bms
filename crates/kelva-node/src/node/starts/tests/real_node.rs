@@ -76,6 +76,18 @@ async fn a_node_starts_and_runs_although_nobody_can_read_its_starts() {
     node.end().await;
 }
 
+/// What would look at the starts keeps the store open until then.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_stops_before_it_has_looked_closes_its_store_and_says_that_it_has_no_answer() {
+    let log = Log::new();
+    let (building, node) = Building::with_node().await;
+    node.end().await;
+    let unknown = "WARN a part does not say what it uses part=\"starts\" reason=\"no_answer\"";
+    assert_eq!(log.with("part=\"starts\""), [unknown]);
+    // Whoever closes a store last takes its log away.
+    assert!(!building.store().with_file_name("node.db-wal").exists());
+}
+
 /// The disk is slow when the node looks for the first time. Neither the node nor its first lines wait for it, and the line of
 /// the starts comes once they are there.
 #[tokio::test(start_paused = true)]

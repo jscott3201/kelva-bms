@@ -62,6 +62,48 @@ fn a_start_whose_entry_is_damaged_adds_no_time_and_takes_none_away() {
     assert_eq!(house.look(), all_of(2, 0));
 }
 
+/// Nobody can compare the start before it with a clock that cannot be read. So the length of its run counts.
+#[test]
+fn without_the_entry_of_this_start_the_run_before_it_counts_for_as_long_as_it_was() {
+    for (run, expected) in [(AN_HOUR, 2), (AN_HOUR + A_MOMENT, 1)] {
+        for is_gone in [false, true] {
+            let mut house = House::new();
+            house.start();
+            house.wait(run);
+            house.stop();
+            house.wait(MINUTE);
+            house.start();
+            let (entry, _) = house.starts[1];
+            if is_gone {
+                house.tamper(&format!(
+                    "DELETE FROM base_journal WHERE sequence = {entry}"
+                ));
+            } else {
+                house.damage(entry);
+            }
+            assert_eq!(house.look(), all_of(expected, 0), "{run:?} {is_gone}");
+        }
+    }
+}
+
+/// The box was on for two hours before the second start, of which only the end is left. Its clock says nothing of the first run,
+/// which was of another boot.
+#[test]
+fn what_is_left_of_a_start_that_is_gone_is_not_compared_with_the_clock_of_another_boot() {
+    let mut house = House::new();
+    house.start();
+    house.wait(MINUTE);
+    house.stop();
+    house.is_off(MINUTE);
+    house.wait(2 * AN_HOUR);
+    house.start();
+    house.stop();
+    house.start();
+    let (gone, _) = house.starts[1];
+    house.tamper(&format!("DELETE FROM base_journal WHERE sequence = {gone}"));
+    assert_eq!(house.look(), all_of(3, 1));
+}
+
 /// The box was switched off after the first run, which has more than one entry.
 #[test]
 fn a_run_whose_last_entry_is_damaged_ends_with_the_nearest_one_that_can_be_read() {
@@ -129,18 +171,26 @@ fn a_journal_that_cannot_be_read_is_unknown_unless_three_starts_were_found_befor
     }
 }
 
+/// Whoever closes a store last takes its log away.
 #[test]
-fn a_store_that_was_let_go_before_anybody_looked_closes_and_the_starts_are_unknown() {
-    let mut house = House::new();
-    house.start();
-    house.running = None;
-    let starts = house.at_the_last_start();
-    drop(starts.let_go());
-    let House { folder, store, .. } = house;
-    drop(store);
-    // Whoever closes a store last takes its log away.
-    assert!(!folder.store().with_file_name("node.db-wal").exists());
-    assert_eq!(starts.look(), Err(Reason::NoAnswer));
+fn the_store_can_close_once_somebody_has_looked_or_it_was_let_go() {
+    for looks in [true, false] {
+        let mut house = House::new();
+        house.start();
+        house.running = None;
+        let starts = house.at_the_last_start();
+        let expected = if looks {
+            all_of(1, 0)
+        } else {
+            drop(starts.let_go());
+            Err(Reason::NoAnswer)
+        };
+        assert_eq!(starts.look(), expected);
+        let House { folder, store, .. } = house;
+        drop(store);
+        assert!(!folder.store().with_file_name("node.db-wal").exists());
+        assert_eq!(starts.look(), expected);
+    }
 }
 
 /// The entries between the starts are copies, so none of them can be read. Nobody has to.
