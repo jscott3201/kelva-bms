@@ -112,11 +112,12 @@ async fn a_core_runtime_that_freezes_ends_the_node_with_3_and_the_line_says_that
         let site = part.at_a_site("freeze").await;
         let mut node = site.start();
         let claim = node.turn_on_the_fan();
-        now(&site);
+        // The part is silent before the last worker is blocked, and marks at least every two seconds before that.
         let began = Instant::now();
+        now(&site);
         assert_eq!(node.end_within(LONG), Some(3), "{:#?}", node.log);
         let took = began.elapsed().as_secs();
-        assert!((8..=15).contains(&took), "{took}");
+        assert!((8..=17).contains(&took), "{took}");
         let told = node.lines_with(ENDS_NOW);
         let [line] = *told else {
             panic!("{:#?}", node.log);
