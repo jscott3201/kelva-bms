@@ -121,7 +121,7 @@ The write model is recorded on the allow list, beside “commandable as read” 
 
 #### The node’s values
 
-A virtual array writes only over a value the node put there. The node’s values on a point are a set, stored in the ledger with the intent before any claim is written to the device, and kept across a restart, as v0.1 already keeps them for a BACnet slot. What an end writes is a lower claim’s value or the relinquish default, which the ledger has already. So a start that finds that value takes it for the node’s, also when the end itself was not stored yet:
+A virtual array writes only over a value the node put there. The node’s values on a point are a set, stored in the ledger with the intent before any claim is written to the device, and kept across a restart, as v0.1 already keeps them for a BACnet slot. What an end writes is a lower claim’s value or the relinquish default, which the ledger has already. So a start that finds that value takes it for the node’s, also when the end itself was not stored yet, unless the device rounds it (AIO-1280):
 
 - the value the device reported after the node’s last confirmed write, so a device that rounds or clamps does not defeat the check;
 - the value sent;
@@ -251,7 +251,7 @@ A person’s or an agent’s claim that goes missing is reported as lost and nev
 
 | The slot now holds | Likely cause | Action |
 | --- | --- | --- |
-| Nothing | The device restarted and cleared its array | Write again, paced, with a growing wait. After five losses in a row, stop, mark the point contested and raise an alarm. After a start of the node, only once the source has renewed the claim (below) |
+| Nothing | The device restarted and cleared its array | Write again, paced, with a growing wait. After five losses in a row, stop, mark the point contested and raise an alarm |
 | A different value | Another writer writes this slot | Do not write. Mark the point contested, raise an alarm, and keep the sequence’s output in shadow for that point until a person resolves it |
 
 The node never fights another writer.
