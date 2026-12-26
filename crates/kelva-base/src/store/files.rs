@@ -164,6 +164,12 @@ pub(super) fn found_at(path: &Path) -> io::Result<Option<Metadata>> {
     }
 }
 
+/// Whether there is a file at `path` with nothing in it. No store is like that once it was opened, because the switch to the
+/// log writes the first page.
+pub(super) fn is_empty(path: &Path) -> io::Result<bool> {
+    Ok(found_at(path)?.is_some_and(|found| found.len() == 0))
+}
+
 fn is_nothing_there(error: &io::Error) -> bool {
     matches!(
         error.kind(),

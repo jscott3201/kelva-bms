@@ -1,5 +1,6 @@
 //! What the whole node says of its starts, in the log and in its registry.
 
+use std::fs::OpenOptions;
 use std::sync::mpsc;
 use std::sync::{Mutex, PoisonError};
 
@@ -73,6 +74,27 @@ async fn a_node_starts_and_runs_although_nobody_can_read_its_starts() {
     let unknown = "WARN a part does not say what it uses part=\"starts\" reason=\"not_read\"";
     assert_eq!(log.with("part=\"starts\""), [unknown]);
     assert_eq!(registry(node.node.meter()), said(Err(Reason::NotRead)));
+    node.end().await;
+}
+
+/// The look opens a connection of its own, soon after the start. In a first run the log has the whole store, and SQLite deletes
+/// it beside an empty database.
+#[tokio::test(start_paused = true)]
+async fn the_look_leaves_the_log_of_a_store_whose_database_was_emptied_and_the_stop_brings_all_of_it_back()
+ {
+    let building = Building::new().await;
+    let log = Log::new();
+    let mut node = building.try_start("first").await.unwrap();
+    let database = OpenOptions::new().write(true).open(building.store());
+    database.unwrap().set_len(0).unwrap();
+    node.run_for(5).await;
+    let unknown = "WARN a part does not say what it uses part=\"starts\" reason=\"not_read\"";
+    assert_eq!(log.with("part=\"starts\""), [unknown]);
+    assert!(building.store().with_file_name("node.db-wal").exists());
+    node.end().await;
+    let mut node = building.start("first").await;
+    node.run_for(1).await;
+    assert_eq!(registry(node.node.meter()), said(all_of(2, 0)));
     node.end().await;
 }
 
