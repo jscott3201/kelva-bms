@@ -490,7 +490,7 @@ killed, or that gets a second signal while it stops.
 | `memory that no part explains` | `not_accounted` is what is left of that `total` without the parts whose own number is `estimated`. |
 | `starts within an hour` | `within_an_hour` counts the starts of the node in the hour that ended when this run began, this start included. The number stays the same until the next start. `across_reboots` says how many times the machine itself was started in between, without the times after which no node started. Above `0`, some of the starts can be [from before that hour](#when-the-node-starts-too-often). `at_least=true` means that there can be more: the node looks at 100 starts at most, or it could not read what was before them. |
 | `too many starts within an hour` | The same, when they are three or more, also when you made all of them yourself. [See why the node restarts](#when-the-node-starts-too-often). It is a warning until this run is an hour old. |
-| `a part does not say what it uses` | The part did not answer within a second, or it is still busy with the question before, and `reason` is `no_answer`. If the line comes again an hour later, the part hangs. With `part="starts"` the disk is slow, and the number has a line of its own as soon as it is there. A stop right after the start gives that line too, and nothing is wrong then. With `part="starts"` and the reason `not_read`, nobody knows how often the node has started. The next line says why. |
+| `a part does not say what it uses` | The part did not answer within a second, or it is still busy with the question before, and `reason` is `no_answer`. If the line comes again an hour later, the part hangs. With `part="starts"` the disk is slow, and the number has a line of its own as soon as it is there. A stop right after the start gives that line too, and nothing is wrong then. With `part="starts"` and the reason `not_read`, nobody knows how often the node has started. The line `not every start in the journal could be read`, which came once before it, says why. |
 | `not every start in the journal could be read` | `error` says why. It can be an error of the disk that does not come again, or damage to the store. The next start looks again. If the line comes then too, look for errors of the disk in the log of the operating system. |
 | `the log has no last lines about what the node uses` | At the end of a stop nobody could read the numbers within 2 seconds. This run has no last ones. |
 
@@ -581,6 +581,7 @@ hour apart:
   between.
 - The power fails, and the last entry in the [journal](#what-the-store-keeps-of-each-start-and-stop) is from soon after the
   start. The node knows of no later moment of that run. A run that you stop counts whole.
+- The journal has lost or damaged the entry of a start. The start counts, although nothing says how long ago it was.
 
 If `across_reboots` is `0`, all of the starts were within the hour, unless the journal is damaged.
 
