@@ -53,10 +53,13 @@
 //! the runtime of the services has not run the [wake-up](wake) of the look before, a look passes over each service that [runs
 //! there](kelva_base::supervision::RunsOn::ItsRuntime). No silence grows, nothing of the service is given up, aborted or
 //! started, and nothing counts for anything. What the service did meanwhile is found in the next look for which the
-//! runtime has done something. The core goes on without it: nothing of a service holds up a core part.
+//! runtime was in time. The core goes on without it: nothing of a service holds up a core part. The log [says
+//! so](judged) after thirty seconds, and that a restart of the node helps.
 //!
 //! A service with threads of its own is judged all the time, and so is every core part, whatever its own runtime does: with
-//! all workers of that one blocked the node cannot go on.
+//! all workers of that one blocked the node cannot go on. That runtime has a [heartbeat of its own](judged) besides. When it is
+//! silent for as long as a core part may be, the process ends for it too, so nobody has to find the cause in the
+//! part that happened to be silent first.
 //!
 //! # What is told of a change
 //!
@@ -89,6 +92,7 @@
 
 mod child;
 mod ending;
+mod judged;
 pub(super) mod pace;
 mod restart;
 mod service;
@@ -113,11 +117,11 @@ use tracing::{error, info, warn};
 use self::child::Child;
 use self::ending::Stop;
 pub use self::ending::{CoreFault, Exit};
+use self::judged::{Judged, Seen};
 use self::pace::Pace;
 use self::service::Served;
 pub(super) use self::service::{End, Running, Service, Start};
-pub(super) use self::wake::Answers;
-use self::wake::Wakes;
+use self::wake::{Answer, Answers, Wakes};
 use super::codes::codes;
 use super::entries::{Entries, Telling};
 use super::journal::Journal;
@@ -247,8 +251,11 @@ impl Supervisor {
         asked: watch::Receiver<bool>,
         exit: Exit,
     ) -> io::Result<Self> {
+        let entries = Entries::start(clock.clone())?;
+        let (runtimes, beats) = Judged::start(&clock, core, services);
         let children = Arc::new(Mutex::new(Children {
-            entries: Some(Entries::start(clock.clone())?),
+            entries: Some(entries),
+            runtimes,
             is_starting: true,
             ..Children::default()
         }));
@@ -257,20 +264,20 @@ impl Supervisor {
         let (watched, by_clock, ends) = (Arc::clone(&children), clock.clone(), exit.clone());
         let mut wakes = Wakes::of(core, services);
         let look = move || {
-            // It goes when the thread ends, also by a panic.
-            let _is_there = is_there;
+            // They go when the thread ends, also by a panic.
+            let (_is_there, _beats) = (is_there, beats);
             let mut answers = Answers::default();
             loop {
                 let asked_to_look = looks_now.recv_timeout(LOOK);
                 match asked_to_look {
                     Ok(()) => {}
                     // The last one had the time of a whole look.
-                    Err(RecvTimeoutError::Timeout) => answers = wakes.have_run(),
+                    Err(RecvTimeoutError::Timeout) => answers = wakes.answers(),
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
                 wakes.send();
                 let now = by_clock.now().monotonic();
-                let fault = {
+                let (fault, seen) = {
                     let mut children = lock(&watched);
                     children.answers = answers;
                     #[cfg(test)]
@@ -278,10 +285,11 @@ impl Supervisor {
                         let is_of_its_own = asked_to_look.is_err() && children.stop.is_some();
                         children.own_looks_at_the_stop += u64::from(is_of_its_own);
                     }
-                    children.round(now, || is_asked(&asked))
+                    let fault = children.round(now, || is_asked(&asked));
+                    (fault, children.runtimes.seen(answers))
                 };
                 if let Some(fault) = fault {
-                    fault.tell(answers);
+                    fault.tell(seen);
                     match ends.take(fault) {}
                 }
             }
@@ -305,7 +313,7 @@ impl Supervisor {
 
     /// Ends the process because the thread of the supervisor has ended. It is for the task of the node.
     pub(super) fn is_gone(&self) -> Infallible {
-        CoreFault::Unwatched.tell(Answers::default());
+        CoreFault::Unwatched.tell(Seen::default());
         self.exit.take(CoreFault::Unwatched)
     }
 
@@ -585,6 +593,8 @@ struct Children {
     own_looks_at_the_stop: u64,
     /// What the wake-ups tell of the runtimes.
     answers: Answers,
+    /// What the looks have made of the runtimes until now.
+    runtimes: Judged,
     entries: Option<Entries>,
     /// Whether a step of the start can be under way.
     is_starting: bool,
@@ -628,7 +638,11 @@ impl Children {
             let silent = children.find(|child| {
                 child.spec.class == Class::Core && child.state == ChildState::Stalled
             });
-            silent.map(|child| CoreFault::Silent(child.part))
+            let silent = silent.map(|child| CoreFault::Silent(child.part));
+            // The part says more, and its line names the runtime too.
+            silent.or_else(|| {
+                { self.runtimes.core_is_over_its_limit() }.then_some(CoreFault::CoreRuntime)
+            })
         })
     }
 
@@ -672,6 +686,10 @@ impl Children {
         if let Some(stop) = &mut self.stop {
             stop.goes_on(passed, self.is_starting);
         }
+        self.runtimes.look(passed, self.answers.services);
+        if self.stop.is_none() {
+            self.runtimes.tell();
+        }
         let is_silent = self.service_runtime_is_silent();
         for child in &mut self.list {
             let changes = if is_silent && child.waits_for_the_service_runtime() {
@@ -698,9 +716,10 @@ impl Children {
         passed
     }
 
-    /// Whether the runtime of the services does nothing for anybody, as far as the last wake-up tells.
+    /// Whether the runtime of the services does nothing for anybody, or does it late, as far as the last wake-up tells.
     fn service_runtime_is_silent(&self) -> bool {
-        self.answers.services == Some(false)
+        let answer = self.answers.services;
+        answer.is_some_and(|answer| answer != Answer::InTime)
     }
 
     /// Looks at the starts that go on, `passed` after the last time, and begins those that are due. Once the node stops

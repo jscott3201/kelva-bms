@@ -184,7 +184,7 @@ fn while_the_runtime_of_the_services_does_nothing_the_api_is_not_judged_and_what
  {
     let mut kept = Kept::new();
     kept.run(12, |_| true, 2..12);
-    kept.watched.children.answers.services = Some(false);
+    kept.watched.children.answers.services = Some(Answer::Nothing);
     kept.run(100, |_| false, 13..101);
     let expected = [
         "11 api running stalled silent 0",

@@ -8,11 +8,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
-/// The variable that says it, as `<numbers> <panic, block or hold> <file>`. A number is that of a
+use tokio::runtime::Handle;
+
+/// The variable that says it, as `<numbers> <panic, block, hold or freeze> <file>`. A number is that of a
 /// [heartbeat](crate::supervision::Heartbeat), in the order in which the program makes them, from 1 on. There can be several,
 /// with a comma between two: a part that is started again has another heartbeat. The first mark of one of them after
 /// the file is there takes the fault and removes the file, so the test sees that. A part that blocks does so for good. One
-/// that is held goes on when the file is there again, and removes it again. Then the next file holds it once more.
+/// that is held goes on when the file is there again, and removes it again. Then the next file holds it once more. One that
+/// freezes is a task, and blocks every worker of its runtime for good.
 ///
 /// It is read once, when the program makes its first heartbeat. A program with something else in it panics there.
 pub const FROM_OUTSIDE: &str = "KELVA_TEST_FAULT";
@@ -32,6 +35,7 @@ enum Does {
     Panic,
     Block,
     Hold,
+    Freeze,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -54,6 +58,7 @@ impl Wanted {
                 "panic" => Some(Does::Panic),
                 "block" => Some(Does::Block),
                 "hold" => Some(Does::Hold),
+                "freeze" => Some(Does::Freeze),
                 _ => None,
             }
         {
@@ -64,7 +69,9 @@ impl Wanted {
                 file,
             };
         }
-        panic!("{FROM_OUTSIDE} is {text:?}, and wants numbers, panic, block or hold, and a file");
+        panic!(
+            "{FROM_OUTSIDE} is {text:?}, and wants numbers, panic, block, hold or freeze, and a file"
+        );
     }
 
     /// Whether it is time. It is so once for each file.
@@ -96,9 +103,17 @@ impl FromOutside {
         };
         match wanted.does {
             Does::Panic => return true,
-            Does::Block => loop {
-                thread::park();
-            },
+            Does::Block => block(),
+            Does::Freeze => {
+                let runtime = Handle::current();
+                // From outside: what a worker spawns last waits for that worker alone.
+                thread::spawn(move || {
+                    for _ in 1..runtime.metrics().num_workers() {
+                        runtime.spawn(async { block() });
+                    }
+                });
+                block()
+            }
             Does::Hold => {
                 while !wanted.is_due() {
                     thread::sleep(Duration::from_millis(5));
@@ -106,6 +121,12 @@ impl FromOutside {
             }
         }
         false
+    }
+}
+
+fn block() -> ! {
+    loop {
+        thread::park();
     }
 }
 
@@ -119,6 +140,7 @@ mod tests {
             ("panic", Does::Panic),
             ("block", Does::Block),
             ("hold", Does::Hold),
+            ("freeze", Does::Freeze),
         ] {
             let expected = Wanted {
                 numbers: vec![1, 12],

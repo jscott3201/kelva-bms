@@ -28,6 +28,7 @@ pub mod blocked_workers;
 mod ending;
 mod gone;
 pub mod hanging;
+mod judged;
 mod keeps_changing;
 mod overruns;
 pub mod recorder;
@@ -64,10 +65,12 @@ impl Supervisor {
         lock(&self.children).put_in(part, fault)
     }
 
-    /// Lets only these parts be stalled. The clock of a node in a test goes on much faster than the time in which its
-    /// threads wait for each other.
+    /// Lets only these parts be stalled, and no runtime. The clock of a node in a test goes on much faster than the time in
+    /// which its threads wait for each other.
     pub fn judge_only(&self, parts: &[Part]) {
-        for child in &mut lock(&self.children).list {
+        let mut children = lock(&self.children);
+        children.runtimes.core = None;
+        for child in &mut children.list {
             if !parts.contains(&child.part) {
                 child.spec.stall_limit = Duration::MAX;
             }

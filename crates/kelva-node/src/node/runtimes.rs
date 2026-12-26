@@ -17,6 +17,7 @@
 //! command authority does not on that of the services.
 //!
 //! They may be the same one, as in a test that has a single thread. Everything holds then but that one is apart from the other.
+//! The binary makes two.
 //!
 //! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "Bulkheads".
 

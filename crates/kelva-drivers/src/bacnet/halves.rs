@@ -11,6 +11,7 @@ use bacnet_types::data_link::DataLink;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_base::id::{DeviceId, PointId};
+use tokio::runtime::Handle;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout, timeout_at};
 
@@ -37,11 +38,30 @@ const FACTS: [PropertyIdentifier; 4] = [
     PropertyIdentifier::FIRMWARE_REVISION,
 ];
 
-pub(super) struct Reader<T: TransportPort + 'static>(pub(super) Arc<Network<T>>);
+pub(super) struct Reader<T: TransportPort + 'static> {
+    network: Arc<Network<T>>,
+    /// Where the calls run.
+    runtime: Handle,
+}
+
+impl<T: TransportPort + 'static> Reader<T> {
+    /// # Panics
+    ///
+    /// Outside of a Tokio runtime.
+    pub(super) fn new(network: Arc<Network<T>>) -> Self {
+        Self {
+            network,
+            runtime: Handle::current(),
+        }
+    }
+}
 
 impl<T: TransportPort + 'static> Clone for Reader<T> {
     fn clone(&self) -> Self {
-        Self(Arc::clone(&self.0))
+        Self {
+            network: Arc::clone(&self.network),
+            runtime: self.runtime.clone(),
+        }
     }
 }
 
@@ -63,11 +83,11 @@ impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
     }
 
     fn watch(&self, points: Vec<PointSource>) -> Result<Updates, WatchRefused> {
-        self.0.board.watch(points)
+        self.network.board.watch(points)
     }
 
     fn unwatch(&self, points: &[PointId]) {
-        self.0.board.unwatch(points);
+        self.network.board.unwatch(points);
     }
 
     fn read_now(
@@ -80,25 +100,26 @@ impl<T: TransportPort + 'static> ReadHalf for Reader<T> {
     }
 
     fn health(&self) -> NetworkHealth {
-        self.0.board.health()
+        self.network.board.health()
     }
 
     fn health_copy(&self) -> Arc<HealthCopy> {
-        self.0.board.health_copy()
+        self.network.board.health_copy()
     }
 
     fn collection(&self, point: PointId) -> Option<CollectionState> {
-        self.0.board.collection(point)
+        self.network.board.collection(point)
     }
 
     fn memory(&self) -> u64 {
-        self.0.board.memory()
+        self.network.board.memory()
     }
 }
 
 impl<T: TransportPort + 'static> Reader<T> {
     /// Runs `call` in a task of its own from the first poll on, and ends it when the result is not
-    /// wanted any more or the driver is stopped.
+    /// wanted any more or the driver is stopped. The task is on the runtime of the driver, whoever polls:
+    /// a caller whose runtime does nothing any more holds up nobody.
     ///
     /// A call holds its turn and the link, and while a request of it is under way also the stack's one
     /// place for a request to the device. The regular reads wait for the turn and the place, and a new
@@ -109,10 +130,10 @@ impl<T: TransportPort + 'static> Reader<T> {
         V: Send + 'static,
         F: Future<Output = Result<V, CallError>> + Send + 'static,
     {
-        let mut end = self.0.end_of_calls();
+        let mut end = self.network.end_of_calls();
         // A call that is made after the end finds out by itself what it cannot do.
         let is_running = !end.is_here();
-        let call = call(self.clone());
+        let (call, runtime) = (call(self.clone()), self.runtime.clone());
         let call = async move {
             tokio::select! {
                 biased;
@@ -122,7 +143,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         };
         Box::pin(async move {
             let mut task = JoinSet::new();
-            task.spawn(call);
+            task.spawn_on(call, &runtime);
             match task.join_next().await {
                 Some(Ok(result)) => result,
                 // A defect of the driver shows where the call was made.
@@ -137,7 +158,7 @@ impl<T: TransportPort + 'static> Reader<T> {
     /// another device answered, the board hears of it first.
     fn failed(&self, ended: Mark, why: Why) -> CallError {
         if let Why::WrongDevice { instance } = why {
-            self.0.board.found_another(ended, instance);
+            self.network.board.found_another(ended, instance);
         }
         why.into()
     }
@@ -145,15 +166,15 @@ impl<T: TransportPort + 'static> Reader<T> {
     /// Waits for the turn of a call for `cause`, and gives the link that is open then. The link is
     /// not closed for a new one as long as the turn is kept.
     async fn turn(&self, cause: Cause) -> Result<(Turn<'_>, Arc<Connection<T>>), CallError> {
-        let turn = self.0.board.turns.one(cause).await;
-        let connection = self.0.connection().ok_or(CallError::NotRunning)?;
+        let turn = self.network.board.turns.one(cause).await;
+        let connection = self.network.connection().ok_or(CallError::NotRunning)?;
         Ok((turn, connection))
     }
 
     /// Waits until the device may be asked. That lasts for as long as the place is kept: until the board
     /// has heard what the answer says of the device.
     async fn place(&self) -> InLine {
-        let place = self.0.board.line.stand(Wants::ToRead);
+        let place = self.network.board.line.stand(Wants::ToRead);
         place.turn().await;
         place
     }
@@ -166,7 +187,7 @@ impl<T: TransportPort + 'static> Reader<T> {
             return Err(CallError::InvalidScope);
         }
         let (_turn, connection) = self.turn(cause).await?;
-        let board = &self.0.board;
+        let board = &self.network.board;
         let limits = &board.settings.limits;
         let question = Discover::local()
             .range(instances.clone())
@@ -208,7 +229,7 @@ impl<T: TransportPort + 'static> Reader<T> {
     /// last answer nor what was handed on, so they must reach no stream and no table unless whoever sends
     /// them raises that floor first, as the board's `read_back` does.
     async fn read_now(&self, points: &[PointId], cause: Cause) -> Result<Vec<Sample>, CallError> {
-        let board = &self.0.board;
+        let board = &self.network.board;
         let is_there = || {
             board
                 .lost()
@@ -239,7 +260,7 @@ impl<T: TransportPort + 'static> Reader<T> {
     }
 
     async fn inventory(&self, device: DeviceId, cause: Cause) -> Result<Inventory, CallError> {
-        let board = &self.0.board;
+        let board = &self.network.board;
         if device != board.settings.device {
             return Err(CallError::UnknownDevice(device));
         }
@@ -282,7 +303,7 @@ impl<T: TransportPort + 'static> Reader<T> {
 
     /// What the device says of itself, after it said that it is the one meant.
     async fn facts(&self, deadline: Instant, cause: Cause) -> Result<DeviceFacts, CallError> {
-        let board = &self.0.board;
+        let board = &self.network.board;
         let identity = board.settings.identity;
         let wanted = FACTS.map(|property| PropertyRef::new(identity, property));
         let readings = match self.ask(deadline, cause, &wanted).await {
@@ -317,7 +338,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         cause: Cause,
         wanted: &[PropertyRef],
     ) -> Result<Vec<Reading>, CallError> {
-        let board = &self.0.board;
+        let board = &self.network.board;
         let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
         let _place = in_time(deadline, self.place()).await?;
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
@@ -345,7 +366,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         reason = "the limit of a call to a device, on Tokio's clock"
     )]
     fn one_call(&self, deadline: Instant) -> Instant {
-        let longest = self.0.board.settings.limits.longest_call;
+        let longest = self.network.board.settings.limits.longest_call;
         deadline.min(Instant::now() + longest)
     }
 
@@ -359,7 +380,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         deadline: Instant,
         cause: Cause,
     ) -> Result<Vec<ObjectIdentifier>, CallError> {
-        let board = &self.0.board;
+        let board = &self.network.board;
         let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
         let list = in_time(deadline, self.list(&connection, &call)).await?;
@@ -420,7 +441,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         call: &Call<'_>,
         index: Option<u32>,
     ) -> Result<Result<PropertyValue, CallError>, CallError> {
-        let board = &self.0.board;
+        let board = &self.network.board;
         let identity = board.settings.identity;
         let list = PropertyRef {
             index,
@@ -449,7 +470,7 @@ impl<T: TransportPort + 'static> Reader<T> {
     /// A device that cannot answer that request may be asked for each property of each object by itself,
     /// which can take a minute. So it ends after the longest time for one call, with nothing.
     async fn page(&self, deadline: Instant, objects: &[ObjectIdentifier], cause: Cause) -> Page {
-        let board = &self.0.board;
+        let board = &self.network.board;
         let (_turn, connection) = match in_time(deadline, self.turn(cause)).await {
             Ok(Ok(turn)) => turn,
             Ok(Err(error)) | Err(error) => return Page::Read(Vec::new(), Some(error)),

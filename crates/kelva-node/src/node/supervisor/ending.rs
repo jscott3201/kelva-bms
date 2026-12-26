@@ -9,7 +9,10 @@ use tracing::error;
 
 use super::super::start::LONGEST_STEP;
 use super::super::{Part, specs};
-use super::Answers;
+use super::judged::Seen;
+
+/// What the line of a core fault calls the runtime of the core parts.
+const CORE_RUNTIME: &str = "core_runtime";
 
 /// Why the process ends at once. Every claim stays in the ledger and on the equipment, and the next start goes on with
 /// them.
@@ -19,6 +22,8 @@ pub enum CoreFault {
     Silent(Part),
     /// This core part ended without being asked.
     Ended(Part),
+    /// The runtime of the core parts has done nothing for as long as a core part may be silent.
+    CoreRuntime,
     /// The stop took longer than all of its steps may together. This part was the last one that was told to stop.
     StopTooLong(Option<Part>),
     /// What watches the parts ended without being asked, so nobody would see one that hangs.
@@ -26,18 +31,30 @@ pub enum CoreFault {
 }
 
 impl CoreFault {
-    /// Says it in the one line that the log has of it. `answers` is whether each runtime still ran something at the last look,
-    /// for whoever looks for the cause.
-    pub(in crate::node) fn tell(self, answers: Answers) {
-        let (core_runtime_answers, service_runtime_answers) = (answers.core, answers.services);
+    /// Says it in the one line that the log has of it. `seen` is how the runtimes did at the last look, for whoever looks
+    /// for the cause.
+    pub(in crate::node) fn tell(self, seen: Seen) {
+        let Seen {
+            core_answers: core_runtime_answers,
+            services_answer: service_runtime_answers,
+            core_is_silent,
+            core_late_ms: core_runtime_late_ms,
+            services_late_ms: service_runtime_late_ms,
+        } = seen;
+        // Not beside itself.
+        let is_named = core_is_silent && self != Self::CoreRuntime;
+        let also_silent = is_named.then_some(CORE_RUNTIME);
         match self {
-            Self::Silent(part) | Self::Ended(part) => {
-                let cause = match self {
-                    Self::Silent(_) => super::Cause::Silent,
-                    _ => super::Cause::EndedUnasked,
+            Self::Silent(_) | Self::Ended(_) | Self::CoreRuntime => {
+                let (part, cause) = match self {
+                    Self::Silent(part) => (part.to_string(), super::Cause::Silent),
+                    Self::Ended(part) => (part.to_string(), super::Cause::EndedUnasked),
+                    _ => (CORE_RUNTIME.to_owned(), super::Cause::Silent),
                 };
+                let cause = cause.code();
                 error!(
-                    %part, cause = cause.code(), core_runtime_answers, service_runtime_answers,
+                    %part, cause, also_silent, core_runtime_answers, service_runtime_answers, core_runtime_late_ms,
+                    service_runtime_late_ms,
                     "the node cannot go on without a part that failed, so it ends now and keeps its claims; start it again"
                 );
             }
@@ -47,8 +64,11 @@ impl CoreFault {
                 error!(
                     part,
                     limit_s,
+                    also_silent,
                     core_runtime_answers,
                     service_runtime_answers,
+                    core_runtime_late_ms,
+                    service_runtime_late_ms,
                     "the stop does not come to its end, so the node ends now and keeps the claims that are left; start it again"
                 );
             }

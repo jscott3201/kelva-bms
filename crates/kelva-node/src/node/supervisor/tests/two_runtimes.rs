@@ -2,6 +2,7 @@
 
 use std::future::poll_fn;
 use std::pin::pin;
+use std::task::Poll;
 
 use kelva_faults::recorder::Now;
 use kelva_points::command::{AskedEnd, Outcome, ReleaseRequest, WriteRequest};
@@ -15,9 +16,10 @@ use super::hanging::wait_until;
 use super::*;
 use crate::node::start::LONGEST_STEP;
 use crate::node::tests::building::{OFF, ON, fan, left, setpoint};
+use crate::node::tests::failing::assert_the_next_start_goes_on;
 use crate::node::tests::order::STOP;
 use crate::node::tests::releasing::request;
-use crate::node::{Health, StartFailed, StepEnd};
+use crate::node::{Health, NotStarted, StartFailed, StepEnd};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 const SETPOINT: Simulated = Simulated::SupplyAirTemperatureSetpoint;
@@ -126,8 +128,8 @@ fn while_every_worker_of_the_core_is_blocked_the_api_answers_and_the_next_one_to
     let looker = supervisor.looker();
     let blocked = site.core.block_all();
     let expected = Answers {
-        core: Some(false),
-        services: Some(true),
+        core: Some(Answer::Nothing),
+        services: Some(Answer::InTime),
     };
     wait_until("a look has asked the runtimes", || {
         lock(&looker.children).answers == expected
@@ -288,5 +290,49 @@ async fn a_stop_that_is_asked_for_in_any_wait_of_the_start_stops_what_runs_by_th
         stopped_after += 1;
     }
     assert!(stopped_after > 10, "{stopped_after}");
+    services.shutdown_background();
+}
+
+/// As a loss of power does it in that moment. One start for each time that it waits for something, and the last one comes
+/// through.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_node_that_ends_in_any_wait_of_its_start_leaves_the_claim_from_before_to_the_next() {
+    let (mut building, node) = Building::with_node().await;
+    let claim = node.turn_on_the_fan().await;
+    node.crash().await;
+    let services = Workers::new(1).runtime;
+    building.services = Some(services.handle().clone());
+    let mut ends_after = 0;
+    loop {
+        let (ask, asked) = watch::channel(false);
+        let mut start = Box::pin(building.start_with("first", building.connect(), ask, asked));
+        let mut waits = 0;
+        let started = poll_fn(|context| match start.as_mut().poll(context) {
+            Poll::Ready(started) => Poll::Ready(Some(started)),
+            Poll::Pending if waits == ends_after => Poll::Ready(None),
+            Poll::Pending => {
+                waits += 1;
+                Poll::Pending
+            }
+        });
+        let started = started.await;
+        drop(start);
+        assert_eq!(building.slot(FAN).await, Some(ON), "{ends_after}");
+        match started {
+            None => ends_after += 1,
+            // What the one before had begun at the disk ends by itself.
+            Some(Err(NotStarted {
+                why: StartFailed::Lock(_),
+                ..
+            })) => sleep(SECOND / 50).await,
+            Some(Err(refused)) => panic!("{refused}"),
+            Some(Ok(node)) => {
+                node.crash().await;
+                break;
+            }
+        }
+    }
+    assert!(ends_after > 10, "{ends_after}");
+    assert_the_next_start_goes_on(&building, &claim).await;
     services.shutdown_background();
 }
