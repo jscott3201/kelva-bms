@@ -438,7 +438,8 @@ For a restore or a rollback the updater goes on only when the node tried to rele
 line says ("The start log"). Command authority can hang, or have more claims than fit into its limit, and the stop still
 finishes inside its four minutes. In every such case the updater abandons the act before the swap, so the store that
 knows these claims stays, and the node checks them at its next start. A claim that was tried and is left on a device
-which does not answer does not hold the act up: the next start lists it as an orphan.
+which does not answer does not hold the act up: the next start takes it in as a claim that is ending and tries again
+([`node-updater.md`](node-updater.md), "The claims of the replaced store").
 
 So a bare stop releases, as command authority asks and as v0.1 does for automation; what changes from v0.1 is that a
 person's override survives a planned restart and a self-restart, and a person stopping through the node may leave
@@ -563,8 +564,8 @@ rules hold for it:
   new store there, and a restore that is under way still keeps that store closed. Without such a unit it says that it could not look for claims.
 - **In the health window of an update it releases nothing,** because the updater goes back to the build before, and that build goes
   on with the claims. The node knows the window by the updater's file `/run/kelva-updater/window.json`
-  ([node-updater.md](node-updater.md), "The health window"; AIO-271, v0.12, since there is no updater before). A claim that the new build itself has made in the window is then
-  treated as after a crash of that build: its value is listed as an orphan. After the window, and at the start that a return
+  ([node-updater.md](node-updater.md), "The health window"; AIO-271, v0.12, since there is no updater before). What the new build itself has sent in the window is then
+  treated as after a crash of that build: the build that comes back releases it. After the window, and at the start that a return
   makes, the start does release: nobody else would.
 
 From v0.6 on, the service unit therefore must not check the file or the site before the node starts
