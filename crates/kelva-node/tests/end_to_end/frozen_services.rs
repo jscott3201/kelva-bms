@@ -133,28 +133,32 @@ async fn a_flood_of_reads_holds_up_neither_the_end_of_a_claim_nor_the_stop() {
     let client = |number: usize| {
         let (path, is_over) = (&paths[number % paths.len()], Arc::clone(&is_over));
         let request =
-            format!("GET /api/v0/{path} HTTP/1.1\r\nHost: {api}\r\nConnection: close\r\n\r\n");
+            |headers| format!("GET /api/v0/{path} HTTP/1.1\r\nHost: {api}\r\n{headers}\r\n");
+        // So many at once, and a connection for all of them.
+        let requests = request("").repeat(49) + &request("Connection: close\r\n");
         thread::spawn(move || {
             let mut count = 0;
             while !is_over.load(Ordering::Relaxed) {
-                let mut answer = Vec::new();
+                let mut answers = Vec::new();
                 // The node stops in the middle of it.
-                let asked = TcpStream::connect(api).and_then(|mut client| {
+                let _ = TcpStream::connect(api).and_then(|mut client| {
                     client.set_read_timeout(Some(LONG))?;
-                    client.write_all(request.as_bytes())?;
-                    client.read_to_end(&mut answer)
+                    client.write_all(requests.as_bytes())?;
+                    client.read_to_end(&mut answers)
                 });
-                count += u32::from(asked.is_ok() && answer.starts_with(b"HTTP/1.1 200"));
+                count += String::from_utf8_lossy(&answers)
+                    .matches("HTTP/1.1 200")
+                    .count();
             }
             count
         })
     };
-    let clients: Vec<_> = (0..32).map(client).collect();
+    let clients: Vec<_> = (0..8).map(client).collect();
     let took = until_the_fan_is_let_go(&site, began).await;
     node.signal(Signal::TERM);
     let status = node.end_within(LONG);
     is_over.store(true, Ordering::Relaxed);
-    let read: u32 = clients.into_iter().map(|it| it.join().unwrap()).sum();
+    let read: usize = clients.into_iter().map(|it| it.join().unwrap()).sum();
     assert!(took < LEASE + 5 * SECOND, "{took:?}");
     assert_eq!(status, Some(0), "{:#?}", node.log);
     assert!(read > 1000, "{read}");
