@@ -82,8 +82,10 @@ corrected.
 - A change, its journal entry and any outbox row it causes are one transaction. A change is
   stored, not stored or not known.
 - A write that raises authority goes to equipment only if its change is stored. A release, an
-  expiry or a stop never depends on storage: it goes ahead from memory, after just under
-  2 s at most on a slow disk, and is recorded when storage returns (pattern 10).
+  expiry or a stop never depends on storage: it goes ahead from memory and is recorded when
+  storage returns (pattern 10). The trip of a stop switch waits for no disk at all. A release or an
+  expiry that is alone gives a slow disk just under 2 s at most; the last of many waits longer until
+  AIO-1280 (v0.6).
 - A journal body has at most 16,384 bytes and an entry at most 1,024 side subjects, checked before the
   transaction; more is refused with its change, and that is not a storage error. A kind that lowers
   authority has only bounded fields and no list: many ended claims are one entry each. If its entry is
