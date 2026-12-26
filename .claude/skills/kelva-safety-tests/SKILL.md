@@ -43,6 +43,7 @@ not apply.
   tests that cite the decision.
 - Formats and generated files get golden tests compared byte for byte.
 - A failing test is a finding. Never edit an expectation, a tolerance or a vector to make it pass. One
-  that fails once in many runs is a finding too: read why, and do not run it until it is green.
-- A test about a moment in time runs many times on Linux under load before you report, not only on a Mac:
-  threads, sockets and the disk behave differently there.
+  that fails once in many runs is a finding too: find out why, and never repeat it until it happens to pass.
+- A test whose result depends on real threads, sockets or the disk, and not only on a clock that is stepped,
+  runs at least 200 times on Linux before you report, with more busy loops beside it than the machine has
+  cores. A Mac does not show what Linux does with any of the three.

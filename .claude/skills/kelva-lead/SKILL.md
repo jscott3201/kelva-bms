@@ -39,10 +39,12 @@ version that is being built, "Between versions").
    differently, is a question to the design lead (`Needs design`), and so is a decision that only a
    comment holds, unless it is the owner's: that one goes into the text word for word. A brief settles
    nothing about what a piece delivers.
-3. Have it counted before anybody writes code, by an agent that only reads: the lines for each promise,
-   the tests apart from the product, and what the text says that the code does not. Tests came out about
-   half as large again as counted, so give the raw figure and the one with that correction. A piece that is
-   much larger than its issue says goes to the design lead and the owner before it is built.
+3. Have it counted before anybody writes code, by an agent that only reads: the lines of product, tests and
+   documents for each part of the issue, and each sentence of the issue that is not true of the code. Tests
+   came out about half as large again as counted, so give the raw figure and the one with that correction.
+   A piece goes to the design lead and the owner before it is built when it is much larger than its issue
+   says, and always when it is past 3,000 lines. The limit in the brief is a little above the corrected
+   figure.
 4. Compare the files it will change with those of the running streams ("Rules for running three at
    once").
 5. Write `_brief/AIO-n.md` from the template beside this file, `brief.md`.
@@ -62,13 +64,14 @@ Every branch is reviewed before its pull request opens.
 3. The request holds the worktree, the head commit, the path of the brief, **the text of the issue** (a
    reviewer has no Linear tool) and the machine's wrapper for heavy commands, since a mutant is a build. It
    asks for a mutant for each "must never", and says "if the head moves, cover the newest". It leaves out
-   the specialist's report. It also asks for what fits the change:
+   the specialist's report, but for the limitations below. It also asks for what fits the change:
    - **A recovery in several steps, or a rule over time:** a small program that tries a failure at every
      step. It begins from every state that the code can be in and not only from the start, and the report
      says what it leaves out.
    - **A refusal that is taken away:** what else it has protected.
-   - **The known limits that the specialist names,** which the lead adds to the request: each is held against
-     what the issue promises. Some are a broken promise.
+   - **The limitations that the specialist names in the report.** The lead copies them into the request, and
+     nothing else of the report. The reviewer holds each against what the issue promises: one can be a broken
+     promise.
 4. The lead reviews alone only a design or document change of up to about 30 changed lines that
    touches no safety, security or rights rule, and a fix round in which every finding named a line
    (owner, 2026-12-21), unless a must-fix changed behaviour. Code, scripts, CI, settings and the
@@ -94,8 +97,9 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
 2. **Scheduled runs.** `gh run list --workflow gate.yml --event schedule --limit 1`, and the same for
    `arm64-tests.yml`. A red one is fixed first, or has an open issue that somebody has picked up.
 3. **The head.** The branch is up to date (`gh pr update-branch <n>`), and `CI OK` reported success on
-   the exact commit you are about to merge. A head that moved since the review is read again. A test that
-   was red once is read before anything runs again: find its cause, in the test or in the node.
+   the exact commit you are about to merge. A head that moved since the review is read again. When a
+   test was red, find its cause before anything runs again, in the test or in the node
+   ([`docs/testing.md`](../../../docs/testing.md)).
 4. **The text.** Write the squash body yourself, in a file. Both commands print nothing:
 
    ```bash
@@ -110,10 +114,11 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
    <file>`. Only a release and the sync after it use `--merge` (`docs/release.md`).
 6. **Afterwards.** `git fetch origin`, then `git merge --ff-only origin/development` in the main
    checkout. Watch the Gate run on that commit, not only the pull request's. Move the issue to Done. Run
-   `cargo clean` in the worktree, then remove it with its branch and its `worktree-agent-*` branch, unless
-   a running agent still needs that branch by its name. An agent gets the base of a rebase as a commit id.
-   Prune the lessons that said "until" this issue. Write into `VERSION-REVIEW.md` how large the piece came
-   out against its count, and what was found late.
+   `cargo clean` in the worktree, then remove it with its branch and its `worktree-agent-*` branch. When
+   an agent has a second branch that stands on the merged one and is not pushed, tell it to rebase, and
+   give it the old base as a commit id and never as the name of a branch that you delete. Prune the lessons
+   that said "until" this issue. Write into `VERSION-REVIEW.md` how large the piece came out against its
+   count, and which problem was found late.
 7. **The README.** Count the merges since the commit that the hand-off in `STATE.md` names as its last full
    read. A commit that changed a sentence of it is no full read.
 
@@ -156,10 +161,11 @@ a specialist's branch: the gate, a reviewer who did not write it, the pull reque
 
 ## Between versions
 
-After the tag of a version nothing of the next one starts, neither a brief nor a stream, until the owner
-says that the review of the finished version and the new plan are done (owner, 2026-12-24).
-`VERSION-REVIEW.md` is what the lead brings to that review: the pieces that came out much larger than
-expected, and the problems that were found late.
+`docs/agents/README.md`, "Which specialists run when", has the owner's rule: no version starts straight after
+the one before it. Until the owner's go stands in Linear as a decision, the lead writes no brief for the next
+version, starts no stream for it and moves none of its issues to Ready. To the review of the finished version
+the lead brings `VERSION-REVIEW.md`: the pieces that came out much larger than expected, and the problems
+that were found late.
 
 ## The Linear tool
 
