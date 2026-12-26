@@ -263,7 +263,8 @@ Each tag that the table below gives a budget run (v0.6, v0.8.1, v0.10, v0.11 and
 - **The larger classes** run first at v0.10. Of their other rows, those first checked at v0.10 Sequences are due from `0.10.0`, and the rest from `0.12.0`.
 - **`not_set`** is a row without a limit for the class. It stands in the file with neither a limit nor a `due`, because a row that is missing is refused.
 - **How long a run has to be.** The file says for each row how many hours at the load the run needs at least.
-  - 24 hours for a row that is read over the whole run: memory, processor, the writes of a day, disk, frame lateness and heat.
+  - 24 hours that count (“When the load is judged” below) for steady memory, processor load and frame lateness.
+  - 24 hours of the run for peak memory, the writes of a day, disk and heat.
   - 30 hours for the daily seal and for the sealed history of a year, which is what one day sealed, times 365. Both need a day that was at the load from one UTC midnight to the next, with no planned disturbance in it, and a day closes only 6 hours after its end ([histories.md](histories.md), “Sealed files”). The seal of a part of a day is no measurement.
   - None for every other row. Those are events and timings, and a run of any length shows them if they came up in it.
 - **A run below the design load does not pass,** whatever its rows say. The file gives each line of the class's design load the release from which a run has to carry it. The report names each line that fell short, with what the run had.
@@ -274,11 +275,15 @@ Each tag that the table below gives a budget run (v0.6, v0.8.1, v0.10, v0.11 and
   - From `0.12.0`: field networks, the burst and the timed fast capture.
   - In the two larger classes no line comes before `0.10.0`, and the sessions come with `0.12.0`.
 - **When the load is judged.** Only in the hours that count: the whole run but its planned disturbances. Those are what the run's plan names, such as a start, a stop or a scenario. Each lasts from its beginning until the load stands again, and at most until an hour after its cause is over. The report lists each one with its times. The file holds the figures of this rule.
-  - A count, such as points, devices, rules or sessions, is what the node has running and not what it was asked for. It falls short when it was below its line for more than one hundredth of the hours that count.
+  - **The plan is fixed before the run starts,** with how often each disturbance comes, and the report carries it. What it does not name is no planned disturbance, and its hours count.
+  - **At least half of the run has to count,** or it does not pass, whatever its rows say. The report gives the hours that count and their share. No run is excepted: one with many disturbances, as the 100 hard ends at v0.10, is made long enough. The half is a first figure and not measured.
+  - A count, such as points, devices, rules or sessions, is what the node has running and not what it was asked for. It falls short when it was below its line for more than one hundredth of the hours that count. In 30 days that is about seven hours, so the report also names the longest single stretch below each line, with its times.
   - The samples a day are the mean over the hours that count.
   - The burst has to be reached once, for its 10 s, and the timed fast capture once, for an hour. A run that has to carry them makes both, at the larger loads too.
   - A field network that was left out by name when the run started does not count as short. The points and devices of the load are then on the other networks.
-  - Steady memory, processor load and frame lateness are read in the hours that count. Every other row is read in the whole run, or in the days that the run's plan names for it.
+  - Steady memory, processor load and frame lateness are read in the hours that count, and so is every timing that a disturbance does not itself measure, such as a point read, a chart or the hold of the write lock. In a forced overload the node refuses such reads on purpose. The report shows the worst figure inside the disturbances beside each of them, and judges nothing by it. A timing that a disturbance is there to measure, such as a start, a shutdown or an update, is read in that disturbance.
+  - **Peak memory is read in the whole run, a forced overload included.** The box has no more memory then than at other times, and shedding is there to stay inside it.
+  - Every other row is read in the whole run, or in the days that the run's plan names for it.
 - **What counts as inside.** A figure that equals its limit is inside. Where the table gives a range, as for the sealed history of a year, its upper end is the limit. GB and MB are decimal here: 10^9 and 10^6 bytes. A MiB is 2^20 bytes.
 - **A row that is due** is green when it was measured and is inside its limit. In every other case it is red, and one red row fails the run. A row counts as “not measured” when the run was too short for it or its event did not come up. The report still shows a figure that there is.
 - **A row that is not due** is neither. The report lists it by name with the release from which it is due, and with its figure where there is one. A figure over its limit is marked “over, not due” and stands in the summary: it does not fail the run, and it is a finding.
