@@ -74,7 +74,7 @@ what the start would do with the site:
 | `A start would change this of the site` | One line follows for each change, as the log of the start will have it. After 100 lines, the rest is counted. Of a name and of a `device_fault_reason` it says only that they changed. |
 | `A start would change nothing of the site` | The site in the store is already as the file has it, and a start publishes nothing. |
 | `There is no store` | The first start makes the store and publishes the site. If its folder is missing, the line says so: make the folder first. If the path is a link to a disk that is missing, bring back the disk. |
-| `The store` … `has no site yet` | The first start with this version of the node publishes the site. |
+| `The store` … `has no site yet` | The first start with this version of the node publishes the site. But if this version has already run with the store, the store was emptied: do not start the node, and see [what to do](#when-the-store-is-empty-or-gone-and-its-log-is-not). |
 | `Not of the file: the site keeps its time zone` | The start would not use the `time_zone` of the file. [When the site keeps its time zone](/configure/run-and-stop-the-node/#when-the-site-keeps-its-time-zone) says why. |
 | `This check has not looked into the store` | The line gives the reason. Another user owns the store, its owner may not write to it, another program keeps it busy, or a program was killed while it changed the store. Nobody knows then what a start would change, or whether the store would refuse it. |
 | `The store` … `is empty, but the log beside it has` … `bytes`, or `is not there, but` | **Do not start the node.** Somebody has emptied, moved or deleted the file of the store, and its `-wal` file has what was stored last, or all of it. A start would begin with an empty store and lose what is in the `-wal` file. [What to do](#when-the-store-is-empty-or-gone-and-its-log-is-not) is below. |
@@ -101,11 +101,13 @@ The check does not open the store then, and leaves both files as they are.
    in the usual way and run the check again. The node can write the store back when it ends, but only if the `-wal` file has
    all of it. After a restart of the node, that file mostly has a part.
    - If the check now says what a start would change, or that it would change nothing, the store is back. Start the node.
+   - If it says that the store has no site yet, the log is gone too, and nothing of the old store is left. Do not start the
+     node, and go on with the next step.
    - If it says the same as before, or that a start would be refused, go on with the next step.
 
    If the store is **gone**, the node writes nothing back.
-4. If somebody has moved the store, put back the file that was taken from beside this very `-wal` file. Then run the check
-   again.
+4. If somebody has moved the store and the `-wal` file is still there, put back the file that was taken from beside this
+   very `-wal` file. Then run the check again.
 5. Otherwise [look at what is still on the equipment](/configure/run-and-stop-the-node/#when-the-store-cannot-be-used), and
    release it on the device. Only then give the node a new `path`.
 
