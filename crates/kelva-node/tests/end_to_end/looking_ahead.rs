@@ -74,6 +74,8 @@ async fn a_log_beside_a_store_that_is_empty_or_gone_is_still_there_after_the_che
         let case = format!("there {left_in_it:?}, running {is_running}");
         let site = Site::new().await;
         let mut node = site.start();
+        // Its last new connection has read then. One that opens just as the file is emptied would still take the log away.
+        node.until_line("part=\"starts\"");
         if !is_running {
             node.signal(Signal::KILL);
             assert_eq!(node.end_within(LONG), None);
@@ -129,6 +131,7 @@ async fn a_node_that_has_started_again_cannot_write_an_empty_store_back_and_the_
         let mut node = site.start();
         if is_again {
             node.turn_on_the_fan();
+            node.until_line("part=\"starts\"");
             let store = OpenOptions::new().write(true).open(site.store());
             store.unwrap().set_len(0).unwrap();
         }

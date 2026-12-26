@@ -151,6 +151,7 @@ pub mod claims;
 mod codes;
 mod entries;
 mod file_authority;
+mod flash;
 pub mod health;
 mod journal;
 mod lock;
@@ -390,7 +391,9 @@ impl Node {
                     parts,
                     metering: Metering::of(meter, &sources.store, clock.clone())
                         .with_memory_of(&sources)
-                        .with_starts_of(&sources, clock.clone()),
+                        .with_starts_of(&sources, clock.clone())
+                        .with_late_frames_of(&sources)
+                        .with(sources.flash.clone()),
                     health: Told::new(sources, clock),
                     asked,
                     cause: Cause::Asked,

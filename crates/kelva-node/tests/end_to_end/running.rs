@@ -70,7 +70,8 @@ async fn a_node_reads_a_point_commands_it_and_lets_go_of_it_when_it_is_stopped()
     assert_eq!(node.complaints(), Vec::<&String>::new());
 }
 
-/// It prints the numbers of a real process, for the record of whoever changes them.
+/// It prints the numbers of a real process, for the record of whoever changes them. So the log of each run on CI also has what
+/// the disk of that machine says of its wear.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_log_says_what_memory_the_process_and_each_part_of_it_take_or_why_nobody_knows() {
     let site = Site::new().await;
@@ -110,6 +111,17 @@ async fn the_log_says_what_memory_the_process_and_each_part_of_it_take_or_why_no
         } else {
             assert_eq!([total, left], ["unknown not_on_this_system"; 2]);
         }
+    }
+    let flash = node.lines_with("part=\"flash\"");
+    println!("{flash:#?}");
+    assert_eq!(flash.len(), 2);
+    for line in flash {
+        let is_linux = !line.contains("reason=\"not_on_this_system\"");
+        assert_eq!(is_linux, cfg!(target_os = "linux"), "{line}");
+        assert!(
+            !line.contains("\"not_read\"") && !line.contains("no_answer"),
+            "{line}"
+        );
     }
 }
 
