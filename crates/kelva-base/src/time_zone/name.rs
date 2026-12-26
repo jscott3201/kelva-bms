@@ -3,8 +3,10 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::settings::{Characters, LONGEST_ZONE_NAME, SITE_TIME_ZONE};
+
 /// The longest name that is taken, in bytes. The longest one of release 2026f has 32.
-pub const LONGEST_NAME: usize = 64;
+pub const LONGEST_NAME: usize = LONGEST_ZONE_NAME;
 
 /// The name of a time zone as the IANA database writes it, such as `America/Chicago`. An old name such as `US/Central`
 /// is one too, and is kept as written.
@@ -21,9 +23,8 @@ impl ZoneName {
     ///
     /// [`NotAZoneName`] when no zone is named so, or when what is named so is no time zone of a site.
     pub fn new(raw: &str) -> Result<Self, NotAZoneName> {
-        let is_of_a_name = |byte: u8| byte.is_ascii_alphanumeric() || b"+-._/".contains(&byte);
         let is_part = |part: &str| !matches!(part, "" | "." | "..");
-        if raw.len() > LONGEST_NAME || !raw.bytes().all(is_of_a_name) {
+        if raw.len() > LONGEST_NAME || !raw.chars().all(|it| Characters::OfAZoneName.has(it)) {
             return Err(NotAZoneName::Malformed);
         }
         if !raw.split('/').all(is_part) {
@@ -40,7 +41,7 @@ impl ZoneName {
     /// `Etc/UTC`, the zone of a site that names none.
     #[must_use]
     pub fn utc() -> Self {
-        Self("Etc/UTC".into())
+        Self(SITE_TIME_ZONE.default().into())
     }
 
     /// The name, as it was written.

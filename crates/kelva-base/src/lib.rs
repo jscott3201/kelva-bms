@@ -25,6 +25,8 @@
 //!     personal, such as the name of a person.
 //! 11. `meter`: the one registry of what the node uses itself, such as the bytes that each writer puts on the disk, and
 //!     how each number was found. It is there with the feature `store`.
+//! 12. [`settings`]: the one register of what a site may want to tune: each setting with its default, its bounds and who
+//!     may change it. No value that somebody has set is here.
 //!
 //! Anything else needs an issue that says so: a shared crate at the bottom is where unrelated
 //! code collects.
@@ -42,6 +44,7 @@ pub mod journal;
 #[cfg(feature = "store")]
 pub mod meter;
 pub mod redacted;
+pub mod settings;
 pub mod site_revision;
 #[cfg(feature = "store")]
 pub mod store;

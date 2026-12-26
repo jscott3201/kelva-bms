@@ -10,6 +10,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+use kelva_base::settings::SITE_TIME_ZONE;
 use serde_json::Value;
 
 use super::compared::{Compared, compared};
@@ -34,7 +35,7 @@ const TOLD: [(&str, &str); 2] = [(FAULT_RULE.name, "program_key"), (RULE_INPUT.n
 
 /// The one setting of which a line shows the value. Any other one has only changed: it can be whom to call, and nobody has
 /// to think of this list when a setting is declared.
-const TIME_ZONE: &str = "site.time_zone";
+const TIME_ZONE: &str = SITE_TIME_ZONE.key();
 
 /// What becomes of these rows, which are in the order of their records and keys. There is no line when there is no row. When
 /// they are the first revision of the site, that is one line, which counts them.

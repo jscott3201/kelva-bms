@@ -135,8 +135,9 @@ fn whole_of(limit: impl Fn(Part) -> Duration) -> Duration {
 
 #[cfg(test)]
 mod tests {
+    use kelva_base::settings::{self, Place, Value, ValueType};
     use kelva_base::store::{BUSY_TIMEOUT, SERVICE_LIMIT};
-    use kelva_base::supervision::{ROUND, RestartRule, RunsOn};
+    use kelva_base::supervision::{BackOff, ROUND, RestartLimit, RestartRule, RunsOn};
 
     use kelva_faults::recorder::STOP_LIMIT;
 
@@ -184,6 +185,60 @@ mod tests {
             assert_eq!(spec.hanging_limit, if is_never_parked { 3 } else { 2 });
         }
         assert!(RECORDER.stop_limit < RECORDER.stall_limit);
+    }
+
+    /// They come from the settings register. Another default there changes how every node judges its services.
+    #[test]
+    fn a_service_may_be_silent_for_30_s_and_has_three_restarts_in_ten_minutes_after_1_to_60_s() {
+        let back_off = BackOff {
+            first: Duration::from_secs(1),
+            longest: Duration::from_secs(60),
+        };
+        let limit = RestartLimit {
+            restarts: 3,
+            window: Duration::from_secs(600),
+        };
+        for (spec, restart_limit) in [
+            (RECORDER, Some(limit)),
+            (LOADER, Some(limit)),
+            (STATE_WRITER, Some(limit)),
+            // It is only told by it.
+            (API, None),
+        ] {
+            let figures = (spec.stall_limit, spec.back_off, spec.restart_limit);
+            assert_eq!(figures, (Duration::from_secs(30), back_off, restart_limit));
+        }
+        assert_eq!(RestartLimit::OF_A_SERVICE, limit);
+    }
+
+    /// The settings register is in the bottom crate, which knows no part. So it names one as the journal does, and a name that
+    /// no service has would give the bounds of the others to the part that was meant.
+    #[test]
+    fn each_part_with_bounds_of_its_own_in_the_settings_register_is_a_service() {
+        let mut named = Vec::new();
+        for declared in settings::ALL {
+            match declared.value {
+                ValueType::Duration(it) => named.extend(it.narrower.iter().map(|it| it.part)),
+                ValueType::Count(it) => named.extend(it.narrower.iter().map(|it| it.part)),
+                ValueType::Text(_) => {}
+            }
+        }
+        assert_eq!(named, [Part::Api.code(), Part::Recorder.code()]);
+        for name in named {
+            let part = Part::ALL.into_iter().find(|it| it.code() == name).unwrap();
+            assert_eq!(class(part), Class::Service, "{part}");
+        }
+    }
+
+    /// A stall limit that is no longer than its stop would give up a recorder that a disk holds up at a stop.
+    #[test]
+    fn no_stall_limit_that_may_be_set_for_the_recorder_is_as_short_as_its_stop() {
+        let stall_limit = settings::SERVICE_STALL_LIMIT.declaration();
+        let at_its_stop = Value::Duration(RECORDER.stop_limit);
+        let recorder = Place::Part(Part::Recorder.code());
+        let refused = stall_limit.check(recorder, at_its_stop).unwrap_err();
+        assert_eq!(refused.code(), "setting_out_of_bounds");
+        assert_eq!(stall_limit.check(Place::Node, at_its_stop), Ok(at_its_stop));
     }
 
     /// The supervisor takes its limit from the steps, so one that gets more time later moves it.

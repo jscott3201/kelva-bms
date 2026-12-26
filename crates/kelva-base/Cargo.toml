@@ -1,6 +1,6 @@
 [package]
 name = "kelva-base"
-description = "The bottom crate of the Kelva site node: entity ids and their register, the clock port, the site's time zone, the node store and its journal, and how a part of the node is supervised."
+description = "The bottom crate of the Kelva site node: entity ids and their register, the settings register, the clock port, the site's time zone, the node store and its journal, and how a part of the node is supervised."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

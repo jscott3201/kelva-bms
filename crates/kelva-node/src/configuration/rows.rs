@@ -9,6 +9,7 @@ use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use kelva_base::id::{Id, Kind as OfAKind};
+use kelva_base::settings::SITE_TIME_ZONE;
 use kelva_base::time_zone::ZoneName;
 use kelva_drivers::bacnet::{DeviceSettings, IpPort, Limits, NetworkSettings};
 use kelva_drivers::contract::{PointAddress, PointSource, StationAddress};
@@ -34,7 +35,7 @@ use super::site::{BesideTheRows, Site, checked};
 use super::{ConfiguredPoint, MAX_POINTS, Refused, answer};
 
 /// The setting that names the time zone of the site.
-pub(super) const TIME_ZONE: &str = "site.time_zone";
+pub(super) const TIME_ZONE: &str = SITE_TIME_ZONE.key();
 
 /// Every record that says something of a site. A row of another one is refused, so that a record which is new here cannot be
 /// passed over in silence.

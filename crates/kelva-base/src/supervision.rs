@@ -40,6 +40,13 @@
 //! `[dev-dependencies]` only. With it a test makes a part panic, stall or block where it marks. The gate refuses the
 //! feature anywhere else, and in the build of each binary that a site runs.
 //!
+//! # The figures of a service
+//!
+//! How often it may be started again, its waits and its stall limit are [settings](crate::settings). Until somebody can set
+//! another value (AIO-553), every service has the default, which its [specification](ChildSpec::service) takes from the
+//! declaration. The stall limit of a core part, and how long a part may take to stop, are constants. A core part has the
+//! restart limit and the waits of a service as well, but it is never started again, so they have no effect there.
+//!
 //! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "The supervisor" and "Fencing a
 //! given-up commander".
 
@@ -56,6 +63,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use crate::settings::{
+    SERVICE_BACK_OFF_CEILING, SERVICE_BACK_OFF_FIRST, SERVICE_RESTART_COUNT,
+    SERVICE_RESTART_WINDOW, SERVICE_STALL_LIMIT,
+};
+
 #[cfg(feature = "tokio")]
 pub use calls::{Call, Calls};
 pub use fence::{Fence, Pass};
@@ -67,7 +79,7 @@ pub const ROUND: Duration = Duration::from_secs(2);
 
 /// The span in which the restarts of a part count. One without a [limit](ChildSpec::restart_limit) has it too, for its
 /// [back-off](BackOff).
-pub const WINDOW: Duration = Duration::from_secs(600);
+pub const WINDOW: Duration = SERVICE_RESTART_WINDOW.default();
 
 /// What becomes of the node when a part fails.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,7 +128,7 @@ impl RestartLimit {
     /// What a service has that says nothing else. One [without a limit](ChildSpec::restart_limit) is told by it as well: a
     /// person learns when it has failed more often than this.
     pub const OF_A_SERVICE: Self = Self {
-        restarts: 3,
+        restarts: SERVICE_RESTART_COUNT.default(),
         window: WINDOW,
     };
 }
@@ -129,6 +141,14 @@ pub struct BackOff {
     pub first: Duration,
     /// The longest one.
     pub longest: Duration,
+}
+
+impl BackOff {
+    /// What a service has that says nothing else.
+    pub const OF_A_SERVICE: Self = Self {
+        first: SERVICE_BACK_OFF_FIRST.default(),
+        longest: SERVICE_BACK_OFF_CEILING.default(),
+    };
 }
 
 /// What a part declares of how it is supervised. It does so once, where the node is wired.
@@ -172,10 +192,7 @@ impl ChildSpec {
             runs_on: RunsOn::Threads,
             restart_rule: RestartRule::Never,
             restart_limit: Some(RestartLimit::OF_A_SERVICE),
-            back_off: BackOff {
-                first: Duration::from_secs(1),
-                longest: Duration::from_secs(60),
-            },
+            back_off: BackOff::OF_A_SERVICE,
             hanging_limit: 2,
             stall_limit: Duration::from_secs(10),
             stop_limit,
@@ -189,7 +206,7 @@ impl ChildSpec {
         Self {
             class: Class::Service,
             restart_rule: RestartRule::Always,
-            stall_limit: Duration::from_secs(30),
+            stall_limit: SERVICE_STALL_LIMIT.default(),
             ..Self::core(stop_limit)
         }
     }
