@@ -57,7 +57,8 @@ lead moves the rules in when the release opens.
 ## The claim ledger
 
 - Every write is a claim recorded in the ledger (writer, point, named level, value, reason,
-  expiry) and committed **before any device I/O**. Outcomes: applied, shadowed, refused, failed.
+  expiry) and committed **before any device I/O**. An end is handed to the store first and never waits for a
+  slow disk beyond its limit ("Ending a write"). Outcomes: applied, shadowed, refused, failed.
 - Named levels map to slots (the BACnet priorities) by a per-site table. Shipped default: Emergency 7,
   Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15. Writes stay off until the
   table is confirmed on site. Slots 1, 2, 5, 6 and 16 are not assignable in the site table; Emergency
@@ -89,6 +90,11 @@ lead moves the rules in when the release opens.
   becomes a boot deadline, or a duration when the clock is untrusted.
 - On a virtual machine without the clock profile, refuse claims and renewals at every level except a
   person's. Releases and expiries always go ahead.
+- From v0.6 a release waits for no reader (AIO-1279): the path publishes a finished copy, readers take its
+  pointer, and nobody asks the disk or logs while holding a lock on the way of a release, the driver's board
+  and line included, and nobody outside the core copies, allocates or frees there. A claim leaves the list only once its end is on
+  the disk. Ends that are due together wait for the disk for one second in all, quick calls included. After it
+  their changes still go to the store, one call at a time, and no release waits for the answer (AIO-1280).
 - Release writes NULL to a BACnet slot only if the slot is still ours, then reads back. A virtual
   array writes its next resolved value only over one of the node's values.
 - A timed-out write is never replayed. A write with no answer whose slot still looks as before is
