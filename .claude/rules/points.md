@@ -97,7 +97,8 @@ lead moves the rules in when the release opens.
   at the second look the node empties the slot if the write landed after all, and only then is the
   claim over.
 - On boot every claim is checked against its device. Orphan slots are listed, never released
-  automatically. A slot a field schedule holds, or one the slot survey recorded for another writer, is
+  automatically. A claim that comes along from a store the updater replaced is no orphan: it is taken in
+  as ending before the first look, and released only where the slot holds one of its listed values. A slot a field schedule holds, or one the slot survey recorded for another writer, is
   not an orphan and raises no orphan alarm on the slow read.
 - A standing claim's slot (Demand, Sequence, Schedule) found empty after a device restart is written
   again, paced, up to five losses in a row. A slot found holding another value is never re-asserted:

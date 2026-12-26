@@ -122,7 +122,7 @@ The `kelva-assistant` package adds the `kelva-assistant` user and makes it the g
   socket; stopping the node, by a person or the updater, stops the socket and removes the file, so the
   assistant's reconnect loop can never start a stopped node. A test stops the node, connects in a loop
   for two minutes and checks that the node stays stopped. The unit also carries
-  `ConditionPathExists=!/run/kelva-updater/hold`.
+  `ConditionPathExists=!/var/lib/kelva/updater-out/hold`.
 - **Named descriptors.** Both socket units set `FileDescriptorName=` (`console`, `agent`), and the node
   takes each descriptor by name, so the two cannot be swapped. A node started with no `agent`
   descriptor runs normally and serves no agent road.
@@ -155,7 +155,7 @@ The `kelva-assistant` package adds the `kelva-assistant` user and makes it the g
 | Type | `Type=notify`, `WatchdogSec=30s` | A hung runner restarts without involving the node |
 | Restart | On failure, after 5 s doubling to 5 minutes, no start limit | The node unit's shape |
 | Order | `After=kelva-node.service`; no `Requires=` and no `BindsTo=` | A node restart does not restart the assistant; it reconnects. No node unit names the assistant |
-| Hold and binary | `ConditionPathExists=!/run/kelva-updater/hold` and `ConditionPathExists=` the assistant binary in `builds/current/assistant/` | Never started mid-swap, and never retried in a loop when the current build has no assistant |
+| Hold and binary | `ConditionPathExists=!/var/lib/kelva/updater-out/hold` and `ConditionPathExists=` the assistant binary in `builds/current/assistant/` | Never started mid-swap, and never retried in a loop when the current build has no assistant |
 | CPU and IO | `CPUWeight=20` against the node's 100; `IOWeight=20`, best effort | Under CPU contention the node gets five times the share. IO weights need the iocost controller or BFQ, which default Debian on eMMC and NVMe does not enable |
 | Memory | `MemoryHigh` and `MemoryMax`, box settings (below), 384 MB and 512 MB by default | Where the limit is in force ([node-lifecycle-security.md](node-lifecycle-security.md), “The service unit”), a leak ends the assistant, not the node |
 | Kill order | `OOMScoreAdjust=500` | The kernel picks the assistant before the node |

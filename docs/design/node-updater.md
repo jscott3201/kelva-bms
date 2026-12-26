@@ -71,8 +71,8 @@ runs as root, and it is built so that it trusts nothing the node writes.
 | `/var/lib/kelva/store/` | `kelva`, 0700 | The live store, and beside it in the same directory `next/` (a converted copy), `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` (a restore's prepared store), and the carry-over file with its spare and the ends that one build writes for the other ("The carry-over file"); every rename stays inside this directory | The node, and `kelva` steps the updater starts |
 | `/var/lib/kelva/history/db/` | `kelva`, 0700 | The history store's SQLite file, with the same `next/`, `pre-update/`, `failed-<version>/`, `displaced/` and `prepared/` beside it; sealed, late and catalog files sit outside `db/` and are never copied, converted or swapped (AIO-840) | The node, and `kelva` steps the updater starts |
 | `/run/kelva/health.json` | `kelva`, group `kelva`, 0640 | The node's readiness and the state of both stop switches, rewritten every 10 s and at once when a switch changes | The node |
-| `/run/kelva-updater/hold` | root, 0644 in a root 0755 directory, in memory | Present while a switch, return, restore or rollback has the node stopped, and while recovery moves files; the node unit and its console socket unit carry `ConditionPathExists=!/run/kelva-updater/hold`, so nothing starts the node mid-swap | The updater only |
-| `/run/kelva-updater/window.json` | root, 0644 in the same directory, in memory | Present while a window is open: tells the node which one and until when (“The health window”) | The updater only |
+| `/var/lib/kelva/updater-out/hold` | root, 0644 in a 0755 directory, on the disk | Present while a switch, return, restore or rollback has the node stopped, and while recovery moves files; the node unit and its console socket unit carry `ConditionPathExists=!/var/lib/kelva/updater-out/hold`, so nothing starts the node mid-swap, after a power cut neither. It is made at install as `hold-spare` and only renamed, so a full disk stops nobody from writing it or taking it away; each rename is synced | The updater only |
+| `/run/kelva-updater/window.json` | root, 0644 in a root 0755 directory, in memory | Present while a window is open: tells the node which one and until when (“The health window”) | The updater only |
 | `/var/lib/kelva/lifecycle/starts.log` | `kelva`, 0640 | The start log of the supervision note: one `end` per start | The node; its unit's `ExecStopPost=` only when the node wrote no end |
 
 **Why builds are under `/var/lib`.** The package manager owns `/usr` and would not know these files, so builds that
@@ -107,13 +107,13 @@ the links in `/usr/bin`; builds are never the package manager's.
   (to read the inbox) and `kelva-admin` (to reach the console socket).
 - `kelva-updater-recover.service` runs once at boot, ordered before `kelva-node.service`, and on the failure of any
   updater unit (`OnFailure=`). It only finishes or undoes file steps that the state record shows in progress, and writes the window's file again.
-  Before it moves the first file it writes the hold, at a boot too, and takes it away when the last one is moved. So when it
-  dies in between, the node does not start on stores that are half moved: the next run finishes the step and starts the node,
-  because a start is owed. When it gets through at a boot, the service manager starts the node as always. After a failure it does
-  more (“When the updater itself fails”). It never waits on the node's start, so it cannot hold it up.
+  Before it moves the first file it writes the hold if it is not there, at a boot too, and takes it away when the last one is moved.
+  The hold is on the disk, so a power cut leaves it. So when the recover unit dies at any moment, its first one at a boot included, the
+  node does not start on stores that are half moved: the next run finishes the step and starts the node, because a start is owed. When it
+  gets through at a boot, the service manager starts the node as always. After a failure it does more (“When the updater itself fails”). It never waits on the node's start, so it cannot hold it up.
 - `kelva-updater-window.service`, ordered after `kelva-node.service`, watches a health window, a return window or a
   restore window. The updater starts it after it starts the node, and `kelva-updater-recover` starts it at boot when
-  the record shows a window open. It holds the lock for the window's length. It also starts while a carry-over file is
+  the record shows a window open. It holds the lock for the window's length, but not while it waits for a node that a person has stopped (“Crash safety”). It also starts while a carry-over file is
   there, a `kelva` step says whether one is, and then has the ends read for the node ("The carry-over file").
 - The node unit restarts on failure only, so the clean exit of a stop for an update, a return, a restore or a rollback
   is never restarted by the service manager in the middle of a step; the updater starts the unit when its step is
@@ -203,10 +203,10 @@ is never refused for this.
 
 **Switch.** In order, each step written to the state record first:
 
-1. **Stop for update.** The updater writes `/run/kelva-updater/hold` (synced, recorded in its state record), then asks
+1. **Stop for update.** The updater writes `/var/lib/kelva/updater-out/hold` (synced, recorded in its state record), then asks
    the node over the console socket to stop for an update. The hold keeps the console socket unit and the node unit
    from starting the node on a connection mid-swap; the updater removes it just before it starts a build in step 5, or
-   when it abandons, and memory clears it at boot, before the recover unit runs. The node ends
+   when it abandons. After a power cut the recover unit takes it away. The node ends
    without releasing claims, writes its end line with the cause `update`, and exits. A stop signal (`SIGTERM`, as from `systemctl stop` or a host shutdown) is always a planned shutdown and
    releases claims, paced, as command authority says; the node never reads intent from a signal. Claims are kept only
    when the node ends the process itself after an in-band request: this console stop, or `node.restart` (supervision
@@ -225,10 +225,12 @@ is never refused for this.
    kept and checked at start-up like any other.
 3. **Convert.** A transient unit runs the new build as `kelva` to convert a fresh copy of the stopped store and of the history SQLite file. The copy
    made at preflight was only the check: converting after the stop loses no record written while the node ran
-   through the bundle and the drain. The new build refuses a jump it has no conversion chain for, and the switch
+   through the bundle and the drain. The step gives the updater the number of the last start in the stopped store, and
+   the state record keeps it for a return. The new build refuses a jump it has no conversion chain for, and the switch
    stops there.
 4. **Swap.** A transient unit as `kelva` makes the spare carry-over file first, and the update is abandoned when it cannot. Then, inside `store/` and then inside `history/db/`, it renames each live file set to
-   `pre-update/` and `next/` into place, then syncs each directory; a failure between the two puts the first back. The updater moves `previous` and `current` by renaming new links over them.
+   `pre-update/` and `next/` into place, then syncs each directory; a failure between the two puts the first back ("Crash safety" has the
+   order of the files). The updater moves `previous` and `current` by renaming new links over them.
 5. **Start** the node unit and start the window unit.
 
 The updater itself never opens the store: every step on node data runs as `kelva`.
@@ -269,12 +271,16 @@ kept until the next update is staged, for a rollback.
 updater writes the hold first, so that the service manager does not start the failed build again in the middle of it:
 
 - If the new build is still running, the updater asks it over the console socket to stop for a return. The node
-  releases, paced, every claim that this build placed since the switch, keeps the others, and exits. These are the claims of every start since the last
-  one of another build, since the new build may have been started more than once.
-- If it crashed or does not stop in time, it cannot release. One that does not stop in time is ended before the swap. Its store and history SQLite file are kept, read only, as `failed-<version>/` in each directory
-  until the next committed update. The previous build's boot sweep finds the slots that hold a value at the node's
-  levels with no claim in its ledger and lists them as orphans, as command authority does, with a High node alarm
-  that names the failed build; orphans are never released by themselves.
+  releases, paced, every claim whose value was sent since the switch, keeps the others, and exits. A schedule and a sequence keep one
+  claim and change its value, so the number of a claim does not tell. The ledger therefore keeps, for each claim, the start of the node in
+  which its value was last sent or its end was decided. The request names the last start of the store that comes back, from the state record, and the node
+  releases every claim whose value was sent in a later one, however often the new build was started.
+- In the window of a restore or a rollback the request asks for every claim. The two stores count their starts apart there, and the stop
+  before the act has released, or tried to release, all that the store that comes back holds.
+- If it crashed or does not stop in time, it cannot release. One that does not stop in time is ended before the swap. Its store and history
+  SQLite file are kept, read only, as `failed-<version>/` in each directory until the next committed update.
+- **What it left on the equipment is released by the build that comes back,** as the stop would have done ("The claims of the replaced
+  store").
 - Occupant requests in the store that comes back all end at the previous build's first start, with their claims
   ([after-hours-requests.md](after-hours-requests.md), "A restore, a rollback or a return").
 - The updater moves `current` back to `previous`, a `kelva` step swaps the pre-update copy back, the failed version
@@ -292,10 +298,38 @@ A return, a restore or a rollback only ever activates `current`, `previous` or a
 build is ever installed. The one exception is a site of v0.5.2 that goes back from v0.12, which a person does by hand
 and not the updater ([configuration-identity.md](configuration-identity.md), “When store conversions begin”; AIO-1167).
 
+**The claims of the replaced store** (design lead, 2026-12-26, AIO-546). The ledger that comes back is older. It does not know a value
+that the replaced build has sent, and it still has a claim that a person has released since. After a crash the slot can hold such a value,
+and also after an orderly stop when a device did not answer. So the step that writes the ends also writes a list of claims, after every
+return, restore and rollback, and the store that comes in takes it over.
+
+- **What is on it.** After a return from an update: each claim whose value was sent, or that was ended, since the switch. After a return
+  from a restore or a rollback: each claim that is open or ending, and each that was ended since that act. The ledger keeps for each claim the
+  start in which its value was last sent or its end was decided, and the updater's record keeps the number of the last start of the store
+  that went in. After a restore or a rollback that a person asked for: each claim that the stop has left open or ending.
+- **What each entry has:** the claim, its point and level, its slot and place on the device, every value that it may have left there (sent,
+  reported by the device, and those before until the new one was seen), its end where it has one, and whether it is over. On a virtual
+  array the values are those that the node may have left on the device.
+- **What the ledger does with it,** before the first look at any device. It takes each entry in as a claim that is ending, or as one that is
+  over, under its own id and with a new number in this ledger. Where the ledger has that claim open, it ends that one. Its own other open
+  claim in the slot ends too. A claim that is over and not in this ledger is left out.
+- **The release** goes through command authority as any other: paced, after a read, and only where the slot still holds one of these values.
+  It goes on while automation is stopped. The node takes no value for its own and puts none in force. A schedule or a sequence then claims
+  again by the rules it has. A High node alarm names the failed build and lists what was released and what could not be.
+- **A list that comes late** ("The carry-over file") skips a slot with a claim that was made since the return, and takes away the contested
+  mark, or the place on the list for a person, that it explains.
+- **It has a file and a bound of its own,** at most 20,000 claims and 16 MiB, in the older of the two builds' layouts and with the mode and the life of
+  the file with the ends. When it is missing, cannot be read or is too long, access stays as it is. The High node alarm then says that a value
+  of the failed build may stay on the equipment and that a command which a person has released may be in force again, and names the
+  window's times.
+- **What stays for a person.** A device may round a value, and the build may crash before it has read it back. Then nobody can tell that value
+  from another writer's, and the slot is listed. So is every value in the node's levels whose origin nobody knows. An orphan is
+  never released by itself, as command authority says.
+
 **Restore.** The running node, in setup or in service, receives the bundle and the recovery key at the console or on
 the local page (a restore is local only), decrypts it, converts it and writes the prepared store to `store/prepared/`. Until then the bundle waits in `/var/lib/kelva/incoming/` ([api-agent-interface.md](api-agent-interface.md), “A file coming in”). On `restore`, the updater writes the hold as a switch does and asks the node to stop for a restore, which is a planned shutdown: claims
 are released, paced, because the restored ledger replaces the running one. The node's `end` line says how many claims are left and how many of them it never tried to release ([supervision-recovery.md](supervision-recovery.md), "The start log"). The updater goes on only when the node wrote that line itself and the second number is 0. In every other case it abandons the restore before the swap, the node starts again on its own store, and the outcome says how many claims were not tried, so that a person releases them first and asks again. A rollback does the same. A `kelva` step keeps the displaced store
-as `store/displaced/` for 7 days and at least until the next successful bundle, and moves the prepared store into place, and the
+as `store/displaced/` for 7 days and at least until the next successful bundle, but a second restore or rollback in that time takes its place, and the screen says so before the act. The step moves the prepared store into place, and the
 node starts with automation stopped, as the configuration note says. A restore opens a 15-minute window like an
 update; a failure in it returns to the displaced store and the build that ran it.
 
@@ -446,10 +480,10 @@ small file stands beside the live store from before the swap until the ends are 
   that its window may need, before the node is asked to stop. The hold is written first, then the file. If either fails
   it is refused with the node running, and the answer says how much room is missing and what may be removed.
 - **Room for the record.** The updater's record needs none on a full disk. The record has two files of the same fixed size,
-  made at install and written in turn, in place ("Crash safety").
+  made at install and written in place ("Crash safety").
 - **The order of an act:** the node stops; for a restore or a rollback the claims are looked at, and for a restore the
   last administrator; the carry-over file has the stop switches put in and gets its name; the updater's record; the stop
-  switches and the ends into the incoming store, synced; the file away; the swap; the start. When the ends cannot be
+  switches, the ends and the claims of the replaced store into the incoming store, synced; the file away; the swap; the start. When the ends cannot be
   written, the file stays and the act goes on.
 - **While a file is there, the node starts without waiting** for the step, and so do the console, the stop switch and
   the release of claims. As ever it needs a store that takes its start entry. The remote access switch counts as closed,
@@ -469,7 +503,7 @@ small file stands beside the live store from before the swap until the ends are 
   one it has seen. For the spare and a damaged file it always gives one, once for each act.
 - **The step is done later.** The node unit wants the window unit, which ends at once when there is no file and no
   window. It may be started while the updater still holds the lock, and waits for it. It has the build of the replaced
-  store write the file with the ends, and the running node puts them into its store and then takes the carry-over file
+  store write the file with the ends and the list of its claims, and the running node puts both into its store and then takes the carry-over file
   away. No answer after 10 minutes, a build that is no longer there, an empty place, or a store at that place with
   another journal id or start counter counts as a store that cannot be read: the node writes the closed state and takes
   the file away. So the file stays only while the store takes no write, and each later start tries again.
@@ -522,24 +556,27 @@ or a window.
 ## Crash safety
 
 The state record is written before every step. The record has two files of the same fixed size, `updater/state-0` and
-`updater/state-1`, made at install and written in turn, in place. Each has a number and a digest, and is synced. The reader
-takes the higher number whose digest fits. So a power cut in the middle of a write leaves the record before it, and a full
-disk stops nothing. States, each meaning that step has started: idle, staged, preflighted, stopping, bundling, converting, swapping,
-starting, window, committed, returning, return window, restoring, rolling back; the last two also say whether their
-swap has begun. The record also keeps the ids of the returns, restores and rollbacks that have begun and whose carry-over file
+`updater/state-1`, made at install and written in place. Each has a number and a digest, and is synced. Each record is written into both
+files, one after the other, before its step. The reader takes the higher number whose digest fits. So a power cut in the middle of a write
+leaves the record before it, damage of one file later loses no step, and a full disk stops nothing. States, each meaning that step has started: idle, staged, preflighted, stopping, bundling, converting, swapping,
+starting, window, committed, returning, return window, restoring, rolling back; returning, restoring and rolling back also say whether
+their swap has begun. The record also keeps the ids of the returns, restores and rollbacks that have begun and whose carry-over file
 is still there. Every step can run twice with the same result: a link
 rename leaves either link whole, and a store or history step looks, in each directory, at which of the live, converted and pre-update files exist
-before it moves one.
+before it moves one. Of each set the log moves first, with its index, and the database last. A directory is done when the place that the set
+comes from has no database any more. Putting back is the exact reverse. So the log of one set never lies beside the database of another.
+The place that the outgoing set goes to is emptied before the record says that the swap has begun, so that no file of an earlier act stays
+in it. An act that is abandoned is recorded as such before `next/` is removed, and the next act removes a `next/` that was left.
 
 `kelva-updater-recover.service` reads the record at boot, before the node starts, moves files, and does point 4 of the list below. After a failure of an updater unit it does the whole list:
 
 | Record says | Recovery does |
 | --- | --- |
 | idle, staged, preflighted, committed | Nothing to move |
-| stopping, bundling, converting | The old build, its store and its history SQLite file are untouched: remove `next/` in each directory, record the update abandoned; the node starts as before |
+| stopping, bundling, converting | The old build, its store and its history SQLite file are untouched: record the update as abandoned, then remove `next/` in each directory; the node starts as before |
 | swapping, starting | Finish the swap in each directory and the links; the node starts as the new build and the window unit opens a full window |
 | window | Nothing to move; the window unit reopens the window with what is left of it, at least 5 minutes |
-| returning | Finish the links and the swap of the return in each directory |
+| returning, the swap begun or not | Finish the links and the swap of the return in each directory |
 | return window | Finish any file step; the window unit reopens the window |
 | restoring, rolling back, the swap not begun | Record the act as abandoned; the live store is still the one that ran, and the node starts on it |
 | restoring, rolling back, the swap begun | Finish the swap in each directory and the links; the window unit reopens the window |
@@ -550,37 +587,67 @@ there.
 
 The record has one more mark, **a start is owed**. The updater sets it before it writes the hold, and takes it out only after it has
 asked the service manager for the start of the node. It does not hang on the state, so it also holds for an act that is abandoned. The
-recover unit sets it before it writes a hold as well, so no hold ever stands without the mark.
+recover unit sets it before it writes a hold as well, so no hold ever stands without the mark. An act that is abandoned is recorded as
+such before the start is asked for. An act that is refused takes the hold away, asks for the start as every other act does, and then takes the
+mark out: the node may have crashed meanwhile, and its restart have met the hold.
 
 After a failure, without a boot in between, the recover unit does this in order:
 
 1. It ends every step on node data that the failed unit left running.
-2. When the record says stopping or returning, or restoring or rolling back with the swap not begun, the node may still run or be in the
-   middle of its stop. The recover unit asks for the stop of that act and waits for its end as the act does, before it moves a file. A
-   second request for the same stop changes nothing. Without this wait, a start would find a node that still runs, and that node
+2. When the record says stopping, or returning, restoring or rolling back with the swap not begun, the node may still run, be in the
+   middle of its stop, or be about to start again after a crash. In these four states the recover unit first sets the mark and writes the
+   hold, whether the node runs or not. Then it asks a node that runs or is starting for the stop of that act, and waits for its end as the
+   act does, before it moves a file. A second request for the same stop changes nothing. Without this wait, a start would find a node that still runs, and that node
    would then end with nobody to start it.
 3. It does what the table says for the record, and writes the window's file where a window is open or about to open.
 4. When a start is owed, it takes the hold away, asks for the start of the node and the window unit without waiting for either, and then
-   takes the mark out. In every other case it leaves the node as it is, so a node that a person has stopped stays stopped.
+   takes the mark out. In every other case it leaves the node as it is, so a node that a person has stopped stays stopped. It asks for the
+   window unit whenever the record has a window open, also when no start is owed.
 
 At a boot it does point 4 too. The service manager starts the node then in any case, and a second request for the same start changes
 nothing, but a mark that stayed would later start a node that a person has stopped. Point 4 also asks for the start of the console
 socket unit, before that of the node: at a boot that unit may have met the hold, and nothing else would start it again.
 
 When the recover unit fails too, the service manager runs it again, after 1 s at first and then at most 60 s apart, for as long as it
-takes. The window unit has a time bound as the request unit has one: the length of its window and 30 minutes. So no unit that hangs keeps
-the node down for ever.
+takes. Its time bound is 10 minutes, twice the budget of a stop. The window unit has a time bound as the request unit has one: the length
+of its window and 30 minutes. So no unit that hangs keeps the node down for ever. The service manager also starts a window unit that failed
+again by itself, and that one waits for the lock. So no window stays open with nobody to watch it.
+
+**A person who stops the node** in a window causes no return. Only a stop that the service manager reports as a success is a person's. A
+start or a stop that ran into its time bound gets the same signal and may end cleanly too, but the service manager reports it as a failure.
+The window unit then gives the lock back, does not end, and waits for the next start of the node. So a `systemctl restart` does not leave
+the new build without anybody to watch it. Its time bound does not count meanwhile: it asks the service manager for more time, again and
+again, for as long as it sees the node stopped. At that start it takes the lock again and watches for what is left of the window, 5
+minutes at least. While it waits, the recover unit can get through, and a request for an act gets `busy`, because the record has a window
+open. A stop while an act or its recovery is under way does not last: every act ends with a start of the node.
+
+**When neither file of the record can be read,** the recover unit moves nothing. Only a wrong digest in both files counts as that. When a
+file cannot be read because of an error of the disk, the unit ends with an error, so it runs again.
+
+- Without a hold no file was being moved. The unit begins the record anew as idle, takes `window.json` away and asks for the start of the node, which may be owed. A
+  window that was open is over then: the build that runs stays, and the result and the node's alarm say so. A node that a person had
+  stopped starts here too. Nobody can tell the two apart any more, and a node that stays down unnoticed is the worse mistake.
+- With a hold it leaves the hold and the node down, says so in its log and in the result, and ends without an error. Nobody can tell
+  whether the stores are whole. The guide says what a person looks at before taking the hold away.
+
+**How this was tried.** A small program goes through every order of the steps above, with a kill, a crash, a power cut, a read error or a
+damaged record between any two. With two faults of any kind, and with three when none of them damages both files of the
+record, no node stays down for good, none starts on stores that are half moved, and no window stays without its unit. The first pull request of AIO-546 brings it along as a test.
+A second one does the same for one slot of a device and the claims of a build
+that crashed, and comes along too. Of the cases with a list, only the device that rounds stays for a person. Both leave out virtual arrays,
+leases that run out while the node is down, the ends of access in the carry-over file, a rename that was not synced, how long things take, and the console socket unit.
 
 **The carry-over file at recovery.** In every state recovery has a `kelva` step look for these files, with a limit of 10 s,
 because it runs before the node's start; past it they stay. The step takes away each file whose id is not among those in
-the record, gives a spare its own name back, and removes what stands under a temporary name. So a power cut between a
+the record, gives a spare its own name back, and removes what stands under a temporary name. When the record was begun anew it has no
+ids, so the step takes no file away and each one does its work. So a power cut between a
 file and its record leaves nothing behind, and an act that was just recorded as abandoned takes its file with it. Every
 other file stays, also when the record says idle or committed, because the step it stands for has not been done.
-The window unit first does the same look at the record, and takes away each file whose id is not there, before it reads
-anything, since recovery may have run out of its 10 s.
+The window unit first does the same look at the record, and takes away each file whose id is not there, by the same rule, before it
+reads anything, since recovery may have run out of its 10 s.
 
 One lock, `updater/lock`, is held by every run of the request, recovery and window units. A second request during a run or a window gets a
-`busy` result. Two updates never run at once.
+`busy` result, by the lock or by the record. Two updates never run at once.
 
 ## The seam with restricted start
 
