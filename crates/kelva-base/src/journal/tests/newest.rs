@@ -122,3 +122,77 @@ fn a_newest_entry_that_was_altered_is_an_error_and_no_older_one_takes_its_place(
     assert_eq!(newest(KINDS[0]), Err(altered));
     assert_eq!(newest(KINDS[1]).unwrap().unwrap().sequence, 4);
 }
+
+/// An entry of the start number `start`, or of a time in which no node ran.
+fn of_start(start: Option<u64>) -> Entry {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let boot = BootId::new("now").unwrap();
+    let stamps = Stamps::new(clock.clock(), untrusted(), boot, start);
+    Entry::of(act(&stamps.unwrap(), json!({}))).unwrap()
+}
+
+/// The number and the start of the nearest entry of a run below the number `before`.
+fn before(folder: &Folder, before: u64) -> Option<(u64, Option<u64>)> {
+    let entry = find(folder, |moment| last_of_a_run(moment, before)).unwrap();
+    entry.map(|entry| (entry.sequence, entry.start))
+}
+
+#[test]
+fn the_last_entry_of_a_run_is_the_nearest_one_below_that_has_a_start_and_can_be_read() {
+    let starts = [Some(1), Some(1), None, Some(2), Some(2), Some(2)];
+    let folder = stored(&starts.map(of_start));
+    let of_the_first = Some((2, Some(1)));
+    let expected = [None, None, Some((1, Some(1))), of_the_first, of_the_first];
+    assert_eq!([0, 1, 2, 3, 4].map(|it| before(&folder, it)), expected);
+    let last = Some((6, Some(2)));
+    assert_eq!(
+        [7, 8, 60, u64::MAX].map(|it| before(&folder, it)),
+        [last, last, last, None]
+    );
+    drop(tamper(
+        &folder,
+        "UPDATE base_journal SET at_utc_us = 7 WHERE sequence = 6",
+    ));
+    assert_eq!(before(&folder, 7), Some((5, Some(2))));
+    drop(tamper(
+        &folder,
+        "DELETE FROM base_journal WHERE sequence = 5",
+    ));
+    assert_eq!(before(&folder, 7), Some((4, Some(2))));
+    drop(tamper(
+        &folder,
+        "UPDATE base_journal SET start = 9 WHERE sequence = 4",
+    ));
+    assert_eq!(before(&folder, 7), of_the_first);
+}
+
+#[test]
+fn the_last_entry_of_a_run_is_looked_for_among_the_64_numbers_below_and_no_further() {
+    let mut entries = vec![of_start(Some(1))];
+    entries.extend((0..70).map(|_| of_start(None)));
+    let folder = stored(&entries);
+    assert_eq!(before(&folder, 65), Some((1, Some(1))));
+    assert_eq!(before(&folder, 66), None);
+}
+
+/// A page has about twenty of these entries.
+#[test]
+fn a_damaged_page_is_passed_over_to_the_last_entry_of_a_run_that_can_be_read() {
+    let folder = a_hundred();
+    let first_on_it = damage_page_of(&folder, 60).unsigned_abs();
+    assert!((41..=60).contains(&first_on_it), "{first_on_it}");
+    assert_eq!(before(&folder, 61), Some((first_on_it - 1, Some(7))));
+}
+
+/// The entries before that one could be read, and nobody can in this transaction.
+#[test]
+fn an_error_of_the_disk_is_the_answer_to_whoever_asks_for_the_last_entry_of_a_run() {
+    let folder = a_hundred();
+    let (mut reader, _writer, _store) = with_a_bad_page(&folder, 60, read);
+    let moment = reader.transaction().unwrap();
+    assert!(last_of_a_run(&moment, 20).unwrap().is_some());
+    for before in [61, 20] {
+        let found = last_of_a_run(&moment, before);
+        assert!(matches!(found, Err(StoreError::Sqlite(_))), "{found:?}");
+    }
+}

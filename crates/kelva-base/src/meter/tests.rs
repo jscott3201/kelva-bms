@@ -72,6 +72,15 @@ fn a_day_is_unknown_for_24_hours_and_then_has_the_last_24_that_are_over_and_not_
 }
 
 #[test]
+fn a_meter_says_when_it_was_made_however_late_somebody_asks() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    clock.advance(AN_HOUR);
+    let (made, meter) = (clock.clock().now().monotonic(), Meter::new(clock.clock()));
+    clock.advance(AN_HOUR);
+    assert_eq!(meter.began(), made);
+}
+
+#[test]
 fn an_hour_without_a_write_is_an_hour_of_zero_and_a_day_without_one_is_counted_as_zero() {
     let scene = Scene::of(Found::Counted);
     scene.an_hour_with(7);

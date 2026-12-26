@@ -1,13 +1,14 @@
-//! Finds one entry from the end of the journal back, and gives it whole.
+//! Finds one entry from the end of the journal back, or from another entry back, and gives it whole.
 
 use std::error::Error;
 use std::fmt;
 
 use rusqlite::Transaction;
 
-use super::check::{Broken, Damage, Entries, why};
+use super::check::{Broken, Damage, Entries, NotRead, why};
 use super::newest;
-use super::reader::read;
+use super::of_kind::entries_of;
+use super::reader::{LOOK_BACK as FEW, read};
 use super::stored::StoredEntry;
 use crate::clock::BootId;
 use crate::store::StoreError;
@@ -74,6 +75,30 @@ pub fn newest_of_another_boot(
         Some(_) => Err(NoEntry::TooFarBack),
         None => Ok(None),
     }
+}
+
+/// The nearest entry below the number `before` that has a [start](StoredEntry::start) and can be read: for the entry with
+/// which a start begins, the last one of the run before it. What cannot be read is passed over, and so is what was written
+/// while no node ran. `None` when no such entry is among the 64 numbers below it.
+///
+/// # Errors
+///
+/// [`StoreError`] when the store itself gives one. An error of the disk ends the transaction of `moment`, and nobody can read
+/// on in it.
+pub fn last_of_a_run(
+    moment: &Transaction<'_>,
+    before: u64,
+) -> Result<Option<StoredEntry>, StoreError> {
+    let mut entries = entries_of(moment)?;
+    let last = i64::try_from(before).unwrap_or(i64::MAX) - 1;
+    for sequence in (1..=last).rev().take(FEW) {
+        match read(&mut entries, sequence) {
+            Ok((entry, _)) if entry.start.is_some() => return Ok(Some(entry)),
+            Ok(_) | Err(NotRead::Damaged(_)) => (),
+            Err(NotRead::Store(error)) => return Err(why(moment, error)),
+        }
+    }
+    Ok(None)
 }
 
 /// The entry with this number, once its hash was found right.
