@@ -32,9 +32,13 @@ The device need not be there when the node starts. The node asks for it again un
 
 ### Under systemd
 
-If systemd starts the node, the node tells it how it does. You set nothing for that in the node: systemd names its socket in
-the variable `NOTIFY_SOCKET`. The unit for systemd, with `Type=notify` and `WatchdogSec`, will come with the Debian package,
-which is not out yet.
+The node tells systemd how it does, if its unit has `Type=notify` or `WatchdogSec`. You set nothing for that in the node:
+systemd names its socket in the variable `NOTIFY_SOCKET`. With `Type=simple` and no `WatchdogSec`, systemd gives the node no
+socket, so it hears nothing and does not notice a node that hangs.
+
+The unit will come with the Debian package, which is not out yet. If you write one yourself, use `Type=notify` and set
+`WatchdogSec` to 15 seconds. With a much shorter time, such as 1 second, systemd ends a node that is well. Let systemd also
+[wait long enough for a stop](#how-long-a-stop-takes).
 
 - **The start:** systemd counts the node as started when every part of it runs and the API listens. The node asks for more
   time before each step, so a slow disk does not cut the start off.
@@ -48,7 +52,7 @@ The log has one of these lines when something is different:
 
 | Line | What it means |
 | --- | --- |
-| `no service manager is told how the node does` | At `INFO`, nobody wants to know, for example because you started the node in a terminal. At `WARN`, `NOTIFY_SOCKET` has a name that the node cannot use. The node runs in both cases. |
+| `no service manager is told how the node does` | At `INFO`, nobody has given the node a socket: you started it in a terminal, or its unit has `Type=simple` and no `WatchdogSec`. At `WARN`, `NOTIFY_SOCKET` has a name that the node cannot use. The node runs in both cases. |
 | `a message to the service manager does not get through` | The socket is full or gone. The node runs on and tries again every second. A line says when the messages get through again. |
 
 ### What a start does with a changed file
