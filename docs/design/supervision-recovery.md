@@ -669,8 +669,8 @@ rules hold for it:
   tries again.
 - **It needs neither the file nor the head.** What the driver needs to reach the device stands in the store with each open claim, as it
   was at the last write: the network with its settings, the address and the place on the device. When the file cannot even say where
-  the store is, the start takes the place that the service unit names for this one case, `/var/lib/kelva/store/`. It never makes a
-  new store there, and a restore that is under way still keeps that store closed. Without such a unit it says that it could not look for claims.
+  the store is, a start by the service unit takes the store that the lock of the box names (“One node for a box”), and the place that the unit gives for this one case, `/var/lib/kelva/store/`, only when there is no name. It never makes a
+  new store there, and a restore that is under way still keeps that store closed. Without such a unit it says that it could not look for claims, so a node started by hand with a broken file never takes the store of another.
 - **In the health window of an update it releases nothing,** because the updater goes back to the build before, and that build goes
   on with the claims. The node knows the window by the updater's file `/run/kelva-updater/window.json`
   ([node-updater.md](node-updater.md), "The health window"; AIO-271, v0.12, since there is no updater before). What the new build itself has sent in the window is then
@@ -696,31 +696,39 @@ commanded device's own fallback be confirmed.
 not stop one with a store of its own, made from a copied configuration. Such a node would command the same equipment, and a port that is
 taken does not stop it either: it waits, and takes the port when the first node restarts, which then cannot release its own claims.
 
-- **The lock** is one of the operating system on the open file `/run/kelva/node.lock`, like the store lock. The node takes it before
+- **The lock** is one of the operating system on the open file `/var/lib/kelva/lifecycle/node.lock`, like the store lock. It is on the disk, beside
+  the start log, because values on the equipment outlive a power cut too. The node takes it before
   it writes to the start log or opens its store, and holds it until the process ends, however that ends. No child process inherits it. The place is a
   constant. No key and no variable changes it, and there is no second place to fall back to, because two nodes with two places would not meet.
 - **Every node with a network that is not on loopback needs it,** and so does a start whose node file cannot be read. A
   node that has only loopback takes none, so several can run side by side for tests. When only the store shows such a network, in an open
   claim or in a revision published later, the node takes the lock before it opens that link. Without the lock the link stays down.
-- **The file names the store of its node.** The name stays when the process ends, and a node with another store is refused while it is there, also
-  when the lock is free. So nobody takes over while the first node restarts, or after it has crashed. An orderly stop that leaves nothing on
-  the equipment takes the name out, and then another node may start. The node writes the name into the same file and never
-  replaces the file, because the lock is on the file. A name that is empty or cut off counts as none.
+- **The file names the store of its node,** by the real path of the database file, as in the mark of the store. A node with another store is refused while
+  the name is there, also when the lock is free. So nobody takes over while the first node restarts, is updated or restored, or after a crash or a power cut.
+  **No stop takes the name out.** Only a person does, with the command that a refused start names. That is one command when a site really changes to another store.
+- **The name is written right before the first link opens,** into the same file, and synced. The node never replaces the file, because the lock is on it. So a first start
+  that is refused, as for a mistyped `path`, leaves no name. A start never writes a name again that is its own already: a crash in the middle would leave none.
+  A name that is empty or cut off counts as none. When the disk is too full to take it, the node goes on, because the lock holds while it runs, logs a line at WARN and tries again at each look.
+- **A start that finds no name waits 20 s** before it takes the lock, and then reads the file again. A node that runs has put its name back by then. When the path leads to another file
+  after the wait, the wait begins again. It comes at the first start of a box and after a person has emptied or deleted the file. A stop that is asked for ends it.
 - **A start that does not get the lock is refused and releases nothing,** also one that would release first (AIO-1264). It leaves no start number, no journal
-  entry and no line in the start log. Its line names the lock and the store in it, and says to stop the other
-  node in the ordinary way. Only when the lock itself is free does it add how to empty the file (`truncate -s 0`), for a node that is gone for good. It never
+  entry and no line in the start log. It ends with an exit code of its own, and `ExecStopPost=` writes nothing for that code: the last start in the log can be that of the node that runs.
+  Its line names the lock and the store in it, and says to stop the other
+  node in the ordinary way. Only when the lock itself is free does it add how to empty the file (`truncate -s 0`), for a node that is gone for good or a store that was moved. It never
   says to delete the file: the lock is on the open file, so a second node would make a new one and lock that beside a node that still runs.
-- **The node looks at its lock every 10 s.** When the path no longer leads to its own open file, or the name is gone, it puts that right: it makes the file
-  again, locks it, writes the name and logs a line at WARN. When another node has the new file by then, both reach the equipment: a High node alarm says so and names the
-  other store. The node does not stop by itself, because it cannot know which of the two is the right one.
-- **A box without the package** has no `/run/kelva`, and the node cannot make it without root rights. The start is refused, and the
-  line gives the command that makes it. It has to be made again after each restart of the box. A directory or a file that belongs to another user refuses the start as well.
+- **The node looks at its lock every 10 s,** from the moment it has it. When the path no longer leads to its own open file, or a name that it wrote is gone, it puts that right: it makes the file
+  again or takes the one that is there, locks it, writes its name and logs a line at WARN. A High node alarm names the other store when another node holds the new file, since both then
+  reach the equipment, or when the new file holds the name of one, whose values may still be there. The node does not stop by itself, because it cannot know which of the two is the right one.
+  The look has a thread of its own, since it can hang with the disk. Then it holds up neither the supervisor nor a release, no second one starts beside it, and after 30 s there is a line at WARN.
+- **A box without the package** has no `/var/lib/kelva/lifecycle`, and the node cannot make it without root rights. The start is refused, and the
+  line gives the command that makes it, which is needed once. A directory or a file that belongs to another user refuses the start as well.
 - **What works on a store and reaches no device,** such as `kelva-node restore`, takes no lock.
 
-It does not cover another box, or a container with a `/run` of its own. After a restart of the box the name is gone, because `/run`
-is in memory: where two nodes are set to start by themselves, the first one gets the lock and the other is refused. A small script on Linux has tried
-the lock (2026-12-26): a second process is refused, another user cannot open the file, also as a member of the console's group,
-and the lock is free after `kill -9` although a child process still runs. The name in the file and the look every 10 s have not been tried.
+It does not cover another box, or a container with a file system of its own. One way for a copy to take over is left: a person empties or deletes the file while the first
+node is down, or deletes it and that node goes down before its next look. A model of two nodes with every order of starts, stops, crashes, power cuts and files deleted or
+emptied (2026-12-26) finds no other, and no order in which both reach the equipment. It has no clock and takes a look for done within the 20 s. A small script on Linux has tried
+the lock itself (2026-12-26): a second process is refused, another user cannot open the file, also as a member of the console's group,
+and the lock is free after `kill -9` although a child process still runs. The name, the wait and the look have not been tried.
 
 ## Overload
 
@@ -950,7 +958,9 @@ comes back; a fault event that waited for a hung commit is stored once; an end t
 to a restricted start, and a panic of a core part beside a hanging runtime does; a start after a crash with the port of the API taken, its address not there yet,
 or its first opening failing or hanging keeps and renews the claims, sends `READY=1`, and the API answers by itself once the cause is
 gone; an address that arrives 20 s after the start raises no High alarm; a second node with a copied configuration, whichever ports it changes, is refused
-and sends nothing, also while the first restarts after a crash; a lock file that is deleted or emptied under a running node is made again.
+and sends nothing, also while the first restarts after a crash; a copy that is tried again and again
+stays out through a `systemctl restart`, a restore, a rollback and a power cut of the first; a lock file that is deleted or emptied under a running node is put right
+before a waiting copy can take it; a node file that breaks after a crash still releases from the store that the lock names.
 
 ## Owner questions
 
