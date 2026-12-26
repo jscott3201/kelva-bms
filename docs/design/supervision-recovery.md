@@ -334,8 +334,11 @@ services; the core keeps that rule. A child is declared once, when the node is w
   does not interrupt a wait for a lock. So the task that waits for a stop, and the one that runs it, read nothing from a
   part themselves: each such read, the health for the log among them, runs in a task or thread of its own that they can
   give up at a limit. The health for the log has a thread of its own, with one read at a time, because a read that
-  hangs on a runtime would take one of its workers. What a stop could not read in time is "not known" in its last line
-  and in its journal entry.
+  hangs on a runtime would take one of its workers. The log takes the copy of the driver's health that the driver leaves outside
+  its lock, and so does every service (AIO-539). **A stop reads the driver itself,** each time with a limit of 2 s: it ends the
+  wait for the releases when no device can answer any more, and a copy from before a device came back would end
+  it too early and leave a value on the equipment (design lead, 2026-12-26, AIO-539).
+  What a stop could not read in time is "not known" in its last line and in its journal entry.
 - **A stop that was asked for goes before the exit.** From then on a silent part does not end the process: the stop
   goes on, gives up at its limit what hangs, and releases every claim that it still can. The supervisor counts the whole
   stop, from the look that sees the request, also when the node is still starting. At its limit, which is the
@@ -374,7 +377,8 @@ for longer after the third, the console socket (from v0.4) is the only route.
    itself is stuck, and systemd aborts the process.
 3. **The supervisor** pings only while every core child has shown progress inside its stall limit: each scan thread,
    command authority's lease tick, collection, and the heartbeat of the core runtime. Each runtime has a heartbeat task that
-   measures how late it is scheduled; that of the service runtime never stops the ping. A store write that hangs is no silence of command authority. The store's
+   measures how late it is scheduled; that of the service runtime never stops the ping (“How each runtime is judged” below).
+   A store write that hangs is no silence of command authority. The store's
    health condition tells it: it is raised when one change has held the lock for 10 s, of whatever crate, and stands
    until a change is stored. It says that the node takes no new command and that a person has to look, because a restart
    helps against a defect and not against a dead disk. It names the holder. When that is the checkpoint, it says how long
@@ -394,6 +398,27 @@ for longer after the third, the console socket (from v0.4) is the only route.
 5. **A hang of the supervisor's own thread stops the ping, on purpose.** It sends the pings itself, and a look at the clock
    that hangs holds it, and an orderly stop with it. Then no ping goes out and no request for more time, so the service
    manager ends the node, during a stop as well (design lead, 2026-12-24, AIO-667).
+
+**How each runtime is judged** (design lead, 2026-12-26, AIO-539). The two limits are constants. They are no setting, and they do
+not follow the stall limit of a part.
+
+| Runtime | What is counted | Limit | What follows |
+| --- | --- | --- | --- |
+| Core | The silence of its heartbeat task, which marks at least every 2 s like an idle part | 10 s, as for every core part | A core fault, and the ping stops. It holds from the first mark on, also while the node starts. Once a stop is asked for it no longer ends the process |
+| Service | The looks since a wake-up last ran on it (“The wake-up”), and not its heartbeat | 30 s | The line at ERROR of AIO-539, and from AIO-1165 on the replacement |
+
+- **Why the service runtime is not judged by its heartbeat.** A runtime whose workers are busy runs a heartbeat late: the
+  timer has to fire first, and then the task waits for a worker. In a trial with Tokio 1.54.2 and tasks that block for 1.5 to
+  3 s one after the other, the heartbeat was silent for up to three times as long as the wake-ups. Such a runtime is late and not
+  frozen, and giving it up would end requests that still get their answer. Any wake-up that runs ends the silence, not only the
+  newest one.
+- **The heartbeat of the service runtime is a measurement.** It is there for the line of a core fault and, from v0.4, for the
+  overload limit (AIO-543).
+- **A runtime is no part.** It has no state, no step in a stop and no entry in the journal. When the core runtime and a part on it
+  are silent in the same look, the line of the fault names the runtime, as `core_runtime`. It has how late each heartbeat was. A
+  late heartbeat alone has no line of its own.
+- **Three runtimes that were given up leave the 10 s alone.** In a trial on four x86-64 cores, a heartbeat on 2 core
+  workers was at most 6 ms late while 12 other threads computed without a pause for 8 s. That was not tried on the reference box.
 
 The node heartbeat object on BACnet (question 5) advances under exactly the condition that feeds the ping, from the
 same decision of the supervisor, so a wedged core behind a live BACnet responder stops beating. The one
@@ -724,7 +749,7 @@ node. Nothing else leaves the process.
 
 Every figure in this note is a default, not a constant (owner, 2026-12-20: sensible defaults, and room for integrators
 and administrators to work off them). The stall limits of the core parts, the stop limits of all parts and the store lock
-guard are the exception: they stay fixed until AIO-553 decides otherwise. Each other one is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
+guard are the exception: they stay fixed until AIO-553 decides otherwise. So are the limits of the two runtimes (“How each runtime is judged”). Each other one is a box setting (settings and rights note, [`settings-and-rights.md`](settings-and-rights.md)): kept in the node
 store, changed live through the API by a person with the Administer node right (this group's Change settings right), journaled, and shown on the node page
 beside its default. Every change in this group is an authority change (settings and rights note, safety groups): it also needs
 Administer access, a fresh sign-in and a written reason, because a list or a choice such as what a restricted start
