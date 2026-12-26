@@ -61,7 +61,7 @@ lead moves the rules in when the release opens.
   store guard inside the window, it is parked and the core runs on. Silence at the store counts for the back-off alone.
   A second thread of one service that hangs at the same time parks it; the API and the log writer may have three. A helper opens the
   connection and starts the thread. A start that hangs on the store is no failure and gets no second helper. A
-  replacement never calls `Store::open`. From v0.6 a start of the node goes on when its API cannot open (AIO-1273). The API is never parked, by anybody: back-off
+  replacement never calls `Store::open`. From v0.6 a start of the node goes on when its API cannot open (AIO-1273), and `/run/kelva/node.lock` lets one node of a box reach real equipment; without it a start is refused and releases nothing (AIO-1274). The API is never parked, by anybody: back-off
   to 60 s, and the node keeps its socket and the count of its commands. Only its starts that hang count toward the
   three; a task that keeps a worker stops no start. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
   The core runtime is judged by its heartbeat, 10 s from when its task is started, and its silence is a core fault. Services are passed
