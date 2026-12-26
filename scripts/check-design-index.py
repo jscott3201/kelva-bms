@@ -38,11 +38,11 @@ count as one.
 
 In a file whose first heading names the threat model, as `security.md` in the path rules does, a
 bracket that begins with a number, or with a list that holds one, cites wherever it stands outside code,
-however far the name is: "(F7)", "(F6, AIO-825)", "(S1 to S12)", "(F6; F7)", "(F7, from v0.6)". The list
-must end at ")", "," or ";", and a ";" may join a further one. The letter must again be one that a case
-has. The first heading is the first line that begins with `# ` outside the front matter and fenced code;
-a fence that is not closed hides nothing, a heading in an HTML comment counts, and behind a byte order
-mark no front matter is found.
+however far the name is: "(F7)", "(F6, AIO-825)", "(S1 to S12)", "(F6; F7)", "(F7, from v0.6)". The one
+exception is a short form, "Guideline 7 (F7)". The list must end at ")", "," or ";", and a ";" may join a
+further one. The letter must again be one that a case has. The first heading is the first line that
+begins with `# ` outside the front matter and fenced code; a fence that is not closed hides nothing, a
+heading in an HTML comment counts, and behind a byte order mark no front matter is found.
 
 A list with commas, "and" or "or" is read whole. So is a range with "to", "-" or "–", of which only the
 two ends are checked. The lines of a wrapped paragraph are read as one text.
@@ -55,7 +55,8 @@ from the name, "(F1/F7)", "(F1 & F7)" or a number behind words, as in "(F1, from
 
 It takes anything of the same form in one of these places for a case: Guideline 36 in "the G36 rules of
 the threat model", or a register type or another list's number alone in brackets, "(U16)", or at the
-front of a bracket in a file whose first heading names it, when a case has its letter. Put such a thing in a code span, where no number is read, or write it in words.
+front of a bracket in a file whose first heading names it, when a case has its letter. Put such a thing
+in a code span, where no number is read, or write it in words.
 
 It reads inline links and images. Reference-style links, anchors inside a file and angle-bracket
 targets with spaces are not checked. Links and numbers in fenced code and in inline code are quoted
@@ -398,6 +399,8 @@ CITES_NOT = [
     "| No inbound path ([threat-model.md](threat-model.md), B1 and its adversary `K5`) | Rules |",
     "| Another account holder (ARP or DNS spoofing, adversary K2) | The node refuses |",
     "Out of service keeps one meaning (conflict K6).",
+    # Only a first heading that names the threat model lets words follow the list.
+    "The threat model is followed (B91, from v0.6).",
 ]
 
 # Each of these cites B91 under a first heading that names the threat model, and nothing elsewhere.
