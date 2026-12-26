@@ -24,10 +24,11 @@ fn each_design_load_runs_on_loopback_and_every_option_is_taken_in_any_order() {
             mix: None,
             list: "kelva-bench-load.json".into(),
             address: Ipv4Addr::LOCALHOST,
+            check: false,
         };
         assert_eq!(run(&format!("{load} --seed 0")), plain);
     }
-    let all = "--seconds 2678400 --seed 4294967295 --mix a.json server --list b --address 10.0.0.7";
+    let all = "--seconds 2678400 --seed 4294967295 --mix a.json server --check --list b --address 10.0.0.7";
     let expected = Arguments {
         load: "server",
         devices: 2000,
@@ -36,6 +37,7 @@ fn each_design_load_runs_on_loopback_and_every_option_is_taken_in_any_order() {
         mix: Some("a.json".into()),
         list: "b".into(),
         address: Ipv4Addr::new(10, 0, 0, 7),
+        check: true,
     };
     assert_eq!(run(all), expected);
     assert_eq!(run("edge --seconds 1").length, Duration::from_secs(1));

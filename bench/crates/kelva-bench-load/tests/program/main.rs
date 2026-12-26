@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::UdpSocket;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -13,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_kelva-bench-load");
 /// Longer than anything here takes on a machine that is busy.
@@ -156,7 +157,80 @@ fn a_run_ends_by_itself_with_a_report_and_takes_its_list_away() {
         (&report["devices"], &report["seconds"]),
         (&100.into(), &1.0.into())
     );
+    assert_eq!(report.get("reader"), None, "nobody asked for a check");
+    let classes = report["classes"].as_array().unwrap();
+    assert!(
+        classes
+            .iter()
+            .all(|it| it["holds"] == true && it.get("seen").is_none())
+    );
     assert!(folder.is_empty());
+}
+
+#[test]
+fn a_checked_run_without_a_mistake_ends_as_any_other_and_its_report_has_the_reader() {
+    let folder = Folder::new("checked");
+    let mut program = Program::start("", "edge --seconds 1 --seed 7 --check", &folder.list());
+    program.says(READY);
+    let (code, printed, said) = program.ends();
+    assert_eq!((code, said.as_str()), (Some(0), ""));
+    let report = report(&printed);
+    assert!(report["reader"]["cpu_seconds"].as_f64().unwrap() > 0.0);
+    let classes = report["classes"].as_array().unwrap();
+    assert!(classes.iter().all(|it| it["seen"].is_u64()));
+}
+
+/// Sends a WriteProperty of a device's first temperature, and waits for the answer. `value` is encoded.
+fn write(port: u64, property: u8, value: &[u8]) {
+    let mut request = vec![1, 4, 0, 5, 1, 15, 0x0C, 0, 0, 0, 1, 0x19, property, 0x3E];
+    request.extend(value);
+    request.push(0x3F);
+    let mut frame = vec![0x81, 0x0A, 0, request.len() as u8 + 4];
+    frame.extend(request);
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_read_timeout(Some(LONG)).unwrap();
+    socket.send_to(&frame, ("127.0.0.1", port as u16)).unwrap();
+    let mut answer = [0; 64];
+    let length = socket.recv(&mut answer).unwrap();
+    assert_eq!(answer[6..length], [0x20, 1, 15], "a SimpleACK");
+}
+
+/// Somebody takes a point out of service and gives it a value of his own. No change is due for it, so the generator
+/// itself does not notice.
+#[test]
+fn a_value_that_is_not_the_plan_s_ends_a_checked_run_with_its_report_the_device_and_the_exit_code_1()
+ {
+    let folder = Folder::new("wrong-value");
+    let mut mix: Value = serde_json::from_str(include_str!("../../mix.json")).unwrap();
+    for class in mix["classes"].as_array_mut().unwrap() {
+        class["change_every_seconds"] = json!(86_400);
+    }
+    let file = folder.0.join("mix.json");
+    fs::write(&file, mix.to_string()).unwrap();
+    for (check, code) in [("--check", 1), ("", 0)] {
+        let arguments = format!(
+            "edge --seconds 2 --seed 7 --mix '{}' {check}",
+            file.display()
+        );
+        let mut program = Program::start("", &arguments, &folder.list());
+        program.says(READY);
+        let list: Value = serde_json::from_slice(&fs::read(folder.list()).unwrap()).unwrap();
+        let port = list["devices"][99]["port"].as_u64().unwrap();
+        // Out_Of_Service is TRUE, and Present_Value is 99.0.
+        write(port, 81, &[0x11]);
+        write(port, 85, &[0x44, 0x42, 0xC6, 0, 0]);
+        let (ended, printed, said) = program.ends();
+        assert_eq!(ended, Some(code), "{said}");
+        report(&printed);
+        let expected =
+            format!("kelva-bench-load: device 10100 at 127.0.0.1:{port} ANALOG_INPUT,1: ");
+        let is_told = said.starts_with(&expected) && said.contains(" the reader got Real(99.0), ");
+        assert_eq!(
+            (is_told, said.lines().count()),
+            (code == 1, code as usize),
+            "{said}"
+        );
+    }
 }
 
 #[test]

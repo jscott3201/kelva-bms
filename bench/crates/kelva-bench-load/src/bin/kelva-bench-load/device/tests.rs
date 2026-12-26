@@ -28,6 +28,11 @@ impl<T: TransportPort + 'static> Device<T> {
         self.mix = Mix::read(mix.to_string().as_bytes()).unwrap();
     }
 
+    /// The points themselves. Who holds them keeps the device from writing one and from reading it back.
+    pub fn points(&self) -> Arc<RwLock<ObjectDatabase>> {
+        self.server.database().clone()
+    }
+
     /// Whether somebody asked it for something, and it had room for the request.
     pub fn was_asked(&self) -> bool {
         let requests = self.server.request_admission_counters();
@@ -70,7 +75,7 @@ async fn served(database: &RwLock<ObjectDatabase>, mix: &Mix) -> Vec<PropertyVal
 async fn a_machine_that_stands_still_makes_what_it_missed_once_and_goes_on_at_the_old_rate() {
     let mix = mix_that_changes_every(5);
     let (mut device, _other_end) = device(&mix).await;
-    let database = device.server.database().clone();
+    let database = device.points();
     let (begin, length) = (Instant::now(), Duration::from_secs(60));
     let (_end, told) = watch::channel(length);
     let changes = tokio::spawn(async move { device.change(begin, told).await });
@@ -181,4 +186,40 @@ async fn a_client_can_have_64_subscriptions_at_a_device_and_16_of_them_without_a
             assert_eq!(subscribed.await.is_ok(), id <= most, "{id}, {lifetime:?}");
         }
     }
+}
+
+/// Whoever holds the points, such as a request that is being answered, keeps the device from writing.
+#[tokio::test(start_paused = true)]
+async fn a_change_is_counted_as_begun_before_its_point_can_have_it_and_as_made_after_it() {
+    let mix = mix_that_changes_every(5);
+    let (mut device, _other_end) = device(&mix).await;
+    let (counts, database) = (device.counts(), device.points());
+    let (_end, told) = watch::channel(Duration::from_secs(5));
+    let held = database.write().await;
+    let changes = tokio::spawn(async move { device.change(Instant::now(), told).await });
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!((counts.begun(), counts.made()), (1, 0));
+    drop(held);
+    let made: u64 = changes.await.unwrap().unwrap().changes.iter().sum();
+    assert_eq!((counts.begun(), counts.made()), (made, made));
+}
+
+/// An accumulator that is out of service drops its pulses, and the stack gives no error.
+#[tokio::test(start_paused = true)]
+async fn a_change_that_the_point_did_not_take_is_begun_and_never_made() {
+    let mix = mix_that_changes_every(5);
+    let (mut device, _other_end) = device(&mix).await;
+    for point in 0..mix.classes()[4].points {
+        let meter = object_id(mix.classes()[4].object, 4, point).unwrap();
+        let mut database = device.server.database().write().await;
+        let out = PropertyIdentifier::OUT_OF_SERVICE;
+        let meter = database.get_mut(&meter).unwrap();
+        meter
+            .write_property(out, None, PropertyValue::Boolean(true), None)
+            .unwrap();
+    }
+    let (_end, told) = watch::channel(LONGEST_RUN);
+    device.change(Instant::now(), told).await.unwrap_err();
+    let counts = device.counts();
+    assert_eq!(counts.begun(), counts.made() + 1);
 }

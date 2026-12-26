@@ -6,7 +6,7 @@
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
-use bacnet_client::client::{BACnetClient, ClientConfig, RequestSettings};
+use bacnet_client::client::{BACnetClient, ClientConfig, ClientOptions, RequestSettings};
 use bacnet_transport::bip::BipTransport;
 use bacnet_types::enums::{ObjectType, PropertyIdentifier};
 use bacnet_types::error::Error;
@@ -19,6 +19,27 @@ use crate::list::Place;
 /// How often a device is asked again when no answer comes.
 const ASKED_AGAIN: u8 = 2;
 
+/// Starts a client at `address`, which waits for `answer_within` each time that it asks.
+///
+/// # Errors
+///
+/// No link starts there.
+pub async fn client_at(
+    address: Ipv4Addr,
+    answer_within: Duration,
+    options: ClientOptions,
+) -> Result<BACnetClient<Quiet<BipTransport>>, Error> {
+    let config = ClientConfig {
+        requests: RequestSettings::new()
+            .with_apdu_timeout(answer_within)
+            .with_apdu_retries(ASKED_AGAIN),
+        ..ClientConfig::default()
+    };
+    let start =
+        async |link| BACnetClient::start_with_options(config.clone(), link, options.clone()).await;
+    on_a_free_port(address, start).await
+}
+
 /// A BACnet client at the devices' own address.
 pub struct Asker(BACnetClient<Quiet<BipTransport>>);
 
@@ -29,14 +50,8 @@ impl Asker {
     ///
     /// No link starts at `address`.
     pub async fn start(address: Ipv4Addr, answer_within: Duration) -> Result<Self, Error> {
-        let config = ClientConfig {
-            requests: RequestSettings::new()
-                .with_apdu_timeout(answer_within)
-                .with_apdu_retries(ASKED_AGAIN),
-            ..ClientConfig::default()
-        };
-        let start = async |link| BACnetClient::start(config.clone(), link).await;
-        on_a_free_port(address, start).await.map(Self)
+        let client = client_at(address, answer_within, ClientOptions::default());
+        client.await.map(Self)
     }
 
     /// Asks the device at `place` for its name. Another device there does not know the instance number.

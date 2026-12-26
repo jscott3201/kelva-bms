@@ -38,6 +38,10 @@
 #                                   but a failing test fails it. CI runs it once a day. It needs
 #                                   cargo-llvm-cov and the toolchain's llvm-tools (docs/testing.md,
 #                                   "Coverage").
+#   bash .agents/gate.sh loads      one minute of each design load of the bench in the release profile, with
+#                                   a reader that holds every value against the plan (docs/testing.md,
+#                                   "Design loads"). The reports are in target/bench-load/. It takes four
+#                                   minutes, so it is not one of "every part". CI runs it once a day.
 #   bash .agents/gate.sh pages      checks the user guide and builds the copy for GitHub Pages into
 #                                   guide/dist, under the address /kelva-bms/. The part `web` builds the
 #                                   same pages for the node, under /help/, so this one is not one of
@@ -193,6 +197,23 @@ coverage() {
   cat "$reports/table.md"
 }
 
+# When a load fails, its report is kept and the next load still runs. The seed is fixed, so each run makes the same
+# changes, and none is red because chance gave a class too few of them.
+loads() {
+  local reports=target/bench-load load failed=
+  rm -rf "$reports"
+  mkdir -p "$reports"
+  for load in edge industrial-pc server; do
+    cargo run --release --locked -p kelva-bench-load -- "$load" --check --seconds 60 --seed 7 \
+      --list "$reports/$load.list" > "$reports/$load.json" || failed="$failed $load"
+    cat "$reports/$load.json"
+  done
+  if [ -n "$failed" ]; then
+    echo "gate: these loads failed, and the lines above say why:$failed" >&2
+    return 1
+  fi
+}
+
 # CI installs the Node release in .node-version. A local run on another release is told so, and
 # goes on: both workspaces' engines floors and engine-strict decide what installs.
 node_notice() {
@@ -269,9 +290,10 @@ case "$mode:$#" in
   test:1) rust_test ;;
   web:1) node_notice; web; guide ;;
   pages:1) node_notice; pages ;;
+  loads:1) loads ;;
   # No "Gate OK": it measured, and checked nothing.
   coverage:*) coverage "${@:2}"; exit ;;
-  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|clocks|test|web|pages|coverage [<crate>...]]' >&2; exit 2 ;;
+  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|clocks|test|web|pages|loads|coverage [<crate>...]]' >&2; exit 2 ;;
 esac
 # The node refuses to run as root, so the parts that run its tests say how they ran (docs/testing.md).
 case "$mode" in
