@@ -90,7 +90,8 @@ KELVA_WRITE_SETTINGS_REGISTER=1 cargo nextest run -p kelva-base the_file_with_th
 python3 scripts/check-settings-reference.py --write
 ```
 
-The second command writes the default, the bounds and the safer direction of each row, and adds and removes rows. The words
+The second command writes the default, the bounds and the safer direction of each row, and adds and removes rows. It prints
+the words of a row that it removes, so that you can put them back when a setting only has another name. The words
 below the name of a setting are yours, and it leaves them as they are. Say there what the setting is, for somebody who
 runs a building, and whether it can be changed. A new row is refused until it has them. They have no `|`, which the
 command would take for the end of the cell.

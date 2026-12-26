@@ -142,7 +142,8 @@ fn the_file_with_the_settings_is_that_of_the_register() {
     );
 }
 
-/// No setting of the register has a unit or a fixed floor yet, so the file does not show that those get there.
+/// No setting of the register has a unit or a fixed floor yet, widens remote reach or is personal, so the file does not
+/// show that those get there.
 #[test]
 fn every_figure_of_a_declaration_is_in_its_row() {
     const DOORS_IN_TIME: Figure<Duration> = Figure {
@@ -160,6 +161,7 @@ fn every_figure_of_a_declaration_is_in_its_row() {
     let timed = Declaration {
         value: ValueType::Duration(DOORS_IN_TIME),
         unit: Some("DEG_C"),
+        widens_remote_reach: true,
         ..DOORS
     };
     let part = json!({ "part": "loader", "lowest": 1_000, "highest": 2_000, "reason": "It has fewer doors." });
@@ -168,6 +170,8 @@ fn every_figure_of_a_declaration_is_in_its_row() {
     } });
     assert_eq!(row(&timed)["value"], expected);
     assert_eq!(row(&timed)["unit"], "DEG_C");
+    assert_eq!(row(&timed)["widens_remote_reach"], true);
+    assert_eq!(row(&timed)["personal"], false);
 }
 
 /// Whoever changes the register reads in the red test which setting it is.

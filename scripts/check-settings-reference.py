@@ -12,6 +12,8 @@ settings-register.json beside it to the table, and this reads the file. It refus
 - a setting without a row in the table of the page, a row without a setting, and two rows for one;
 - a row whose default, bounds (those of a part too), unit or safer direction is not that of the register;
 - a row where nobody has written what the setting is;
+- a table that a reader would see otherwise than this does: another line of dashes than this writes, and rows that no
+  empty line ends;
 - whatever it has no words for: a field, a type of value, a direction, a physical unit, a fixed floor. The
   setting that brings the first one brings its words here, so that the page leaves nothing out unnoticed.
 
@@ -34,6 +36,8 @@ REGISTER = "crates/kelva-base/settings-register.json"
 TABLE = "crates/kelva-base/src/settings/register.rs"
 PAGE = "guide/src/content/docs/configure/settings.md"
 NOTES = "docs/design"
+SCRIPT = "scripts/check-settings-reference.py"
+WRITE_REGISTER = "KELVA_WRITE_SETTINGS_REGISTER=1 cargo nextest run -p kelva-base the_file_with_the_settings"
 
 COLUMNS = ("Setting", "Default", "Bounds", "Safer")
 # The first cell of a row: the key, and below it what the setting is, which a person writes. This writes all the rest.
@@ -48,12 +52,16 @@ FIGURE = {"default", "lowest", "highest", "fixed_floor", "narrower"}
 OF_A_PART = {"part", "lowest", "highest", "reason"}
 ADVICE = f"""\
 Write the rows of {PAGE} anew:
-    python3 scripts/check-settings-reference.py --write
+    python3 {SCRIPT} --write
 What a setting is you write there yourself, and whether it can be changed (guide/README.md, "The list of the settings")."""
 
 
 class Refused(Exception):
     """What is wrong, for a person."""
+
+
+def no_words(what: str) -> Refused:
+    return Refused(f"the page has no words for {what} yet. Add them in {SCRIPT}")
 
 
 def once(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -73,11 +81,11 @@ def duration(ms: int) -> str:
 def written(setting: dict) -> tuple[str, str, str]:
     """The default, the bounds and the safer direction of a setting, as the page has them."""
     if set(setting) != FIELDS:
-        raise Refused(f"it has other fields than this script knows: {sorted(set(setting) ^ FIELDS)}")
+        raise Refused(f"it has other fields than {SCRIPT} knows: {sorted(set(setting) ^ FIELDS)}. Change that there")
     if setting["unit"] is not None:
-        raise Refused(f"the page has no words for the unit {setting['unit']!r} yet")
+        raise no_words(f"the unit {setting['unit']!r}")
     if setting["safer_direction"] not in SAFER:
-        raise Refused(f"the page has no words for the direction {setting['safer_direction']!r} yet")
+        raise no_words(f"the direction {setting['safer_direction']!r}")
     safer = SAFER[setting["safer_direction"]]
     [(kind, value)] = setting["value"].items()
     if kind == "text":
@@ -85,23 +93,29 @@ def written(setting: dict) -> tuple[str, str, str]:
             raise Refused("it has no bounds: a text has the most characters and which ones they may be")
         return f"`{value['default']}`", f"At most {value['longest']} characters: {value['characters']}", safer
     if kind not in ("count", "duration_ms"):
-        raise Refused(f"the page has no words for the type {kind!r} yet")
+        raise no_words(f"the type {kind!r}")
     if set(value) != FIGURE or None in (value["lowest"], value["highest"]):
         raise Refused("it has no bounds: a figure has a lowest and a highest value")
     if value["fixed_floor"] is not None:
-        raise Refused("the page has no words for a fixed floor yet")
+        raise no_words("a fixed floor")
     show = str if kind == "count" else duration
     bounds = f"{show(value['lowest'])} to {show(value['highest'])}"
     for own in value["narrower"]:
         if set(own) != OF_A_PART:
-            raise Refused(f"the bounds of a part have other fields than this script knows: {sorted(set(own) ^ OF_A_PART)}")
+            raise no_words(f"other fields of the bounds of a part: {sorted(set(own) ^ OF_A_PART)}")
         bounds += f". For `{own['part']}`: {show(own['lowest'])} to {show(own['highest'])}"
     return show(value["default"]), bounds, safer
 
 
 def read_register(text: str, notes: set[str]) -> dict[str, tuple[str, str, str]]:
     """What the page has to have for each setting, by its key and in the order of the register."""
-    settings = json.loads(text, object_pairs_hook=once)["settings"]
+    try:
+        return rows_of(json.loads(text, object_pairs_hook=once)["settings"], notes)
+    except (ValueError, LookupError, TypeError, AttributeError) as why:
+        raise Refused(f"{REGISTER} is not as the test writes it ({why!r}). Write it anew:\n    {WRITE_REGISTER}") from why
+
+
+def rows_of(settings: list[dict], notes: set[str]) -> dict[str, tuple[str, str, str]]:
     if not settings:
         raise Refused(f"{REGISTER} has no setting, so nothing was checked")
     found, wrong = {}, []
@@ -131,8 +145,14 @@ def read_page(page: str) -> tuple[list[str], dict[str, tuple[str, ...]], list[st
     if len(heads) != 1:
         raise Refused(f"{PAGE} has {len(heads)} tables with this line at the top, not one:\n{line_of(COLUMNS)}")
     start = end = heads[0] + 2
+    dashes = line_of(("---",) * len(COLUMNS))
+    if lines[start - 1 : start] != [dashes]:
+        raise Refused(f"{PAGE}:{start}: the line below the head of the table is not this one:\n{dashes}")
     while end < len(lines) and lines[end].startswith("|"):
         end += 1
+    # Markdown takes a line without a | at its beginning for one more row, and an indented one too.
+    if lines[end : end + 1] not in ([], [""]):
+        raise Refused(f"{PAGE}:{end + 1}: a row begins with a | and no space before it, and an empty line ends the table")
     rows = {}
     for number, line in enumerate(lines[start:end], start + 1):
         first, *others = [cell.strip() for cell in line.strip().split("|")[1:-1]] or [""]
@@ -149,7 +169,10 @@ def read_page(page: str) -> tuple[list[str], dict[str, tuple[str, ...]], list[st
 def compare(register: dict[str, tuple[str, str, str]], page: str) -> tuple[list[str], str]:
     """What is wrong with the page, and the page as it is with rows that are written anew."""
     before, old, after = read_page(page)
-    wrong = [f"{key}: the page has a row for it, and the register has no such setting" for key in old.keys() - register]
+    wrong = [
+        f"{key}: the page has a row for it, and the register has no such setting. Its words: {old[key][0]}"
+        for key in old.keys() - register
+    ]
     anew = []
     for key, cells in register.items():
         words, *others = old.get(key, [""])
@@ -170,13 +193,14 @@ def compare(register: dict[str, tuple[str, str, str]], page: str) -> tuple[list[
 
 def run(write: bool) -> int:
     notes = {path.relative_to(ROOT).as_posix() for path in (ROOT / NOTES).rglob("*.md")}
-    page = ROOT / PAGE
+    # A file that is not there is refused like an empty one.
+    register, page = (path.read_text(encoding="utf-8") if path.is_file() else "" for path in (ROOT / REGISTER, ROOT / PAGE))
     try:
-        register = read_register((ROOT / REGISTER).read_text(encoding="utf-8"), notes)
-        wrong, anew = compare(register, page.read_text(encoding="utf-8"))
-        if write and anew != page.read_text(encoding="utf-8"):
+        register = read_register(register, notes)
+        wrong, anew = compare(register, page)
+        if write and anew != page:
             print("\n".join(wrong), f"\nWrote the rows of {PAGE} anew.", sep="")
-            page.write_text(anew, encoding="utf-8")
+            (ROOT / PAGE).write_text(anew, encoding="utf-8")
             wrong, _ = compare(register, anew)
     except Refused as why:
         print(f"FAIL: the list of the settings cannot be held to the register:\n{why}", file=sys.stderr)
@@ -207,14 +231,21 @@ WAIT = (
     " | Neither |\n"
 )
 ZONE = "| `example.zone`<br>Where it is. | `Etc/UTC` | At most 64 characters: letters and / | Neither |\n"
-HEAD = "| Setting | Default | Bounds | Safer |\n| --- | --- | --- | --- |\n"
+DASHES = "| --- | --- | --- | --- |\n"
+HEAD = f"| Setting | Default | Bounds | Safer |\n{DASHES}"
 CASE_PAGE = f"Some words.\n\n{HEAD}{DOORS}{WAIT}{ZONE}\n| Another | table |\n| --- | --- |\n| of | the page |\n"
 CASE_NOTES = {"docs/design/doors.md", "docs/design/waits.md"}
 WAITS_NOTE = '"owning_note": "docs/design/waits.md"'
 # Each case: the text that is changed, what stands there before and after, and the one finding.
 CASES = {
     "a_setting_without_a_row": (PAGE, WAIT, "", "example.wait: the page has no row"),
-    "a_row_without_a_setting": (PAGE, WAIT, WAIT + WAIT.replace("wait`", "gone`"), "example.gone: the page has a row"),
+    "a_row_without_a_setting": (PAGE, WAIT, WAIT + WAIT.replace("wait`", "gone`"), "such setting. Its words: How long it waits."),
+    "a_row_without_its_first_mark": (PAGE, ZONE, ZONE + "`example.more`<br>More. | 1 | 1 to 2 | Lower\n", ":8: a row begins"),
+    "a_row_that_is_indented": (PAGE, WAIT, " " + WAIT, ":6: a row begins"),
+    "words_right_below_the_table": (PAGE, ZONE, ZONE + "Some words.\n", ":8: a row begins"),
+    "a_table_with_a_dash_too_few": (PAGE, HEAD, HEAD.replace(DASHES, "| --- | --- | --- |\n"), ":4: the line below"),
+    "a_table_without_its_dashes": (PAGE, HEAD, HEAD.replace(DASHES, ""), ":4: the line below the head"),
+    "a_page_that_ends_with_the_head": (PAGE, CASE_PAGE, HEAD.split("\n")[0], ":2: the line below the head"),
     "a_row_with_an_old_default": (PAGE, "| 3 |", "| 4 |", "example.doors: under Default the page has '4'"),
     "a_row_with_an_old_bound": (PAGE, "1 to 20", "1 to 21", "example.doors: under Bounds the page has '1 to 21'"),
     "a_row_with_an_old_bound_of_a_part": (PAGE, "2 hours", "3 hours", "example.wait: under Bounds"),
@@ -239,12 +270,18 @@ CASES = {
     "a_figure_whose_bound_is_nothing": (REGISTER, '"lowest": 1,', '"lowest": null,', "example.doors: it has no bounds"),
     "a_text_without_a_longest": (REGISTER, '"longest": 64, ', "", "example.zone: it has no bounds"),
     "a_direction_without_words": (REGISTER, '"lower"', '"higher"', "example.doors: the page has no words for the dir"),
-    "a_type_without_words": (REGISTER, '"count"', '"ratio"', "example.doors: the page has no words for the type"),
+    "a_type_without_words": (REGISTER, '"count"', '"ratio"', "for the type 'ratio' yet. Add them in"),
     "a_unit_without_words": (REGISTER, '[]}}, "unit": null', '[]}}, "unit": "DEG_C"', "no words for the unit 'DEG_C'"),
     "a_fixed_floor_without_words": (REGISTER, '20, "fixed_floor": null', '20, "fixed_floor": 1', "for a fixed floor"),
-    "a_field_that_is_new": (REGISTER, '"key": "example.wait"', '"key": "example.wait", "a": 1', "fields than this script"),
-    "a_field_of_a_part_that_is_new": (REGISTER, '"part": "api"', '"part": "api", "a": 1', "the bounds of a part have other"),
+    "a_field_that_is_new": (REGISTER, '"key": "example.wait"', '"key": "example.wait", "a": 1', "has other fields than scripts/"),
+    "a_field_of_a_part_that_is_new": (REGISTER, '"part": "api"', '"part": "api", "a": 1', "no words for other fields of the bounds"),
     "a_key_twice_in_one_object": (REGISTER, '"default": 3', '"default": 3, "default": 3', "has a key twice"),
+    "a_register_without_a_setting": (REGISTER, CASE_REGISTER, '{"settings": []}', "has no setting"),
+    "a_register_that_is_empty": (REGISTER, CASE_REGISTER, "", "Write it anew:\n    KELVA_WRITE_SETTINGS_REGISTER=1"),
+    "a_register_that_is_no_json": (REGISTER, CASE_REGISTER, "{ no", "Write it anew"),
+    "a_register_without_settings": (REGISTER, CASE_REGISTER, "{}", "Write it anew"),
+    "a_register_that_is_a_list": (REGISTER, CASE_REGISTER, "[]", "Write it anew"),
+    "a_setting_that_is_a_number": (REGISTER, CASE_REGISTER, '{"settings": [1]}', "Write it anew"),
 }
 
 
@@ -269,7 +306,6 @@ def self_test() -> list[str]:
         texts[where] = texts[where].replace(old, new)
         wrong, _ = findings(texts[REGISTER], texts[PAGE])
         hold(name, len(wrong) == 1 and want in wrong[0], wrong)
-    hold("a_register_without_a_setting", "no setting" in findings('{"settings": []}', CASE_PAGE)[0][0], "another finding")
 
     # What it writes: the words of a person stay, a new setting waits for them, and no row is left over.
     changed = CASE_REGISTER.replace('"default": 3', '"default": 5').replace("example.wait", "example.pause")
@@ -287,20 +323,27 @@ def self_test() -> list[str]:
             file.parent.mkdir(parents=True, exist_ok=True)
             file.touch()
         shutil.copy(__file__, files["scripts/check.py"])
-        files[REGISTER].write_text(CASE_REGISTER, encoding="utf-8")
-        old_page = CASE_PAGE.replace("| 3 |", "| 4 |")
-        for name, page, arguments, code, said in (
-            ("says_that_all_is_right", CASE_PAGE, [], 0, "has the 3 settings"),
-            ("ends_with_1_and_says_how_to_write", old_page, [], 1, "check-settings-reference.py --write"),
-            ("writes_the_page", old_page, ["--write"], 0, "example.doors: under Default"),
-            ("refuses_a_word_that_it_does_not_know", old_page, ["--wite"], 2, "usage"),
+        old = CASE_PAGE.replace("| 3 |", "| 4 |")
+        renamed, without = CASE_PAGE.replace("wait`", "gone`"), CASE_PAGE.replace("How long it waits.", "")
+        for name, register, page, arguments, code, said in (
+            ("says_that_all_is_right", CASE_REGISTER, CASE_PAGE, [], 0, "has the 3 settings"),
+            ("ends_with_1_and_says_how_to_write", CASE_REGISTER, old, [], 1, "check-settings-reference.py --write"),
+            ("writes_the_page", CASE_REGISTER, old, ["--write"], 0, "example.doors: under Default"),
+            ("writes_no_table_without_its_dashes", CASE_REGISTER, old.replace(DASHES, ""), ["--write"], 1, ":4: the line"),
+            ("prints_the_words_that_it_takes_away", CASE_REGISTER, renamed, ["--write"], 1, "Its words: How long it waits."),
+            ("refuses_a_register_that_is_not_there", None, CASE_PAGE, ["--write"], 1, "Write it anew"),
+            ("refuses_a_word_that_it_does_not_know", CASE_REGISTER, old, ["--wite"], 2, "usage"),
         ):
             files[PAGE].write_text(page, encoding="utf-8")
+            files[REGISTER].unlink(missing_ok=True)
+            if register:
+                files[REGISTER].write_text(register, encoding="utf-8")
             command = [sys.executable, files["scripts/check.py"], *arguments]
             ran = subprocess.run(command, capture_output=True, encoding="utf-8")
             left = files[PAGE].read_text(encoding="utf-8")
-            is_right = ran.returncode == code and said in ran.stdout + ran.stderr
-            hold(name, is_right and left == (CASE_PAGE if arguments == ["--write"] else page), (ran, left))
+            want = {"writes_the_page": CASE_PAGE, "prints_the_words_that_it_takes_away": without}.get(name, page)
+            is_right = ran.returncode == code and said in ran.stdout + ran.stderr and "Traceback" not in ran.stderr
+            hold(name, is_right and left == want, (ran, left))
     return failures
 
 
