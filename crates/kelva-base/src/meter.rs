@@ -243,6 +243,8 @@ struct Looks {
     /// How many have come back, and what the last of them has brought. `None` when it has failed.
     back: u64,
     answer: Option<Said>,
+    /// The last flash with its flag up, without the figures. That is said of a silent part, because the flag stays.
+    flagged: Option<Flash>,
 }
 
 impl Source {
@@ -507,10 +509,19 @@ impl Asked {
 
         impl Drop for Out {
             fn drop(&mut self) {
-                let mut looks = self.0.looks();
+                let looks = &mut *self.0.looks();
                 looks.is_out = false;
                 looks.back += 1;
                 looks.answer = self.1.take();
+                if let Some(Said::Answered(Ok(Answer::Flash(flash)))) = &looks.answer
+                    && flash.is_flagged
+                {
+                    let wear = Err(Reason::NoAnswer);
+                    looks.flagged = Some(Flash {
+                        wear,
+                        ..flash.clone()
+                    });
+                }
                 self.0.is_back.notify_all();
             }
         }
@@ -557,7 +568,10 @@ impl Source {
                 day: written.reading(hours.day()),
                 part_of: *part_of,
             },
-            Kind::Asked(asked) => answer.unwrap_or_else(|| asked.silent.clone()),
+            Kind::Asked(asked) => answer.unwrap_or_else(|| match &asked.looks().flagged {
+                Some(flash) => Said::Answered(Ok(Answer::Flash(flash.clone()))),
+                None => asked.silent.clone(),
+            }),
         }
     }
 }

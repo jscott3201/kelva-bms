@@ -9,7 +9,6 @@
 
 use std::convert::Infallible;
 use std::fmt;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,6 +27,8 @@ use kelva_runtime::scan::ThreadMeter;
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 use tracing::{error, info, warn};
+
+use super::flash::FlashWear;
 
 /// How long it is from one look to the next.
 pub(super) const LOOK: Duration = Duration::from_secs(1);
@@ -80,8 +81,8 @@ pub(super) struct Sources {
     pub(super) began: u64,
     /// It keeps the store open, so whoever stops the node drops this first.
     pub(super) store: Store,
-    /// Its file.
-    pub(super) file: Arc<Path>,
+    /// How worn the flash with its file is.
+    pub(super) flash: Arc<FlashWear>,
     /// What each scan thread counts, with the name of the thread.
     pub(super) scan_threads: Vec<(String, ThreadMeter)>,
 }

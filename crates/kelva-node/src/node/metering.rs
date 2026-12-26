@@ -114,7 +114,7 @@ impl Metering {
     }
 
     /// Adds how worn the flash is.
-    pub(super) fn with(self, flash: FlashWear) -> Self {
+    pub(super) fn with(self, flash: Arc<FlashWear>) -> Self {
         let look = move || Answer::Flash(flash.look());
         self.meter.add("flash", Source::asked(look));
         self

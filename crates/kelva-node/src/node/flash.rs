@@ -15,6 +15,8 @@
 //! - An SD card and every other device say nothing that the node knows.
 //! - An encrypted volume, one of a volume manager and the like are devices of their own. The node does not look for what lies
 //!   below, also when that is an eMMC.
+//! - The boot and general purpose partitions of an eMMC (`mmcblk0boot0`, `mmcblk0gp0`) are devices below that of the eMMC, and
+//!   the node looks for its files in the wrong place then. It says that it could not read them.
 //! - Some file systems have a number of their own that belongs to no device, such as btrfs and those of a container. Nobody
 //!   can tell the device then.
 //!
@@ -32,6 +34,7 @@
 //!
 //! It is up from the first look that finds the device [near its end](Wear::is_near_its_end) until the node ends. When a later
 //! look cannot read a file, because the process has too many open for example, the figures are unknown and the flag stays.
+//! When it hangs, the registry still has the flag of the look before.
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};

@@ -14,7 +14,7 @@ pub struct Flash {
     /// How worn it is, or why nobody can say now.
     pub wear: Result<Wear, Reason>,
     /// Whether a look of this run has found it [near its end](Wear::is_near_its_end), so that somebody should replace it. No
-    /// flash gets better. So it stays up until the node ends, also when a later look can read nothing.
+    /// flash gets better. So it stays up until the node ends, also when a later look can read nothing or hangs.
     pub is_flagged: bool,
 }
 

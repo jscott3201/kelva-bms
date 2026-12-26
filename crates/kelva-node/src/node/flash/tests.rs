@@ -2,6 +2,7 @@
 
 use std::fs::Permissions;
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::process::Command;
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
@@ -10,8 +11,8 @@ use kelva_base::store::Store;
 use tokio::time::sleep;
 
 use super::*;
-use crate::node::metering::{Metering, figure};
-use crate::node::tests::building::{Folder, Log};
+use crate::node::metering::{Metering, figure, tell};
+use crate::node::tests::building::{Building, Folder, Log};
 
 /// A box with a store on the second partition of a device.
 struct Machine {
@@ -88,6 +89,13 @@ impl Machine {
     fn wear(&self) -> FlashWear {
         let store = self.folder.store().into();
         FlashWear::as_said_in(Some(self.system()), store, self.clock.clock())
+    }
+
+    fn metering(&self) -> (Store, Metering) {
+        let store = Store::open(&self.folder.store()).unwrap();
+        let clock = self.clock.clock();
+        let metering = Metering::of(Meter::new(clock.clone()), &store, clock);
+        (store, metering.with(self.wear().into()))
     }
 }
 
@@ -278,10 +286,8 @@ async fn the_log_warns_at_the_start_each_hour_and_at_the_end_and_says_how_old_th
     const MINUTE: Duration = Duration::from_secs(60);
     let log = Log::new();
     let machine = Machine::with_emmc("0x0b 0x02 0x01");
-    let clock = machine.clock.clock();
     machine.clock.advance(5 * 60 * MINUTE);
-    let store = Store::open(&machine.folder.store()).unwrap();
-    let mut metering = Metering::of(Meter::new(clock.clone()), &store, clock).with(machine.wear());
+    let (_store, mut metering) = machine.metering();
     let time_passes = async {
         for _ in 0..61 {
             machine.clock.advance(MINUTE);
@@ -304,6 +310,40 @@ async fn the_log_warns_at_the_start_each_hour_and_at_the_end_and_says_how_old_th
     let lines = [(5, known), (6, known), (7, unread)];
     let lines = lines.map(|(hours, says)| format!("{begins} hours_ago={hours} {says}"));
     assert_eq!(log.with("part=\"flash\""), lines);
+}
+
+/// A pipe that nobody writes to stands for a driver that does not come back.
+#[test]
+fn a_look_that_hangs_leaves_the_figures_unknown_and_the_flag_up() {
+    let unknown = "WARN a part does not say what it uses part=\"flash\"";
+    let end =
+        "WARN the flash was nearly worn out when the box started part=\"flash\" device=\"mmcblk0\"";
+    for (bytes, begins) in [("0x01 0x02 0x01", unknown), ("0x0b 0x02 0x01", end)] {
+        let log = Log::new();
+        let machine = Machine::with_emmc(bytes);
+        let (_store, metering) = machine.metering();
+        drop(metering.meter.readings(Duration::from_secs(30)));
+        let pipe = machine.card().join("life_time");
+        fs::remove_file(&pipe).unwrap();
+        let made = Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        for _ in 0..2 {
+            tell(&metering.meter.readings(Duration::from_millis(100)));
+        }
+        let line = format!("{begins} reason=\"no_answer\"");
+        assert_eq!(log.with("part=\"flash\""), [&*line, &*line]);
+        // The look can end.
+        let both_ends = File::options().read(true).write(true).open(&pipe);
+        drop(both_ends.unwrap());
+    }
+}
+
+/// Only Linux says what it knows of a device, so elsewhere nothing else would notice another file.
+#[tokio::test(start_paused = true)]
+async fn the_node_asks_about_the_device_with_its_own_store() {
+    let (building, node) = Building::with_node().await;
+    assert_eq!(*node.node.health.sources.flash.store, *building.store());
+    node.end().await;
 }
 
 /// Every device that this machine really has, whatever that is.

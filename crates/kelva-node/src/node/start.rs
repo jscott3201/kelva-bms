@@ -38,6 +38,7 @@ use tracing::{info, warn};
 use self::site::WorkedOut;
 use super::api::ApiService;
 use super::file_authority::{FileAuthority, Unrecorded};
+use super::flash::FlashWear;
 use super::health::Sources;
 use super::journal::Journal;
 use super::lock::StoreLock;
@@ -341,7 +342,7 @@ where
         start,
         began,
         store,
-        file: Arc::clone(&file),
+        flash: FlashWear::under(Arc::clone(&file), clock.clone()).into(),
         scan_threads: scan
             .meters()
             .map(|(thread, meter)| (thread.to_owned(), meter.clone()))

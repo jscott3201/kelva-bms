@@ -191,7 +191,6 @@ use tokio::sync::watch;
 pub use self::claims::{ClaimLeft, ClaimsLeft, ClaimsNotKnown};
 use self::codes::codes;
 pub use self::file_authority::NotJournaled;
-use self::flash::FlashWear;
 pub use self::health::Health;
 use self::health::Told;
 use self::journal::Cause;
@@ -394,7 +393,7 @@ impl Node {
                         .with_memory_of(&sources)
                         .with_starts_of(&sources, clock.clone())
                         .with_late_frames_of(&sources)
-                        .with(FlashWear::under(sources.file.clone(), clock.clone())),
+                        .with(sources.flash.clone()),
                     health: Told::new(sources, clock),
                     asked,
                     cause: Cause::Asked,
