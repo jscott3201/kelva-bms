@@ -97,9 +97,10 @@ pub enum RestartRule {
 pub enum RunsOn {
     /// Threads of its own. When one of them is silent, it hangs.
     Threads,
-    /// The workers of the runtime, which it shares with other parts. It can be silent because the runtime is, and one that
-    /// hangs has no thread of its own that hangs with it, but keeps a worker.
-    TheRuntime,
+    /// The workers of a runtime, which it shares with other parts. The core parts have one and all others have another, so
+    /// the [class](Class) of a part says which one it is. A part can be silent because its runtime is, and one that hangs has
+    /// no thread of its own that hangs with it, but keeps a worker.
+    ItsRuntime,
 }
 
 /// How often a part may be started again before it is parked: this many times in any span as long as the window.
@@ -135,7 +136,7 @@ pub struct BackOff {
 pub struct ChildSpec {
     /// What becomes of the node when it fails.
     pub class: Class,
-    /// What it has to go on. A service on the runtime is not judged while that does nothing for anybody. A core part is
+    /// What it has to go on. A service on a runtime is not judged while that does nothing for anybody. A core part is
     /// judged all the time, whatever it runs on.
     pub runs_on: RunsOn,
     /// When it is started again.
@@ -148,7 +149,7 @@ pub struct ChildSpec {
     /// it has not ended, and no longer. A part with a [limit](Self::restart_limit) is parked then. One without waits, and
     /// goes on when one of them ends.
     ///
-    /// Of a part on [the runtime](RunsOn::TheRuntime) only the threads count that were to start it. A task that hangs keeps a
+    /// Of a part on [its runtime](RunsOn::ItsRuntime) only the threads count that were to start it. A task that hangs keeps a
     /// worker, and it does so whether the part is started again or not. So it holds up no start.
     pub hanging_limit: usize,
     /// How long its heartbeat may be silent while it runs before it counts as stalled. It says nothing of a part
@@ -193,11 +194,11 @@ impl ChildSpec {
         }
     }
 
-    /// The same for a part that is a task of [the runtime](RunsOn::TheRuntime).
+    /// The same for a part that is a task of [its runtime](RunsOn::ItsRuntime).
     #[must_use]
-    pub const fn on_the_runtime(self) -> Self {
+    pub const fn on_its_runtime(self) -> Self {
         Self {
-            runs_on: RunsOn::TheRuntime,
+            runs_on: RunsOn::ItsRuntime,
             ..self
         }
     }

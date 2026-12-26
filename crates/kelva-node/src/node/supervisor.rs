@@ -38,7 +38,7 @@
 //!
 //! It reads the counts of the heartbeats, and whether a service has ended. It asks no part how it does, because one that
 //! hangs can hold the lock of its answer. It does not wait for the store or for a part that starts. It has a thread of its
-//! own, so it goes on when every task of the node hangs. It [wakes](wake) the runtime of those tasks each time, so that
+//! own, so it goes on when every task of the node hangs. It [wakes](wake) the two runtimes of those tasks each time, so that
 //! one of them which blocks its worker does not stop the timers of the others.
 //!
 //! # Its own lateness
@@ -49,12 +49,14 @@
 //!
 //! # A runtime that does nothing
 //!
-//! A service that is a task can be silent because the runtime is: every worker of it may be blocked by somebody else. When
-//! the runtime has not run the [wake-up](wake) of the look before, a look passes over each service that [runs
-//! there](kelva_base::supervision::RunsOn::TheRuntime). No silence grows, nothing of the service is given up, aborted or
+//! A service that is a task can be silent because its runtime is: every worker of it may be blocked by somebody else. When
+//! the runtime of the services has not run the [wake-up](wake) of the look before, a look passes over each service that [runs
+//! there](kelva_base::supervision::RunsOn::ItsRuntime). No silence grows, nothing of the service is given up, aborted or
 //! started, and nothing counts for anything. What the service did meanwhile is found in the next look for which the
-//! runtime has done something. A service with threads of its own is judged all the time, and so is every core part: with
-//! all of its workers blocked the node cannot go on.
+//! runtime has done something. The core goes on without it: nothing of a service holds up a core part.
+//!
+//! A service with threads of its own is judged all the time, and so is every core part, whatever its own runtime does: with
+//! all workers of that one blocked the node cannot go on.
 //!
 //! # What is told of a change
 //!
@@ -104,7 +106,6 @@ use std::time::Duration;
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::supervision::{ChildSpec, ChildState, Class, Heartbeat};
 use kelva_runtime::scan::Overran;
-use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tracing::field::display;
 use tracing::{error, info, warn};
@@ -115,10 +116,12 @@ pub use self::ending::{CoreFault, Exit};
 use self::pace::Pace;
 use self::service::Served;
 pub(super) use self::service::{End, Running, Service, Start};
-use self::wake::Wake;
+pub(super) use self::wake::Answers;
+use self::wake::Wakes;
 use super::codes::codes;
 use super::entries::{Entries, Telling};
 use super::journal::Journal;
+use super::runtimes::{CoreRuntime, ServiceRuntime};
 use super::start::is_asked;
 use super::timekeeping::{SharedWatch, Watch};
 use super::untold::Untold;
@@ -231,15 +234,16 @@ impl fmt::Debug for Supervisor {
 }
 
 impl Supervisor {
-    /// Starts one without a part, for a node that starts in `runtime`. `clock` tells it how late a look comes, and how
-    /// long a stop takes. `asked` tells it that a stop was asked for, and it takes `exit` when the node cannot go on.
+    /// Starts one without a part, for a node that starts on these two runtimes. `clock` tells it how late a look comes, and
+    /// how long a stop takes. `asked` tells it that a stop was asked for, and it takes `exit` when the node cannot go on.
     ///
     /// # Errors
     ///
     /// What the operating system says when it gives no thread.
     pub(super) fn start(
         clock: Clock,
-        runtime: Handle,
+        core: &CoreRuntime,
+        services: &ServiceRuntime,
         asked: watch::Receiver<bool>,
         exit: Exit,
     ) -> io::Result<Self> {
@@ -251,24 +255,24 @@ impl Supervisor {
         let (now, looks_now) = channel::<()>();
         let (is_there, looks) = watch::channel(());
         let (watched, by_clock, ends) = (Arc::clone(&children), clock.clone(), exit.clone());
-        let mut wake = Wake::of(runtime);
+        let mut wakes = Wakes::of(core, services);
         let look = move || {
             // It goes when the thread ends, also by a panic.
             let _is_there = is_there;
-            let mut answers = None;
+            let mut answers = Answers::default();
             loop {
                 let asked_to_look = looks_now.recv_timeout(LOOK);
                 match asked_to_look {
                     Ok(()) => {}
                     // The last one had the time of a whole look.
-                    Err(RecvTimeoutError::Timeout) => answers = Some(wake.has_run()),
+                    Err(RecvTimeoutError::Timeout) => answers = wakes.have_run(),
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
-                wake.send();
+                wakes.send();
                 let now = by_clock.now().monotonic();
                 let fault = {
                     let mut children = lock(&watched);
-                    children.runtime_answers = answers;
+                    children.answers = answers;
                     #[cfg(test)]
                     {
                         let is_of_its_own = asked_to_look.is_err() && children.stop.is_some();
@@ -301,7 +305,7 @@ impl Supervisor {
 
     /// Ends the process because the thread of the supervisor has ended. It is for the task of the node.
     pub(super) fn is_gone(&self) -> Infallible {
-        CoreFault::Unwatched.tell(None);
+        CoreFault::Unwatched.tell(Answers::default());
         self.exit.take(CoreFault::Unwatched)
     }
 
@@ -579,9 +583,8 @@ struct Children {
     /// How many looks of the stop the thread has made because a second had passed, and not because it was asked to.
     #[cfg(test)]
     own_looks_at_the_stop: u64,
-    /// Whether the runtime ran the [wake-up](wake) of the last look that had the time of a whole one after it. `None` before
-    /// the first of them.
-    runtime_answers: Option<bool>,
+    /// What the wake-ups tell of the runtimes.
+    answers: Answers,
     entries: Option<Entries>,
     /// Whether a step of the start can be under way.
     is_starting: bool,
@@ -669,9 +672,9 @@ impl Children {
         if let Some(stop) = &mut self.stop {
             stop.goes_on(passed, self.is_starting);
         }
-        let is_silent = self.runtime_is_silent();
+        let is_silent = self.service_runtime_is_silent();
         for child in &mut self.list {
-            let changes = if is_silent && child.waits_for_the_runtime() {
+            let changes = if is_silent && child.waits_for_the_service_runtime() {
                 [None; 2]
             } else {
                 if !child.is_started_again() && child.has_ended_unasked() {
@@ -695,21 +698,21 @@ impl Children {
         passed
     }
 
-    /// Whether the runtime does nothing for anybody, as far as the last wake-up tells.
-    fn runtime_is_silent(&self) -> bool {
-        self.runtime_answers == Some(false)
+    /// Whether the runtime of the services does nothing for anybody, as far as the last wake-up tells.
+    fn service_runtime_is_silent(&self) -> bool {
+        self.answers.services == Some(false)
     }
 
     /// Looks at the starts that go on, `passed` after the last time, and begins those that are due. Once the node stops
     /// nothing is started, and what a start still hands over is dropped.
     fn look_at_the_starts(&mut self, passed: Duration, now: MonotonicTime) {
-        let is_silent = self.runtime_is_silent();
+        let is_silent = self.service_runtime_is_silent();
         for child in &mut self.list {
             if self.stop.is_some() {
                 child.served.iter_mut().for_each(Served::start_no_more);
                 continue;
             }
-            if is_silent && child.waits_for_the_runtime() {
+            if is_silent && child.waits_for_the_service_runtime() {
                 continue;
             }
             let change = child.look_at_the_start(passed, now);
