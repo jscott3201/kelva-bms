@@ -1,6 +1,5 @@
 //! What is counted when the journal cannot give everything, and in a journal that is long.
 
-use std::cell::Cell;
 use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::Instant;
@@ -46,22 +45,22 @@ fn a_start_whose_entry_is_damaged_or_gone_counts() {
     }
 }
 
-/// Four starts, of which some are gone. Whether a run has left something else does not matter: the numbers say how many there
-/// were, also before the first one that is left and before this one, which knows its own number.
+/// Five starts, of which some are gone and one may be damaged. Whether a run has left something else does not matter: the
+/// numbers say how many there were, also before the first one that is left and before this one, which knows its own number.
 #[test]
 fn as_many_starts_are_counted_as_the_numbers_say_however_many_of_them_are_gone() {
-    for gone in [
-        &[1][..],
-        &[1, 2],
-        &[0, 1],
-        &[0, 1, 2],
-        &[3],
-        &[2, 3],
-        &[0, 1, 2, 3],
+    for (gone, damaged) in [
+        (&[1][..], Some(3)),
+        (&[1, 2], None),
+        (&[1, 2], Some(3)),
+        (&[0, 1, 2], None),
+        (&[4], None),
+        (&[2, 3, 4], None),
+        (&[0, 1, 2, 3, 4], None),
     ] {
         for notes in [false, true] {
             let mut house = House::new();
-            for _ in 0..4 {
+            for _ in 0..5 {
                 house.start();
                 if notes {
                     house.note();
@@ -71,7 +70,10 @@ fn as_many_starts_are_counted_as_the_numbers_say_however_many_of_them_are_gone()
             for start in gone {
                 house.lose(house.starts[*start].0);
             }
-            assert_eq!(house.look(), all_of(4, 0), "{gone:?} {notes}");
+            if let Some(start) = damaged {
+                house.damage(house.starts[start].0);
+            }
+            assert_eq!(house.look(), all_of(5, 0), "{gone:?} {notes}");
         }
     }
     // A gap that no node has made is no more than there can be.
@@ -211,23 +213,20 @@ fn three_starts_that_were_found_before_an_error_of_the_disk_are_three_and_the_lo
     }
 }
 
-/// No index of a store says that today. The look has to come to its end all the same, and without a panic.
+/// No index of a store says that today. The look ends there all the same, and without a panic.
 #[test]
-fn a_journal_that_does_not_go_back_ends_the_look() {
-    let how = Damage::Unreadable;
-    for sequence in [i64::MIN, -1, 0, 7, 8, i64::MAX] {
-        let mut counted = Counted::THIS_START;
-        let asked = Cell::new(0);
+fn a_damaged_entry_that_is_not_further_back_ends_the_look() {
+    // The entry of this start is 8, and that of the one before it is 7.
+    for before_it in [i64::MIN, -1, 0, 7, 8, i64::MAX] {
         let start_up_to = |up_to| {
-            asked.set(asked.get() + 1);
-            assert!(asked.get() < 10, "it goes round");
-            let sequence = if up_to == 6 { sequence } else { 7 };
+            let sequence = if up_to == 6 { before_it } else { 7 };
+            let how = Damage::Unreadable;
             Err(NoEntry::Damaged(Broken { sequence, how }))
         };
-        // The entry of this start is 8, and that of the one before it is 7.
-        let ended = counted.go_back((2, 8), start_up_to, |_| Ok(None));
-        assert!(matches!(ended, Err(NoEntry::Store(_))), "{sequence}");
-        assert_eq!(counted.when(true), None);
+        let mut counted = Counted::THIS_START;
+        let ended = counted.go_back((3, 8), start_up_to, |_| Ok(None));
+        assert!(matches!(ended, Err(NoEntry::Store(_))), "{before_it}");
+        assert_eq!((counted.starts, counted.when(true)), (2, None));
     }
 }
 

@@ -429,7 +429,11 @@ fn a_start_number_that_comes_twice_counts_twice() {
     house.start();
     house.numbers_begin_again();
     house.start();
+    house.note();
     house.start();
+    assert_eq!(house.look(), all_of(4, 0));
+    // One after that is gone, and the numbers do not say so. What it has left does.
+    house.lose(house.starts[2].0);
     assert_eq!(house.look(), all_of(4, 0));
 }
 

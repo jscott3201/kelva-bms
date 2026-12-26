@@ -20,8 +20,10 @@
 //! # What cannot be read
 //!
 //! A start whose own entry is damaged counts, and adds no time. So does one whose entry is gone, or is not in the index by kinds.
-//! The numbers of the starts on both sides say how many of them there are, because each number is
-//! [given](kelva_base::store::start::raise) in one change with the entry of its start. The first start has 1, so the numbers also say it of what was before the oldest entry.
+//! The numbers of the starts on both sides say how many of them there are. The count rests on this: a number is
+//! [given](kelva_base::store::start::raise) in one change with the entry of its start and nowhere else, so neither a start that is
+//! refused nor a step of the command line uses one up. The first start has 1, so the numbers also tell what was before the
+//! oldest entry. That holds until the journal can be pruned (AIO-270), which then has to give the look a lowest start number.
 //!
 //! The numbers begin again when somebody takes the counted starts out of the store. Between the last start before that and the
 //! first one after it, only what is left of a lost start shows it: the last entry before a start is then of another run than
@@ -236,7 +238,7 @@ impl Counted {
             }
             self.add(1);
             self.across_reboots += u32::from(is_after_a_reboot);
-            before = below(before, start.sequence)?;
+            before = start.sequence;
             (number, damaged) = (start.start, 0);
             later = Some(start);
         }
@@ -244,7 +246,7 @@ impl Counted {
     }
 }
 
-/// The number of the entry to go on from. So the look always comes to its end, whatever a damaged index says.
+/// The number of the damaged entry to go on from. So the look only goes back, whatever a damaged index says.
 fn below(before: u64, sequence: u64) -> Result<u64, StoreError> {
     if (1..before).contains(&sequence) {
         return Ok(sequence);
