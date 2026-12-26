@@ -431,14 +431,15 @@ itself:
 | A core fault, ending the process from inside; the node's own restart for frozen services, with the same exit code; and a stop that is not done after four minutes | Kept and checked at the next start (question 1) |
 | A stop for an update (console request) | Kept and checked at the next start (updater note) |
 | A stop for a restore or a rollback (console request) | Released, paced, as at a planned shutdown: the restored or rolled-back ledger replaces the running one (updater note) |
-| A stop for a return (console request) | Claims that this build placed since the switch are released, paced; the others are kept (updater note) |
+| A stop for a return (console request) | Claims whose value was sent since the switch are released, paced; the others are kept. In the window of a restore or a rollback all are released (updater note) |
 | A stop signal: `systemctl stop`, a host shutdown or reboot, a package removal or an upgrade that bypasses the updater | The planned shutdown of command authority: automation claims are released, paced, before exit; operator overrides are listed and released, except those a person chose to leave when stopping through the node |
 
 For a restore or a rollback the updater goes on only when the node tried to release every claim, which the node's `end`
 line says ("The start log"). Command authority can hang, or have more claims than fit into its limit, and the stop still
 finishes inside its four minutes. In every such case the updater abandons the act before the swap, so the store that
 knows these claims stays, and the node checks them at its next start. A claim that was tried and is left on a device
-which does not answer does not hold the act up: the next start lists it as an orphan.
+which does not answer does not hold the act up: the next start takes it in as a claim that is ending and tries again
+([`node-updater.md`](node-updater.md), "The claims of the replaced store").
 
 So a bare stop releases, as command authority asks and as v0.1 does for automation; what changes from v0.1 is that a
 person's override survives a planned restart and a self-restart, and a person stopping through the node may leave
@@ -563,8 +564,8 @@ rules hold for it:
   new store there, and a restore that is under way still keeps that store closed. Without such a unit it says that it could not look for claims.
 - **In the health window of an update it releases nothing,** because the updater goes back to the build before, and that build goes
   on with the claims. The node knows the window by the updater's file `/run/kelva-updater/window.json`
-  ([node-updater.md](node-updater.md), "The health window"; AIO-271, v0.12, since there is no updater before). A claim that the new build itself has made in the window is then
-  treated as after a crash of that build: its value is listed as an orphan. After the window, and at the start that a return
+  ([node-updater.md](node-updater.md), "The health window"; AIO-271, v0.12, since there is no updater before). What the new build itself has sent in the window is then
+  treated as after a crash of that build: the build that comes back releases it. After the window, and at the start that a return
   makes, the start does release: nobody else would.
 
 From v0.6 on, the service unit therefore must not check the file or the site before the node starts
@@ -788,7 +789,7 @@ stated time with claims kept, also when the part holds its lock; that a stop ask
 limits; and that a restart loop ends in a restricted start. Named scenarios: a service closure-free write cannot hold the
 lock past the guard; an abandoned writer that wakes is refused by its generation;
 a slow commit of a service keeps its answer and trips nothing; a slow change of a core part stops nothing; a stop
-signal releases automation while a planned restart and a console stop keep every claim and a return stop releases only what the new build placed; a restricted start releases before collection starts; a driver
+signal releases automation while a planned restart and a console stop keep every claim and a return stop after an update releases only what was sent since the switch; a restricted start releases before collection starts; a driver
 that panics in the sweep leaves the other networks released; a power cut, a torn line and a full disk do not trip a
 restricted start; a suspended host is not read as every core child stalled; the heartbeat object stops with the ping; one blocked worker,
 on either runtime, stops no timer; every service worker blocked leaves claims, frames and releases running, and the API
