@@ -5,7 +5,6 @@
 //! [holds the frames](Building::hold_the_frames) and lets them run one by one. What waits for a time of its own, such as a
 //! writer that leaves a busy store alone for a second, does not go on while the clock stands.
 
-use std::fs::File;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -66,17 +65,17 @@ impl Building {
         *lock(&self.kernel) = Some(kernel_clock(true));
     }
 
-    /// Nothing synchronises the clock any more, and a person sets the time of day back. The boot clock goes on as before, and
-    /// the frames of the rule by it.
+    /// Sets the time of day back. The boot clock goes on as before, and the frames of the rule by it. From now on the kernel
+    /// says whether its clock is synchronised: it is not when a person has set it.
     ///
     /// Whoever asks the kernel waits until both have happened, so no look of the node comes between them.
-    pub fn is_set_back(&self, by: Duration) {
+    pub fn is_set_back(&self, by: Duration, is_synchronised: bool) {
         let mut kernel = lock(&self.kernel);
         let mut pace = lock(&self.pace);
         let civil = self.clock.clock().now().civil();
         self.clock.set_civil(civil - by);
         pace.next_frame -= by;
-        *kernel = Some(kernel_clock(false));
+        *kernel = Some(kernel_clock(is_synchronised));
     }
 
     /// Lets time pass until `look` gives something. How many frames that takes is a matter of the machine, so go on from
@@ -175,17 +174,12 @@ impl Building {
         lock(&self.pace).is_unrecorded = !is_so;
     }
 
-    /// Kills the node that runs, as far as that can be done to a part of this process: nothing of it is stopped in order. It
-    /// is over when it has let go of its store. The clock stands from now on until the next one has started.
-    pub async fn kill(&mut self) {
+    /// Kills the node that runs, as far as that can be done to a part of this process: nothing of it is stopped in order. The
+    /// locks of its store go with it, so the next one can start at once. The clock stands until then.
+    pub fn kill(&mut self) {
         self.clock_is_kept();
         self.running.take().expect("a node runs");
         drop(lock(&self.pace).node.take());
-        let mut path = self.store().into_os_string();
-        path.push(".lock");
-        let lock = File::open(path).unwrap();
-        let is_free = async || lock.try_lock().ok();
-        self.until("the store of the killed node", is_free).await;
     }
 
     /// Whether the slot of the node on the fan holds it on.
@@ -222,7 +216,7 @@ impl Building {
     /// Has a person command the fan on, until somebody releases it. Gives the answer of the API.
     ///
     /// When the disk takes longer than the node waits for it, the node sends nothing and says to ask again with the same key.
-    /// This does so.
+    /// This does so. Every other refusal is the answer, whatever it says of asking again.
     pub async fn command_the_fan(&self, key: &str) -> (u16, Json) {
         let body = json!({
             "value": {"kind": "boolean", "boolean": true},
@@ -234,7 +228,9 @@ impl Building {
         );
         let is_answered = async || {
             let (status, answer) = self.post(&head, &body).await;
-            let is_to_ask_again = status == 503 && answer["ask_again_with"] == "same_key";
+            let is_to_ask_again = status == 503
+                && answer["code"] == "storage_not_known"
+                && answer["ask_again_with"] == "same_key";
             (!is_to_ask_again).then_some((status, answer))
         };
         self.until("an answer to the command", is_answered).await

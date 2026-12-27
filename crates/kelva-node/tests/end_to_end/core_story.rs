@@ -37,6 +37,7 @@ const PERIOD: Duration = Duration::from_secs(5);
 
 const ANSWERED: &str = "faults.rule.answered";
 const PART_CHANGED: &str = "node.part.changed";
+const STEPPED: &str = "node.clock.stepped";
 const TRUST_CHANGED: &str = "node.clock.trust_changed";
 
 fn is_clear(answer: &Answer) -> bool {
@@ -153,8 +154,8 @@ impl Story {
         assert_eq!(self.building.writes(), writes);
     }
 
-    /// Stops the node in order. It has run every frame that was due, and each of them at its instant: the log says how many
-    /// began within a hundredth of the period, and that no other did.
+    /// Stops the node in order. No frame was lost: the log has as many as were due. It says that none was late as well, but
+    /// that proves nothing here, because the clock stands until a frame has run.
     async fn stop(&mut self) {
         self.moment();
         self.stops.extend(self.moments.last());
@@ -238,7 +239,7 @@ impl Story {
                 format!(": {}, claims left {}", it["cause"], it["claims_left"])
             }
             "model.revision.published" => format!(": {} {}", it["site_revision"], it["classes"]),
-            "node.clock.stepped" => format!(": {} by {} ms", it["direction"], it["amount_ms"]),
+            STEPPED => format!(": {} by {} ms", it["direction"], it["amount_ms"]),
             TRUST_CHANGED => {
                 let trusted = |side: &str| it[side]["trusted"].clone();
                 format!(
@@ -424,7 +425,7 @@ async fn the_core_goes_on_while_its_services_die_and_the_journal_keeps_its_order
     story.still_holds(&claim, writes).await;
 
     // A person sets the clock back by an hour while nothing synchronises it. After that the fan proves again.
-    story.building.is_set_back(HOUR);
+    story.building.is_set_back(HOUR, false);
     let is_lost = |it: &Json| it["after"]["trusted"] == false;
     story.until_an_entry(TRUST_CHANGED, is_lost).await;
     story.building.until_the_next_frame().await;
@@ -455,7 +456,7 @@ async fn the_core_goes_on_while_its_services_die_and_the_journal_keeps_its_order
         "1 node.process.stopped: asked, claims left 0",
     ];
     is_told_as(&entries, &story, &what_happens);
-    let is_the_step = |two: &&[StoredEntry]| &*two[1].kind == "node.clock.stepped";
+    let is_the_step = |two: &&[StoredEntry]| &*two[1].kind == STEPPED;
     let around = entries.windows(2).find(is_the_step).unwrap();
     assert!(around[1].civil < around[0].civil, "{around:?}");
 
@@ -475,7 +476,11 @@ async fn the_core_goes_on_while_its_services_die_and_the_journal_keeps_its_order
 #[tokio::test(start_paused = true)]
 async fn the_next_node_goes_on_with_what_the_last_one_left_and_says_what_it_does_not_go_on_with() {
     let mut story = Story::begin().await;
-    story.until_it_says("clear", is_clear).await;
+    let is_answered = |it: &Json| it["answer"] == "clear";
+    story.until_an_entry(ANSWERED, is_answered).await;
+    // What synchronises the clock sets it back by an hour, so the node trusts it as before.
+    story.building.is_set_back(HOUR, true);
+    story.until_an_entry(STEPPED, |_| true).await;
     // So the last answer of this node is later than its last event.
     story.building.until_the_next_frame().await;
 
@@ -495,7 +500,7 @@ async fn the_next_node_goes_on_with_what_the_last_one_left_and_says_what_it_does
     for has_a_setpoint in [true, false] {
         story.building.until_the_next_frame().await;
         story.moment();
-        story.building.kill().await;
+        story.building.kill();
         story.building.site.has_a_setpoint = has_a_setpoint;
         story.start_after(SECOND).await;
         story.until_it_has_begun_anew().await;
@@ -516,10 +521,12 @@ async fn the_next_node_goes_on_with_what_the_last_one_left_and_says_what_it_does
     let entries = story.ends();
     let what_is_left = [
         "1 faults.rule.answered: +20 s, 1.2 inputs_back: clear",
+        "1 node.clock.stepped: back by 3600000 ms",
         "1 faults.rule.stopped: last answer right before stop 1",
         "1 node.clock.trust_changed: true to true synchronised",
         "1 node.process.stopped: asked, claims left 0",
-        // Its first frame has no answer, because nobody watched the time before it.
+        // It is earlier than most of the entries before it say, and the rule goes by the boot clock. Its first frame has no
+        // answer, because nobody watched the time before it.
         "2 node.process.started: stopped",
         "2 faults.rule.answered: +5 s, 2.1 restored (restored after 5s): not_evaluated restarted",
         "2 faults.rule.answered: +10 s, 2.1 restored (restored after 5s): clear",

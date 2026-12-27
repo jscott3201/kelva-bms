@@ -38,7 +38,8 @@
 //!
 //! The module `faults` is there with the feature `fault-injection`, which a crate of the node enables in its
 //! `[dev-dependencies]` only. With it a test makes a part panic, stall or block where it marks. It finds the part by its
-//! [name](Heartbeat::of), also when that is started again. The gate refuses the feature anywhere else, and in the build of each binary that a site runs.
+//! [name](Heartbeat::of), also when that is started again. The gate refuses the feature anywhere else, and in the build of
+//! each binary that a site runs.
 //!
 //! # The figures of a service
 //!
