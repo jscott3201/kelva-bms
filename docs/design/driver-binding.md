@@ -203,20 +203,6 @@ The protocol address lives in its own table per protocol, so each column is type
 
 The semantic model (AIO-9) is an overlay on this table. Equipment has points by reference to the point id. A point can exist, be collected and be trended with no equipment attached, and moving a value never needs the model.
 
-### When a number is taken
-
-A point that declares a unit takes a number only when the unit of that number is known (design lead, 2026-12-27, AIO-631 and AIO-633). The value is kept in the point’s own unit, so there are two ways to know: the device says it, or a person has stated on the point that this device gives the value in the point’s unit. The statement has the person and the time, or the digest of the node file where the file is the author. It names no unit of its own, because a value is converted at a binding only.
-
-| What the device says about the unit | Nobody stated it | Stated on the point |
-| --- | --- | --- |
-| The point’s unit | ok | ok, without the flag |
-| The difference counterpart of that unit | ok for a point that is a difference, otherwise bad | The same |
-| Another unit, or a code that the register does not have | bad | bad: the device contradicts the statement |
-| The object has no such property, or the driver does not ask for one here | bad | ok, with the flag “unit stated, not read” |
-| Its answer about the unit was another refusal, passed over it or could not be decoded | bad | bad |
-
-Each reading is judged alone, because a device can be replaced or updated between two reads. So a device that begins to name its unit takes the flag away, and one that names another unit takes the value away. A value that is no number, and a point that declares no unit, need none of this; a statement on a point without a unit is refused. The statement belongs to the point and not to a binding: two bindings could state different things about one device.
-
 ### Settings come down in layers
 
 Poll classes, request budgets, timeouts and COV choices are set on the network, may be overridden on the device, and may be overridden again on the point. Most sites set them once per network.
@@ -328,6 +314,20 @@ Values flow up from drivers through the point service to every consumer. Writes 
 3. It goes on from its place, and passes over an entry whose number is not higher than the one that the table gave for that point.
 
 Every change has a number, taken in the same step that changes the table and the stream, and the table keeps the number of each point’s last change. The order matters. A reader that reads the table first and then takes its place misses what changed in between for good, and one that leaves out the last rule goes back to an older value for a moment. The stream holds 8,192 entries, more than one read of all 5,000 points of the edge class. It is in memory only. A place names the start of the node, so one from an earlier start is told that it lost an unknown number of entries.
+
+### When a number is taken
+
+A point that declares a unit takes a number only when the unit of that number is known (design lead, 2026-12-27, AIO-631 and AIO-633). The value is kept in the point’s own unit, so there are two ways to know: the device says it, or a person has stated on the point that this device gives the value in the point’s unit. The statement has the person and the time, or the digest of the node file where the file is the author. It names no unit of its own, because a value is converted at a binding only.
+
+| What the device says about the unit | Nobody stated it | Stated on the point |
+| --- | --- | --- |
+| The point’s unit | ok | ok, without the flag |
+| The difference counterpart of that unit | ok for a point that is a difference, otherwise bad | The same |
+| Another unit, or a code that the register does not have | bad | bad: the device contradicts the statement |
+| The object has no such property, or the driver does not ask for one here | bad | ok, with the flag “unit stated, not read” |
+| Its answer about the unit was another refusal, passed over it or could not be decoded | bad | bad |
+
+Each reading is judged alone, because a device can be replaced or updated between two reads. So a device that begins to name its unit takes the flag away, and one that names another unit takes the value away. A value that is no number, and a point that declares no unit, need none of this; a statement on a point without a unit is refused. The statement belongs to the point and not to a binding: two bindings could state different things about one device.
 
 ### The boundary with the runtime host
 
