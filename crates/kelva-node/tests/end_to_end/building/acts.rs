@@ -22,8 +22,10 @@ use tokio::time::sleep;
 
 use super::{Building, STEP, ask, fan, lock, status};
 
-/// How long anything may take in real time that the test waits for.
-const LONG: Duration = Duration::from_secs(30);
+/// How long anything may take in real time that the test waits for. The longest is an entry that the node holds back for a
+/// minute after the last one of its kind. That takes ten seconds, and has taken over thirty on a machine that had far too
+/// much to do.
+const LONG: Duration = Duration::from_secs(60);
 
 /// How long before a frame the clock stands when a test holds the frames.
 pub(super) const BEFORE_A_FRAME: Duration = Duration::from_millis(500);
