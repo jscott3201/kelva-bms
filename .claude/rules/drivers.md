@@ -51,7 +51,8 @@ wins: tell the lead so this file is corrected.
   reads as offline or replaced; then the driver searches for it, and follows after two looks that agree.
 - Behind one router one confirmed request is out at a time, for all devices there. Offline after 9 s and "asked again
   within the longest wait" hold on the node's own network only. One order and one search at a time for each remote
-  network; never add a confirmed request to a device there that is known to be silent.
+  network; never add a confirmed request to a device there that is known to be silent, but for the search once
+  another address has answered.
 - A crash, a failed link or an ended receive side marks the points down, `DriverFailed`; only a hang leaves them to go stale.
 - A replaced or changed device suspends its bindings and automation writes until a person confirms or the known
   device is back; the mark is on the device's row and outlives a start. While another device answers at the address,
