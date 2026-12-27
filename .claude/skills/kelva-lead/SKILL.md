@@ -32,19 +32,22 @@ version that is being built, "Between versions").
 
 ## Brief and start
 
-1. Take a Ready issue whose blockers are done. Read its text, its comments and the design note, the
-   note first: an issue can promise more than its note.
+1. Take the next issue whose blockers are done: a Ready one, or in v0.3 and v0.3.1 one that carries
+   `Shaped`, once the owner's go for that release stands. Read its text, its comments and the design note,
+   the note first: an issue can promise more than its note.
 2. Check every premise at the current tip and write it down with file and line. Correct a wrong path,
    name or number in the issue's text. Anything else that is false, or that the issue and the note tell
    differently, is a question to the design lead (`Needs design`), and so is a decision that only a
    comment holds, unless it is the owner's: that one goes into the text word for word. A brief settles
    nothing about what a piece delivers.
 3. Have it counted before anybody writes code, by an agent that only reads: the lines of product, tests and
-   documents for each part of the issue, and each sentence of the issue that is not true of the code. Tests
-   came out about half as large again as counted, so give the raw figure and the one with that correction.
-   A piece goes to the design lead and the owner before it is built when it is much larger than its issue
-   says, and always when it is past 3,000 lines. The limit in the brief is a little above the corrected
-   figure.
+   documents for each part of the issue, with every way out of a failure, and each sentence of the issue that
+   is not true of the code. Tests came out about half as large again as counted, so give the raw figure and
+   the one with that correction. The count goes into "Expected size" of the issue. A piece goes to the design
+   lead and the owner before it is built when it is much larger than its issue says, and always when it is
+   past 3,000 lines, tests included: it is cut first. The limit in the brief is a little above the corrected
+   figure. In v0.3 and v0.3.1 you then make the issue Ready yourself and take `Shaped` off (owner,
+   2026-12-27; `docs/agents/README.md`, "Which specialists run when").
 4. Compare the files it will change with those of the running streams ("Rules for running three at
    once").
 5. Write `_brief/AIO-n.md` from the template beside this file, `brief.md`.
