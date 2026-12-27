@@ -430,7 +430,7 @@ These lines were proposed to the design lead; rows marked with a question wait f
 | Comment on AIO-68: write the trait as contract revision 1 with three halves, a manifest generated from types, and time from the clock port | Kelva drivers, v0.1 | 4, 10, 12 |
 | New: conformance kit (device double contract, the twelve scenarios, status and unit goldens, paused-clock runs) with the BACnet simulator of AIO-74 | Kelva drivers, v0.3.1 | 5, 9, 10 |
 | New: driver manifest and capability registry; workspace and import read schemas from it | Kelva drivers, v0.3 (manifest), v0.3.1 (registry) | 2, 4 |
-| Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.3 (state reasons, request cause), v0.3.1 (exchange log, passive evidence) | 3 |
+| Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.3 (state reasons, request cause and accounts), v0.3.1 (exchange log, passive evidence) | 3 |
 | Diagnostics seam part 2 (frame tap, tool declarations generating catalog operations, jobs): taken from the toolbox note’s Linear lines; not repeated here | Kelva drivers, v0.7 | 3 |
 | Comments on AIO-84, AIO-92, AIO-133, AIO-134, AIO-192 and AIO-173: build as declared capabilities | As they are | 2 |
 | New: one outbox for push deliveries, before AIO-153 and AIO-98; comments on AIO-153, AIO-98, AIO-135 | Site services, v0.9 | 7 |

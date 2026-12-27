@@ -59,8 +59,10 @@ two at most (owner, 2026-12-22). No release starts straight after the one before
 deep review of what was built and a check of the plan ahead, and then the owner's go (owner, 2026-12-25).
 Until that go no issue of the next release is made Ready, also when it carries `Shaped`. After it, the build
 lead makes the issues of v0.3 and v0.3.1 Ready itself, each once it carries `Shaped` and has been counted from
-the files (owner, 2026-12-27). The go for v0.3 is given: it starts when the fixes that it needs from the
-BACnet stack are merged and tested (owner, 2026-12-27, AIO-1260). A release holds at most about 120,000
+the files, product code and tests apart. Above 3,000 counted lines it is cut first (owner, 2026-12-27). The go
+for v0.3 is given: it starts when the fixes that it needs from the BACnet stack are merged and tested and the
+design notes have moved into Linear (owner, 2026-12-27, AIO-1260 and AIO-489). v0.3.1 is not open yet: it waits
+until v0.3 is closed (AIO-515) and has had its own review (AIO-1291). A release holds at most about 120,000
 counted lines, tests included (design lead, 2026-12-27): the issues of v0.2 came out at about twice their
 estimates, mostly because tests and failure paths had not been counted.
 A slot switches specialist when its lane runs dry; the lead keeps the queue. Where a lane that owns
@@ -225,7 +227,8 @@ How the two keep in step:
   number at once and no check holds, such as the prefixes and the acceptance cases of the settings.
 - **`Shaped` in Backlog** means that the text is final, the note it needs is merged, and the issue
   waits only for the issues that block it. When the last of them merges and its release is open,
-  whichever lead sees it moves the issue to Ready and takes the label off.
+  whichever lead sees it moves the issue to Ready and takes the label off. In v0.3 and v0.3.1 only the build
+  lead does that, once it has counted the issue (“Which specialists run when”).
 - **While a design pull request is open,** the issue names it in one line, and that text is the
   intended note.
 - **The scope of an issue does not change under its builder.** A change is a comment with
