@@ -58,10 +58,12 @@ Preflight, Apply, Watch**, on the web workspace, the `kelva` tool and the consol
 `release.yml`, started by a release tag, does these steps in order. It signs in its own job steps, never through a
 reusable workflow, because a reusable workflow would put that workflow's ref in the certificate instead.
 
-1. **Tag.** Only the owner may create `v*` tags, and a tag ruleset forbids moving or deleting them (AIO-590).
+1. **Tag.** The lead creates the `v*` tag (owner, 2026-12-26), by the steps of [`release.md`](../release.md). One tag
+   ruleset lets only a repository administrator create such a tag, and another forbids moving or deleting one (AIO-590).
    Immutable releases are switched on for the repository.
 2. **Approve.** The job waits in the protected environment `release` for the owner's approval (decided). Nothing
-   else may use that environment.
+   else may use that environment. The owner gives it, also when the lead has created the tag: until then nothing is
+   built, signed or published.
 3. **Build** on GitHub-hosted runners only, x86\_64 and arm64 natively: `--locked`, the toolchain from
    `rust-toolchain.toml`, the web workspace from its lockfile with install scripts off, `SOURCE_DATE_EPOCH` from the
    tag's commit, path prefixes remapped, `cargo-auditable` on.
