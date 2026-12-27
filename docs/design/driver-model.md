@@ -199,7 +199,7 @@ Every driver describes itself in one manifest. A compiled-in driver’s manifest
 | Collection modes | Poll, subscribe with lease, unsolicited, each with its silence rule | Point service, health |
 | Write model | Slotted, virtual array, or none; the slot or level set | Command authority, level table |
 | Status mapping | Protocol status to quality and device flags | Intake; conformance goldens |
-| Unit mapping | Protocol unit codes to the closed unit list | Import, binding checks |
+| Units | Whether the protocol names a unit, and in which code list. The mapping to the closed unit list is the unit register’s, not the driver’s (AIO-671) | Import, binding checks |
 | Request costs | Request kinds, their weight, outstanding requests per device | Budgets, the enable-time plan check |
 | Capabilities | As above | Services |
 | Diagnostic tools | Each tool’s inputs, what it sends, its class and cost | API catalog, MCP, workspace |
@@ -241,7 +241,7 @@ Command authority already requires an on-site test write with a read back before
 ### Requests, budgets and time
 
 - **Every request carries its cause and principal**: collection, command authority, or diagnose with the person or agent behind it. Each cause has its own account in the network’s budget. The diagnose share of a network’s rate is capped, a quarter as a starting guess to measure. The cap, the tool classes’ defaults at a site with a BMS and every pacing value are site settings with these as defaults, changeable at run time by an integrator.
-- **The node owns the budget**; the driver declares request costs. For a protocol that answers one request at a time, Modbus first, the cost is wire time and the budget is the endpoint’s time ([driver-binding.md](driver-binding.md), “Modbus”); the percentages below apply to that share. A plan that does not fit is refused with the numbers at the publish that would enable it (AIO-8). The check runs on every publish that changes what a network collects (owner decision of 2026-12-21, AIO-869): the publish plan shows each changed network's request rate now and after the change against its budget, by cause; from 85 % of the budget it warns; above 100 % the publish is refused with a typed error that names the points and poll classes that take it over and what would bring it back under. No role overrides the refusal: the way through is to change the plan or the budget. The overload rule that stretches the slow class stays for load the plan could not foresee, such as a slow device, and is never the way a known over-budget plan runs.
+- **The node owns the budget**; the driver declares request costs. For a protocol that answers one request at a time, Modbus first, the cost is wire time and the budget is the endpoint’s time ([driver-binding.md](driver-binding.md), “Modbus”); the percentages below apply to that share. A plan that does not fit is refused with the numbers at the publish that would enable it (AIO-8). The check runs on every publish that changes what a network collects (owner decision of 2026-12-21, AIO-869): the publish plan shows each changed network's request rate now and after the change against its budget, by cause; from 85 % of the budget it warns; above 100 % the publish is refused with a typed error that names the points and poll classes that take it over and what would bring it back under. No role overrides the refusal: the way through is to change the plan or the budget. The overload rule that stretches the slow class stays for load the plan could not foresee, such as a slow device, and is never the way a known over-budget plan runs, with one exception: a network that is above its budget when the node starts, because a cost changed with a new version, is collected all the same, reads degraded, and has to be brought under with the next publish that changes it (AIO-1313).
 - **Drivers read time only from the node’s clock port** (AIO-244). For the BACnet driver this is already true through Tokio’s clock, which the bench can pause; for a step function it is the time that comes with each event. The conformance kit runs every driver on a paused clock (gap 10).
 
 ## Diagnostics in the contract
@@ -334,7 +334,7 @@ The acceptance suite of AIO-8 becomes a kit in kelva-drivers that any driver, bu
 | --- | --- |
 | Device double contract | What every simulator must let a test do: answer, go silent, restart, be replaced by another device at the same address, move, answer slowly, return a wrong type, return out of range, refuse a subscription, report a full subscription table, apply a write and then time out, hold another writer’s value |
 | Protocol-neutral scenarios | Written once against the contract, run for every driver: the list below |
-| Per-protocol goldens | Status mapping (each protocol status to quality and flags), unit mapping, address round trips through the schema, compared byte for byte |
+| Per-protocol goldens | Status mapping (each protocol status to quality and flags) and address round trips through the schema, compared byte for byte. Unit codes are held with the unit register |
 | Decoder fuzzing | Every decoder the driver uses is fuzzed for hostile input: bounded memory and time, typed refusals, no panic (repository rule 2). The stacks own their own fuzzing; the kit checks the driver’s adapter layer |
 | Recorded exchanges | Captures from real sites, with addresses and names replaced, replayed as regression tests. The toolbox’s exported captures feed this |
 | Lockstep run | The same scenarios on the bench’s in-memory segment, so two runs give the same trace (AIO-212) |
@@ -346,7 +346,7 @@ The acceptance suite of AIO-8 becomes a kit in kelva-drivers that any driver, bu
 3. A scan sends nothing outside its stated scope.
 4. The request budget holds under a full collection plan, and the diagnose share stays under its cap while a survey runs.
 5. A driver or device restart loses no claim and invents no value; every point is never read, or down, until a fresh sample arrives.
-6. A replaced device’s points go down, no write goes to it, and its bindings and automation writes are suspended until a person confirms it.
+6. A replaced device’s points go down, no write goes to it, and its bindings and automation writes are suspended until a person confirms it. When the known device is back, its bindings act again by themselves and automation writes still wait for a person.
 7. A write that times out is not sent again; the driver reads to find the outcome.
 8. A release leaves a value the driver did not write untouched.
 9. A point with write model “none” offers no write call.
@@ -354,7 +354,9 @@ The acceptance suite of AIO-8 becomes a kit in kelva-drivers that any driver, bu
 11. The driver reads time only from the clock port: the same scenario on a paused clock gives the same trace twice.
 12. Each declared capability passes its own scenarios, for example a history backfill that resumes from its cursor after a restart without duplicates.
 
-The kit records the result in the manifest’s conformance field. A plugin is installed only with a passing result for the node’s contract revision.
+A behaviour that a protocol does not have makes a scenario “not applicable”, with the reason; that is not a pass that nobody looked at. Each scenario comes with a driver that is broken on purpose and must fail it. The part of scenario 4 about surveys joins with the first survey (AIO-307).
+
+The kit records the result in the manifest’s conformance field, for one revision of the contract. The gate writes and compares it; nobody writes “passed” by hand (design lead, 2026-12-27, AIO-668). The registry lists a capability only when the driver registered a handle for it and has that result (AIO-673). A plugin is installed only with a passing result for the node’s contract revision.
 
 ## How a new protocol slots in
 
@@ -363,7 +365,7 @@ A new protocol is a crate that fills in the model; nothing above kelva-drivers c
 1. **Choose the route.** Gateway, API-fed network, compiled-in driver, or (once the loader exists) plugin.
 2. **Choose the stack.** Rust, a licence `cargo deny` accepts under the node’s policy (Kelva rule 12), an I/O-free core where one exists.
 3. **Write the address and settings types.** The manifest’s schemas are generated from them.
-4. **Declare the rules**: status and unit mapping, collection modes with their silence rules, the write model, request costs, discovery scopes.
+4. **Declare the rules**: status mapping and the code list of its units, collection modes with their silence rules, the write model, request costs, discovery scopes.
 5. **Write the simulator** against the device double contract.
 6. **Pass the conformance kit**, then declare capabilities and diagnostic tools and pass their scenarios.
 7. **Add device profiles** for common devices, and ask the ontology for a reference term if the protocol needs one.

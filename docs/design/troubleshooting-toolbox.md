@@ -116,15 +116,27 @@ A site can promote any network or device counter to a node health point (AIO-130
 
 Every request a driver sends and what came back is one record in a bounded ring per network: time, device, cause (collection, command authority, or diagnose with the principal), service or function code, the protocol’s transaction id, sizes, round trip, outcome (answered, error with its class and code, reject, abort, timeout, NAK) and, while a capture runs, the frame number. Guess for the size: 10,000 records a network, with the last 32 per device kept even after the ring rolls, about 2 MB a network. The log is lost at restart; that is acceptable because its purpose is the last hours, and transitions that matter are recorded as health events.
 
-For BACnet the record comes from the stack's request records (RB-3136), installed on the client and read through `bacnet-ops`, which adds the account a call ran under and the time its limits held the request. The driver runs every call under `charged` with one account per cause and principal, and resolves the device inside the charged call, so the Who-Is that finds a device carries the same account. A record with no account is the stack's own, and names which: a subscription renewal, a poll or a check read of the watch hub. Sizes count service data only, so they compare across transports. The closed outcome list for BACnet: answered, sent (unconfirmed), the device's error (class and code), reject or abort, the node's own abort, timeout after retries, not sent, cancelled, or failed with a cause (router refused, wrong answer type, stopped, receive side ended, initiation disabled, link, other). A call the stack refuses before it names a destination (an unknown device, a bad address) makes no stack record, so the driver records it itself with the same cause and principal.
+For BACnet the record comes from the stack's request records (RB-3136), installed on the client and read through `bacnet-ops`, which adds the account a call ran under and the time its limits held the request. The driver runs every call under `charged` with one account per cause and principal, and resolves the device inside the charged call, so the Who-Is that finds a device carries the same account. A record with no account is the stack's own, and names which: a subscription renewal, a poll or a check read of the watch hub. Sizes count service data only, so they compare across transports. The closed outcome list for BACnet: answered, sent (unconfirmed), the device's error (class and code), reject or abort, the node's own abort, timeout after retries, not sent, cancelled, or failed with a cause (router refused, wrong answer type, stopped, receive side ended, initiation disabled, link, other). A call the stack refuses before it names a destination (an unknown device, a bad address) makes no stack record, so the driver records it itself with the same cause and principal. The same holds for a question for routers, of which the stack makes no record. What the stack's own tasks send with no caller, such as the check of a path through a router, has no record at all: it is rare, no point waits for it, and the driver's wrapper of the link counts the broadcasts that the node sends (design lead, 2026-12-27, AIO-1305).
 
 ### Passive evidence
 
-What the node hears without asking: I-Am arrivals with who put each one on the link (the device itself, a forwarding BBMD or a router, from bacnet-ops `arrival`); instances claimed by two addresses; routers and the networks they announce; broadcasts from other clients on the node’s subnet, counted per sender, which is how a Who-Is storm from another tool shows up.
+What the node hears without asking: I-Am arrivals with who put each one on the link (the device itself, a forwarding BBMD or a router, from bacnet-ops `arrival`); instances claimed by two addresses; routers and the networks they announce; broadcasts from other clients on the node’s subnet, counted per sender, which is how a Who-Is storm from another tool shows up. The driver counts these itself, where a frame passes its wrapper of the link. The tables of a BBMD are not among it: they are known only by asking, so they belong to the survey (design lead, 2026-12-27, AIO-302).
 
 ### Health events on the timeline
 
-Transitions are recorded, not just shown: device online, slow, offline, moved, replaced; restart seen; subscription refused or table full; budget pressure on a network; rescan differences. They are written to the audit journal as health events, damped so a flapping device writes a bounded number, and they form the device’s timeline. That timeline answers Q7 and feeds “since you were last here” (AIO-175).
+Transitions are recorded, not just shown: device online, slow, offline, moved, changed, replaced, back but not confirmed; restart seen; subscription refused or table full; budget pressure on a network; rescan differences. They are written to the audit journal as health events, damped by the rule below, and they form the device’s timeline. That timeline answers Q7 and feeds “since you were last here” (AIO-175).
+
+**The rule that damps them** (design lead, 2026-12-27, AIO-1316): the told state is the worst of the last ten minutes, in the order that [driver-binding.md](driver-binding.md) gives (“Many devices on one BACnet network”). For a network the order is down, degraded, up.
+
+| What the device or network does now | What is told |
+| --- | --- |
+| Worse than what is told | At once. In the first minute after a start of the node, or after its network came up, at the end of that minute if it still holds |
+| Better | The worst of the last ten minutes, once those have passed without anything as bad as what is told |
+| Not known, because its network is down or nothing was asked yet | Nothing, and the ten minutes begin anew. A failed network is one event and not one for each device |
+
+A network comes up when it was down or starting before. A link that is only opened again because nobody answered is none of this: the network stays up, its devices stay offline, those behind a router too, and the first minute does not begin again. Otherwise a network with every device silent would open its link once a minute and never say that they are offline.
+
+An event says when the state really began or ended and how often it changed since the event before. What is told is kept over a start, so a device that was offline before and still is writes nothing. Tried from every state that the rule reaches: a device that is offline and online for 30 seconds each all day changes 2,880 times and writes one event.
 
 ## The point trace: why is this value stale
 
@@ -134,15 +146,17 @@ By default the trace sends nothing; it reads what the node already holds. A pers
 
 | Step | What it checks | Example verdicts (closed list) | Next step offered |
 | --- | --- | --- | --- |
-| 1. Point | Imported, enabled, the authority among duplicate sources | `not-enabled`, `duplicate-not-authority` | Enable, or open the authority point |
+| 1. Point | Imported, enabled, the authority among duplicate sources | `not-enabled`, `device-not-enabled`, `duplicate-not-authority` | Enable, or open the authority point |
 | 2. Consumers | Who reads it and at what maximum age; binding suspended for a replaced device | `binding-suspended`, `need-faster-than-collected` | Confirm the device; change the poll class |
 | 3. Value | The kind check and the declared range | `value-rejected` with the value and range | For Modbus: the raw words in all four word and byte orders side by side |
-| 4. Collection | The watch state and its reason | `polled: table-full`, `subscription-silent` (check read disagreed), `unreachable: no-answer`, `gone: moved` | Subscription view of the device; follow the move |
-| 5. Last exchange | The outcome of the last request about this point | `error: unknown-object` (deleted at the device), `error: read-access-denied`, `timeout` | Rescan the device; read the property by hand |
-| 6. Device | Online, slow, offline; restarts, moves, replacements | `device-offline since 14:02`, `device-replaced` | Device page; describe device |
-| 7. Path | Route to the device’s network, the router’s answers, foreign-device registration, BBMD tables, SC hub link | `no-route-to-network 2`, `bbmd-registration-lapsed`, `sc-hub-down` | Router query; BBMD survey; SC doctor |
-| 8. Network | Driver task state, budget pressure, interface link | `budget-short: slow class stretched to 9 min`, `driver-restarting` | Network health; raise the budget |
-| 9. Healthy | None of the above | `no-fault-found`, with the last sample’s age and source | Watch it live; start a capture |
+| 4. Collection | The watch state and its reason | `collection-refused`, `point-unanswered` (its device answers), `waiting-for-first-read` | Subscription view of the device; read the property by hand |
+| 5. Last exchange | The outcome of the last request about this point | `last-error` with class and code (such as an object deleted at the device), `last-timeout` | Rescan the device; read the property by hand |
+| 6. Device | Online, slow, offline; restarts, moves, replacements | `device-offline` since 14:02, `device-replaced`, `device-moved`, `device-slow`, `device-not-asked` | Device page; describe device |
+| 7. Path | Route to the device’s network, the router’s answers, foreign-device registration, BBMD tables, SC hub link | `no-route` to network 2, `registration-lost`, `sc-hub-down` | Router query; BBMD survey; SC doctor |
+| 8. Network | Driver task state, budget pressure, interface link | `budget-short` with the slow class stretched to 9 min, `network-starting`, `network-down`, `network-stopped` | Network health; raise the budget |
+| 9. Healthy | None of the above | `no-fault-found` when the point reads ok, with the last sample’s age and source; `not-explained` when it does not | Watch it live; start a capture |
+
+**The verdict names the cause and not its effect** (design lead, 2026-12-27, AIO-637). A step fails only for what is its own. What a later step causes passes with that remark, and the verdict comes from the step of the cause; otherwise an offline device would read as a fault of each of its points. So a binding that is held because the device is replaced passes step 2, and one held because the device changed fails there. A point that is down because of its device, its route or its network passes steps 4 and 5, where a missing answer fails only while the device answers others. A device that is not asked, or that does not answer, because its route or its network is down passes step 6. How a value comes, for example polled because the device’s table is full, is part of the document and no verdict.
 
 The trace stops at the first failing step but still reports what it saw at every later step, so a person sees that the device is also slow even when the first fault is a deleted object. It also says what it could not check, for example that Haystack gives no per-point reason.
 
@@ -176,7 +190,7 @@ Five families of fault cause most first-day and service calls on a BACnet site. 
 | --- | --- | --- | --- |
 | Two devices share an instance | Two addresses claim one instance (`Client::duplicates`), on one network or on two | Duplicate instances view; describe device at each address | Marks the device in conflict; keeps collecting only at the address it confirmed; refuses to bind or command a point on an ambiguous instance |
 | Another device takes the node’s own instance | Answer to the node’s start-up Who-Is for its own instance (AIO-191) | Arrivals view | Serves nothing on that network until a person changes one of them, and keeps reading and commanding. When the device names the node's own site, a node that starts commands nothing until an administrator confirms (AIO-1275) |
-| Two MS/TP stations share a MAC behind a router | A device that alternates identity or answers only some reads; repeated `replaced` and back | Timeline of the device; laptop MS/TP monitor | Suspends bindings as for a replaced device (AIO-8) and names this as a likely cause |
+| Two MS/TP stations share a MAC behind a router | A device that alternates identity or answers only some reads; repeated `replaced` and back | Timeline of the device; laptop MS/TP monitor | Holds bindings while the other one answers, lets automation write nothing until a person confirms, as for any replaced device (AIO-8), and names this as a likely cause |
 
 ### MS/TP behind routers
 
@@ -184,7 +198,7 @@ The node has no serial port in v1, so it judges a trunk from the IP side and han
 
 - **Trunk or device.** The network page compares round trips across the devices of one MS/TP network: all slow points at the trunk (baud rate, token rotation, too many masters), one slow points at the device.
 - **Devices that come and go.** A device heard in some Who-Is answers and missing from others is flagged as intermittent; a wrong Max\_Master or a gap in station numbers is a common cause the laptop monitor’s findings confirm.
-- **Gentle by default.** A remote network the node learns is MS/TP gets a lower request rate and a longer timeout on its network row (bacnet-ops rates per network), and smaller requests where devices do not segment.
+- **Gentle by default.** A remote network the node learns is MS/TP gets a longer timeout on its network row, a lower request rate of its own once the stack keeps one (AIO-1337), and smaller requests where devices do not segment.
 - **The laptop’s view.** The node’s laptop profile names the trunk’s network number, and the node opens the laptop monitor’s MS/TP pcap (link type 165) in its own viewer beside its exchange log.
 
 ### Slow or silent devices
@@ -192,7 +206,7 @@ The node has no serial port in v1, so it judges a trunk from the IP side and han
 | Fault | Signs the node sees | Confirming tool | What the node does itself |
 | --- | --- | --- | --- |
 | Slow device | Round trip 95th percentile well above its own usual and its network’s | Device health over 24 hours; the node’s share of the device’s requests | Device state `slow`; stretches the slow class before the others (AIO-8) |
-| Subscribed but silent | The check read finds a value that changed with no notification | Point trace: `subscription-silent`; capture shows no notifications from the device | Polls the point and subscribes again after a backoff |
+| Subscribed but silent | The check read, and the read after it, find a value that changed with no notification | Point trace: how the value comes, “polled, the subscription is silent”; capture shows no notifications from the device | Polls the point and subscribes again after a backoff |
 | Lost subscriptions after a restart | Restart seen through the device’s restart time or a fresh I-Am | Timeline: restart; subscription view | Renews the device’s subscriptions at the limits’ pace |
 | Answers Who-Is, not reads | Recent I-Am but reads time out | Describe device (Max APDU, segmentation) against request sizes | Falls back to single reads; proposes a smaller batch size |
 | Silent | No answer to reads or a directed Who-Is, route known, router answering | Point trace stops at step 6; directed Who-Is probe | Device offline after the configured misses; one alarm event; claims marked unconfirmed (AIO-8) |

@@ -38,7 +38,7 @@ These are settled and this note builds on them.
 | A person may bind an input by hand when the binder refuses; bulk binding is binder-only | Owner, 2026-12-19 |
 | A sequence binding is an immutable revision per equipment; tuning makes a new revision | Sequence deployment note (AIO-31), accepted |
 | Agents may propose deployments; only people promote them | Owner, 2026-12-19 |
-| A replaced device suspends its bindings until a person confirms | Owner, 2026-12-19 |
+| A replaced device suspends its bindings until a person confirms or the known device is back | Owner, 2026-12-19 and 2026-12-27 |
 | Access control and fire systems are out of scope | Owner, 2026-12-18 |
 
 In scope: the entities and relations, identity, how imported points get their meaning, Haystack tags, revisions and history, the generated graph, the vocabulary pin, how the binder request is built, and how people and agents query the model.

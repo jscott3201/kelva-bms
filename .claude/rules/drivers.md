@@ -34,8 +34,13 @@ wins: tell the lead so this file is corrected.
   changes that need Publish, and a point is collected from the publish that enables it. A device row
   may carry a physical place; a BACnet point row may name the Trend Log that logs it, proposed from the inventory and accepted by a person
   (`device-onboarding.md`). From v0.11.1 a profile travels as one file, read as hostile input into a draft.
-- Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a slow check read and a
-  per-device subscription budget. Never write COV_Increment.
+- Every poll of a present value asks for the status flags and, where the object type has Units, the
+  unit: a number counts only with the unit that the device says.
+- Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a check read (two disagreeing reads in a row
+  make a silence) and a per-device subscription budget over all classes: the driver picks the points, because the
+  hub's cap counts for one hub. Never write COV_Increment.
+- What the hub says of a point is mapped by the note's table "What the watch hub tells". An unknown state or
+  reason never reads as good. One silent object is down alone; its device stays online.
 - MS/TP is reached through routers only in the first release.
 - A network collects many devices from v0.3, local or behind a router, on the watch hub. Each device
   is its configured address (network number and MAC for a routed one) on a pinned handle, never an
@@ -44,9 +49,23 @@ wins: tell the lead so this file is corrected.
   destination against the order's device (a local device's frame carries no destination network).
   No known router, or a Reject-Message-To-Network with reason 1 or 2, is `NoRoute`. The driver's
   client learns routes only on the field port and shares no table with the routing-session router.
-  A moved device is down until following a move is built.
-- A replaced device suspends its bindings and automation writes until a person confirms. While another
-  device answers at the address, every point is down and every write is refused, a person's included.
+  The link is opened again only when the last request to every device went unanswered. Until AIO-768 a moved device
+  reads as offline or replaced; then the driver searches for it on its own network, follows after two looks that agree,
+  tells a person, and automation writes wait until the address is published. It goes back after two looks that agree, and
+  automation still waits. Nothing found or released at a followed address ends a claim written at the configured one.
+- On each network behind a router one confirmed request is out at a time, for all devices there. Offline after 9 s and
+  "asked again within the longest wait" hold on the node's own network only, and when few fall silent at once. One order
+  and one search at a time for each remote network; the driver adds no confirmed request of its own to a device there
+  that is known to be silent, but for the search once another address has answered. A release that is due is an order
+  and is still tried.
+- An unreachable point means that its device does not answer, whatever reason it keeps, but for "not for this point",
+  "no way known", and a failed renewal, which leaves the device as it was until a poll goes unanswered.
+- A crash, a failed link or an ended receive side marks the points down, `DriverFailed`; only a hang leaves them to go stale.
+- A replaced or changed device suspends its bindings and automation writes until a person confirms. When the known
+  device is back, its bindings act again by themselves and automation writes still wait for a person (owner, 2026-12-27);
+  the mark is on the device's row and outlives a start. Where two states fit, the stricter rule counts. While
+  another device answers at the address, every point is down and every write is refused, a person's included. A changed one, or the known one
+  that is back, is confirmed by a call, a replaced one by publishing its instance.
 - Beside an existing building management system (BMS): talk directly to controllers, use the BMS only for BMS-only
   points, a checked unique device instance (a clash stops serving, not reading; a start beside another node of the site waits), foreign device rather than BBMD, paced requests, scoped
   scans, no configuration writes outside device actions and engineering writes, both off unless enabled

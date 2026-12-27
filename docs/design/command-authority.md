@@ -68,7 +68,7 @@ A write request names the writer, the point, the level, a value or a release, a 
 
 1. **Identify.** The API authenticates the caller. The control runtime and the scheduler carry service identities that only the node can mint.
 2. **Check the right.** The writer needs a grant for Write on this point at this level, or for Invoke on a named action. No grant, no write.
-3. **Check the point.** It must be on the allow list and, for automation, qualified by a test write, with an observed physical effect for a direct output (see “Two gates”). The device must not be a suspended replacement (AIO-8), and at a site with a building management system (BMS) the node must be the equipment’s automation owner (AIO-19). While another device answers at the device’s address, every write is refused, a person’s included. A device action or an engineering write names a device, not a point: in place of the allow list it must be enabled for that network or device, and at a site with a BMS for that device (see “One path” below). The stop switches are checked here. On a virtual machine without the clock profile, a new claim or a renewal at any level except a person’s is refused here too (AIO-405).
+3. **Check the point.** It must be on the allow list and, for automation, qualified by a test write, with an observed physical effect for a direct output (see “Two gates”). For automation, no confirmation of the device by a person may be owed (AIO-8), and at a site with a building management system (BMS) the node must be the equipment’s automation owner (AIO-19). While another device answers at the device’s address, every write is refused, a person’s included. A device action or an engineering write names a device, not a point: in place of the allow list it must be enabled for that network or device, and at a site with a BMS for that device (see “One path” below). The stop switches are checked here. On a virtual machine without the clock profile, a new claim or a renewal at any level except a person’s is refused here too (AIO-405).
 4. **Check the bounds.** Value limits, rate of change, write budget, and a lease that is present and no longer than the grant allows.
 5. **Decide against the ledger.** Is this level free on this point, held by the same writer, or held by another?
 6. **Dry run stops here** and returns the plan: the decision, the limits that applied and the predicted present value.
@@ -481,6 +481,8 @@ Design lead, 2026-12-27, AIO-1284, from v0.6. A release does not wait for a slow
 | **3. Any other value** | On a device array it is replaced by another writer. On a virtual array it is an outside value; when the device later shows something of rows 1 or 2, that row counts. Nothing is sent | The point is contested. Nothing is sent, no safe value either. On a virtual array a later look can lead to rows 1 or 2 |
 
 A claim whose end is on the disk goes on being released.
+
+Nothing that is found or released at the followed address ends a claim that was written at the configured one, and its values stay the node’s. It is decided when the device answers at its configured address, or when a person publishes the new one. This holds for the table above and for the ending of a claim in “By kind of point” ([driver-binding.md](driver-binding.md), “Replaced and moved devices”).
 
 | The source of a claim in doubt | What happens |
 | --- | --- |

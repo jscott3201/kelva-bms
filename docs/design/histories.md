@@ -297,7 +297,7 @@ A history follows the point id, and the point id never changes, so renames and m
 | Point or equipment renamed, moved to another space | Nothing. Names are labels read from the site model at read time and written into each catalog file at seal time. |
 | Point’s class or owner changed in a published revision | New epoch citing the site revision number and the model section digest. Samples continue. The recording policy default is re-evaluated. |
 | Point rebound to a new address on the same device | New epoch naming the binding. Samples continue. |
-| Device replaced (AIO-8: bindings suspend until a person confirms) | Status marks cover the suspension. On confirmation a new epoch starts, with the reason “device replaced”. |
+| Device replaced (AIO-8: bindings suspend until a person confirms or the known device is back) | Status marks cover the suspension. On confirmation of the other device a new epoch starts, with the reason “device replaced”; when the known one is back the epoch goes on. |
 | Unit changed | New epoch with the new unit. Reads convert or split, as described under reading. |
 | Value type changed (analog becomes multistate) | New series under the same point id, linked to the old one. The two are not merged. |
 | Point disabled | A disabled mark, then no samples. History is kept. |

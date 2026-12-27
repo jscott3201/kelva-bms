@@ -136,7 +136,7 @@ A service that owns a condition posts it with a stable key, and clears it itself
 
 | Owner | Conditions it posts |
 | --- | --- |
-| Drivers | Network down, device offline, device replaced and awaiting confirmation, duplicate device instance, BMS override state unreadable for two BMS read periods (AIO-19, AIO-147) |
+| Drivers | Network down, device offline, device replaced, changed, back or followed at another address and awaiting a person’s confirmation, duplicate device instance, BMS override state unreadable for two BMS read periods (AIO-19, AIO-147) |
 | Command authority | Claim failed or refused on an active deployment, claim parked after repeated refusals, orphan priority slot found at boot, lease lapsed, either stop switch engaged |
 | Runtime host | Active sequence holding, instance parked with its reason (a second panic, a frame that the engine's clock has no place for, an engine that cannot be made or whose making hung), instances shed under overload, fresh start after a long gap. None for an agent run, one that an agent started and nobody has taken over, made live or promoted: its report says it ([agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”) |
 | Active sequences | Alarm outputs the program declares, with the level it declares |
