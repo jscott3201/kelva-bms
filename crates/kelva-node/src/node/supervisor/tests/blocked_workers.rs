@@ -6,7 +6,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::ThreadId;
 
-use kelva_points::command::{AskedEnd, Outcome, WriteRequest};
+use kelva_base::id::PointId;
+use kelva_points::command::{AskedEnd, Outcome, Refusal, WriteRequest};
 use kelva_points::sample::Value;
 use tokio::runtime::{Builder, Runtime};
 use tokio::select;
@@ -17,7 +18,8 @@ use super::hanging::wait_until;
 use super::wake::Wake;
 use super::*;
 use crate::node::Node;
-use crate::node::tests::building::{ON, Running, fan, setpoint};
+use crate::node::service_manager::tests::{PING, PING_OF_A_STOP};
+use crate::node::tests::building::{Api, Listener, ON, Running, fan, setpoint};
 use crate::node::tests::failing::{CORE, assert_the_next_start_goes_on};
 use crate::node::tests::releasing::request;
 
@@ -37,6 +39,8 @@ pub struct Site {
     pub core: Workers,
     /// Where its services run, when that is another one.
     services: Option<Workers>,
+    /// The service manager that has started it.
+    pub listener: Listener,
 }
 
 impl Site {
@@ -54,18 +58,37 @@ impl Site {
         let outside = Workers::new(2).runtime;
         let mut building = outside.block_on(Building::new());
         building.services = { services.as_ref() }.map(|it| it.runtime.handle().clone());
+        let listener = Listener::in_folder(&building.folder);
+        building.manager = listener.manager();
         let running = core.runtime.block_on(building.start("first"));
+        // On Linux ten messages fill it, and a start has more.
+        listener.take();
         let site = Self {
             outside,
             building,
             core,
             services,
+            listener,
         };
         (site, running)
     }
 
     fn has_one_runtime(&self) -> bool {
         self.services.is_none()
+    }
+
+    /// How many such messages the service manager has got since this was asked last.
+    pub fn heard(&self, message: &str) -> usize {
+        let messages = self.listener.take().into_iter();
+        messages.filter(|it| it == message).count()
+    }
+
+    /// The node is to end its process, and that hangs. Then nothing is sent any more, however long that lasts.
+    fn assert_that_no_ping_follows_the_exit(&self) {
+        assert!(self.building.exits.has_one());
+        self.listener.take();
+        thread::sleep(5 * SECOND / 2);
+        assert_eq!(self.listener.take(), [""; 0]);
     }
 
     /// The runtime of its services.
@@ -172,6 +195,27 @@ pub fn while_it_runs(core: &Workers, node: &mut Node, meanwhile: impl FnOnce()) 
     });
 }
 
+/// Commands a point over the API until the claim is in force. The store of a node on a busy disk can be too slow for a claim.
+/// Then the node is right to refuse it, or to say that nobody knows yet, and to say: ask again with the same key.
+fn command(outside: &Runtime, api: Api, point: PointId, value: &Json, ends: &Json) {
+    // Each value here is commanded once: three numbers, and the one of the fan that is none.
+    let key = value["number"].to_string();
+    let body = json!({
+        "value": value, "level": "operator", "by": "Ada", "reason": "Filter change", "ends": ends,
+    });
+    let in_force = async {
+        loop {
+            let (status, answer) = api.command_with_key(&key, point, &body).await.unwrap();
+            if answer["ask_again_with"] != "same_key" {
+                break assert_eq!(status, 200, "{answer}");
+            }
+            sleep(SECOND).await;
+        }
+    };
+    // A runtime whose timers stand still may never answer.
+    outside.block_on(async { timeout(30 * SECOND, in_force).await.unwrap() });
+}
+
 /// The worker is blocked for longer than a core part may be silent. Meanwhile one claim is renewed, and the other one
 /// runs out.
 fn lose_a_worker(
@@ -183,33 +227,37 @@ fn lose_a_worker(
     const LATE: Duration = Duration::from_secs(5);
     let (building, outside, workers) = (&site.building, &site.outside, of(&site));
     let worker = workers.threads()[which];
-    outside.block_on(running.set(20.0));
+    let set = |degrees: f64| {
+        let unit = json!({"code": "DEG_C", "scale": "absolute"});
+        let value = json!({"kind": "number", "number": degrees, "unit": unit});
+        command(outside, running.api, setpoint(), &value, &Json::Null);
+    };
+    set(20.0);
     let ends = json!({"after_ms": 11_000});
     let is_on = json!({"kind": "boolean", "boolean": true});
-    let command = running.api.command_that_ends(fan(), is_on, ends);
-    let (status, claim) = outside.block_on(command);
-    assert_eq!(status, 200, "{claim}");
-    let began = Instant::now();
+    // The node goes by this clock, which falls behind on a busy machine.
+    let now = || building.clock.clock().now().monotonic();
+    let asked = now();
+    command(outside, running.api, fan(), &is_on, &ends);
+    let answered = now();
 
     let blocked = workers.block(worker);
-    let api = running.api;
     while_it_runs(&site.core, &mut running.node, || {
-        for degrees in [21.0, 22.0] {
-            let unit = json!({"code": "DEG_C", "scale": "absolute"});
-            let value = json!({"kind": "number", "number": degrees, "unit": unit});
-            let renewal = api.command(setpoint(), value);
-            // A runtime whose timers stand still may never answer.
-            let renewal = async { timeout(30 * SECOND, renewal).await.unwrap() };
-            let (status, claim) = outside.block_on(renewal);
-            assert_eq!(status, 200, "{claim}");
-            assert_eq!(outside.block_on(building.slot(FAN)), Some(ON));
-            thread::sleep(3 * SECOND);
-        }
-        wait_until("the claim that ran out is released", || {
-            outside.block_on(building.slot(FAN)).is_none()
+        thread::scope(|scope| {
+            // It is watched by itself, so that a renewal which takes long does not count as a release that is late.
+            let released = scope.spawn(|| {
+                while outside.block_on(building.slot(FAN)) == Some(ON) {
+                    assert!(now() < answered.saturating_add(LEASE + LATE), "it goes on");
+                    thread::sleep(SECOND / 100);
+                }
+                now()
+            });
+            for degrees in [21.0, 22.0] {
+                set(degrees);
+                thread::sleep(3 * SECOND);
+            }
+            assert!(released.join().unwrap() >= asked.saturating_add(LEASE));
         });
-        let took = began.elapsed();
-        assert!(LEASE <= took + SECOND && took < LEASE + LATE, "{took:?}");
         // The timers went on, and so did every mark.
         assert!(!building.exits.has_one());
     });
@@ -237,6 +285,8 @@ fn a_claim_is_renewed_and_another_one_is_released_in_time_whichever_worker_of_ei
 /// As a schedule will renew one. The orders of the API wake the core from another runtime, and here nobody gives any.
 fn renew_on_the_core_itself(which: usize) {
     const LEASE: Duration = Duration::from_secs(8);
+    // What a store on a busy disk comes to. The answers of the API say to ask again after them.
+    const IS_TOO_SLOW: [Refusal; 2] = [Refusal::StorageFailed, Refusal::StorageNotKnown];
     let (site, mut running) = Site::with_two(2, 2);
     let worker = site.core.threads()[which];
     let commands = &running.node.parts.authority.as_ref().unwrap().commands;
@@ -244,12 +294,19 @@ fn renew_on_the_core_itself(which: usize) {
     let (tell, told) = channel();
     site.core.runtime.spawn(async move {
         for degrees in [20.0, 21.0, 22.0, 23.0, 24.0] {
-            let value = Value::Number(degrees);
-            let renewal = commands.write(WriteRequest {
-                end: AskedEnd::After(LEASE),
-                ..request(&degrees.to_string(), setpoint(), value)
-            });
-            let _ = tell.send(renewal.await.outcome);
+            let outcome = loop {
+                let renewal = commands.write(WriteRequest {
+                    end: AskedEnd::After(LEASE),
+                    ..request(&degrees.to_string(), setpoint(), Value::Number(degrees))
+                });
+                match renewal.await.outcome {
+                    Outcome::Unknown => {}
+                    Outcome::Refused(why) if IS_TOO_SLOW.contains(&why.rule) => {}
+                    outcome => break outcome,
+                }
+                sleep(SECOND).await;
+            };
+            let _ = tell.send(outcome);
             sleep(3 * SECOND).await;
         }
     });
@@ -289,11 +346,16 @@ fn block_the_core((site, running): (Site, Running)) {
     wait_until("the core is known to be silent", || {
         lock(&looker.children).answers.core == Some(Answer::Nothing)
     });
-    let mut looks = 0;
+    let (mut looks, mut pings) = (0, 0);
     while looker.look_after(SECOND, &building.clock, &building.exits) {
         looks += 1;
         assert!(looks <= 15, "the process goes on");
+        pings += site.heard(PING);
     }
+    pings += site.heard(PING);
+    // The first one may have had that the node is ready.
+    assert!(pings + 1 >= looks, "{pings} {looks}");
+    site.assert_that_no_ping_follows_the_exit();
     let exits = building.exits.take();
     // Each of them was silent first by chance.
     let is_of_the_core = match *exits {
@@ -342,9 +404,14 @@ fn block_the_services((site, running): (Site, Running)) {
     answers(Answer::InTime);
     let blocked = site.services().block_all();
     answers(Answer::Nothing);
+    site.listener.take();
+    let mut pings = 0;
     for look in 0..100 {
         assert!(runs_after_a_look(), "{look}");
+        pings += site.heard(PING);
     }
+    // That of the last look can come a moment later.
+    assert!(pings >= 99, "{pings}");
     drop(blocked);
     answers(Answer::InTime);
     assert!(runs_after_a_look());
@@ -379,6 +446,7 @@ fn a_core_part_that_blocks_its_thread_ends_the_process_and_the_next_start_has_it
                     looks += 1;
                     assert!(looks <= 15, "the process goes on without the {part}");
                 }
+                site.assert_that_no_ping_follows_the_exit();
                 assert_eq!(building.exits.take(), [CoreFault::Silent(part)]);
                 drop(blocks);
                 site.core.runtime.block_on(async {
@@ -415,17 +483,22 @@ fn a_stop_that_never_ends_is_ended_at_its_limit_and_the_claims_are_kept() {
         let moment = Duration::from_nanos(1);
         assert!(looker.look_after(moment, &building.clock, &building.exits));
         let whole = specs::whole_stop().as_secs();
-        let mut looks = 0;
+        let (mut looks, mut pings) = (0, 0);
         // The thread lets go of its lock before it tells of the end, so this goes by what the look decided.
         while !lock(&looker.children).is_ending {
             assert!(looks < whole, "nobody ends the stop");
             looker.look_after(SECOND, &building.clock, &building.exits);
             looks += 1;
+            pings += site.heard(PING_OF_A_STOP);
         }
         wait_until("the process is ended", || building.exits.has_one());
+        pings += site.heard(PING_OF_A_STOP);
+        // The first look can have announced the stop, and the last one has nothing.
+        assert!(pings as u64 + 2 >= looks, "{pings} {looks}");
+        site.assert_that_no_ping_follows_the_exit();
         // A look counts for a second at most, so the stop takes one for each of its seconds. The thread also looks by itself,
         // when this one has not asked for a second of real time, and those looks count as well.
-        let looked = looks + looker.own_looks_at_the_stop();
+        let looked = looker.seconds_of_the_stop();
         assert!(looked >= whole, "{looks} {looked}");
         let expected = CoreFault::StopTooLong(Some(Part::Api));
         assert_eq!(building.exits.take(), [expected]);

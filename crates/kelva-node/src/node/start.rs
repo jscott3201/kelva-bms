@@ -1,6 +1,6 @@
 //! Starts the parts, one after another.
 
-mod site;
+pub(super) mod site;
 
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -31,7 +31,6 @@ use kelva_runtime::sink::frame_queue;
 use kelva_runtime::snapshot;
 use kelva_runtime::state_writer::Captures;
 use tokio::sync::watch;
-use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::timeout;
 use tracing::{info, warn};
 
@@ -44,8 +43,9 @@ use super::journal::Journal;
 use super::lock::StoreLock;
 use super::parts::{Authority, FaultRecorder, Parts, RunningDriver, Task, cause_of};
 use super::records::{Records, Stored};
-use super::runtimes::CoreRuntime;
-use super::timekeeping::{Timekeeping, Watch};
+use super::runtimes::{CoreRuntime, OneOfTheTwo};
+use super::supervisor::Supervisor;
+use super::timekeeping::{FirstLook, Timekeeping, Watch};
 use super::zone_data::{self, ZoneDataChanged};
 use super::{Ended, Outside, Part, StartFailed, claims, snapshots, specs};
 use crate::configuration::{Configuration, ConfiguredPoint, binding_basis};
@@ -133,31 +133,37 @@ where
 
     go_on(asked)?;
     let path = Arc::clone(&file);
-    let lock = on_disk(Part::Store, move || StoreLock::take(&path)).await?;
+    let lock = on_disk(supervisor, Part::Store, move || StoreLock::take(&path)).await?;
     let lock = lock.map_err(StartFailed::Lock)?;
     let held = lock.path().to_owned();
     parts.locks.push(lock);
 
     go_on(asked)?;
     let path = Arc::clone(&file);
-    let store = on_disk(Part::Store, move || Store::open(&path)).await?;
+    let store = on_disk(supervisor, Part::Store, move || Store::open(&path)).await?;
     let store = store.map_err(StartFailed::Store)?;
     parts.store = Some(store.clone());
 
     go_on(asked)?;
     let path = Arc::clone(&file);
     let another = move || StoreLock::take_another(&path, &held);
-    let another = on_disk(Part::Store, another).await?;
+    let another = on_disk(supervisor, Part::Store, another).await?;
     parts.locks.extend(another.map_err(StartFailed::Lock)?);
 
     // No other node can have the store now, and nothing of this one uses it yet. Whoever comes after this has the site of
     // the head, and no configuration any more.
-    let site = WorkedOut::of(configuration, &store, asked).await?;
+    let site = WorkedOut::of(configuration, supervisor, &store, asked).await?;
     go_on(asked)?;
     let (counted, by_clock, in_boot) = (store.clone(), clock.clone(), boot.clone());
-    let zone = site.zone().clone();
-    let count = move || count_this_start(&counted, timekeeping, by_clock, in_boot, &zone);
-    let (start, journal, mut watch) = on_disk(Part::Store, count).await??;
+    let (zone, first_look) = (site.zone().clone(), FirstLook::default());
+    let at_the_clock = first_look.clone();
+    let count = move || {
+        let clock = (timekeeping, by_clock, &first_look);
+        count_this_start(&counted, clock, in_boot, &zone)
+    };
+    let counted = on_disk(supervisor, Part::Store, count).await;
+    let counted = counted.map_err(|why| at_the_clock.or_the_disk(why));
+    let (start, journal, mut watch) = counted??;
     let trust = watch.trust();
     let (stamps, recorder_id, began) = (journal.stamps(), journal.recorder(), journal.began());
     let (node, service) = (journal.node(), journal.service());
@@ -174,14 +180,18 @@ where
     supervisor.watches_the_clock(watch);
     info!(start, "this start has its number");
     // Every part is built from this.
-    let runs_by = site.publish(node_file, &store, &file, asked).await?;
+    let published = site.publish(node_file, supervisor, &store, &file, asked);
+    let runs_by = published.await?;
     zone_data::tell(runs_by.zone());
     let records = Records::of(&runs_by, node, stamps.clone());
 
     // Nobody can go by them before the journal has them.
     go_on(asked)?;
     let (at, to) = (store.clone(), stamps.clone());
-    let recorded = on_disk(Part::Store, move || unrecorded.record(&at, service, &to)).await?;
+    let recorded = on_disk(supervisor, Part::Store, move || {
+        unrecorded.record(&at, service, &to)
+    })
+    .await?;
     let FileAuthority {
         level_table,
         allow_list,
@@ -195,7 +205,7 @@ where
     let (queue, frames) = frame_queue(FRAMES);
     let backlog = Backlog::of(rule, equipment, stamps, recorder_id, frames, clock.clone());
     let turn = backlog.next_turn();
-    let recorder = on_disk(Part::Recorder, move || turn.open(&events)).await?;
+    let recorder = on_disk(supervisor, Part::Recorder, move || turn.open(&events)).await?;
     let recorder = recorder.map_err(|error| StartFailed::Events(Part::Recorder, error))?;
     match recorder.cannot_store() {
         None => {}
@@ -239,7 +249,7 @@ where
     let heartbeat = supervisor.watch(Part::Commands, specs::COMMANDS);
     let claims = store.clone();
     let path = move || CommandPath::open(settings, write, &claims, path_clock, heartbeat);
-    let path = on_disk(Part::Commands, path).await?;
+    let path = on_disk(supervisor, Part::Commands, path).await?;
     let (path, commands) = path.map_err(StartFailed::Commands)?;
     let by = claims::writer().map_err(|error| ended(Part::Commands, error.to_string()))?;
     tell_of_the_ledger(&commands);
@@ -298,7 +308,9 @@ where
     go_on(asked)?;
     let (at, path, by_clock) = (store.clone(), Arc::clone(&file), clock.clone());
     let stored = move || records.store(&at, &path, &by_clock);
-    let told = on_disk(Part::Scan, stored).await?.and_then(Stored::tell);
+    let told = on_disk(supervisor, Part::Scan, stored)
+        .await?
+        .and_then(Stored::tell);
     let may_run = told.map_err(StartFailed::NotRecorded)?;
 
     let this = snapshots::this_start(start, &boot);
@@ -318,7 +330,7 @@ where
     }
     let book = &parts.engines;
     let instance = if may_run {
-        let found = snapshots::look_for(&store, &bound, equipment, this).await?;
+        let found = snapshots::look_for(supervisor, &store, &bound, equipment, this).await?;
         Instance::start_from(bound, equipment, found, trust.read(&clock), book, &losses)
     } else {
         Instance::start_parked(bound, equipment, clock.now(), book, &losses)
@@ -370,8 +382,7 @@ where
     let address = port.local_addr().map_err(StartFailed::Listen)?;
     let service = ApiService::new(services.clone(), address, file, commands, state);
     let first = service.clone();
-    let open = services.spawn_blocking(move || first.open());
-    let state = in_a_step(Part::Api, open).await??;
+    let state = in_a_step(supervisor, Part::Api, &services, move || first.open()).await??;
     go_on(asked)?;
     let heartbeat = supervisor.watch(Part::Api, specs::API);
     let api = service.first(port, state, heartbeat);
@@ -400,14 +411,23 @@ fn go_on(asked: &watch::Receiver<bool>) -> Result<(), StartFailed> {
 /// Does `work` for `part` where it may block. A disk that never answers keeps the thread, and the start goes no
 /// further.
 pub(super) async fn on_disk<T: Send + 'static>(
+    supervisor: &Supervisor,
     part: Part,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, StartFailed> {
-    in_a_step(part, spawn_blocking(work)).await
+    in_a_step(supervisor, part, &CoreRuntime::of_this_task(), work).await
 }
 
-/// Waits for the `work` of `part` for as long as a step may take.
-async fn in_a_step<T>(part: Part, work: JoinHandle<T>) -> Result<T, StartFailed> {
+/// Does `work` for `part` on a thread of this runtime that may block, and waits for it for as long as a step may take. The
+/// service manager is asked for that time before the work begins. So whoever has a step does not begin its work.
+async fn in_a_step<T: Send + 'static>(
+    supervisor: &Supervisor,
+    part: Part,
+    runtime: &impl OneOfTheTwo,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, StartFailed> {
+    supervisor.begins_a_step(LONGEST_STEP);
+    let work = runtime.handle().spawn_blocking(work);
     match timeout(LONGEST_STEP, work).await {
         Ok(Ok(done)) => Ok(done),
         Ok(Err(error)) => Err(ended(part, cause_of(error))),
@@ -422,19 +442,18 @@ fn allowed(points: &[ConfiguredPoint], allow_list: &[PointId]) -> Vec<Point> {
     allowed.cloned().collect()
 }
 
-/// Looks at the clock for the first time, and gives this start [its number and its entry in the
+/// Looks at this clock for the first time, and gives this start [its number and its entry in the
 /// journal](Journal::start), which says whether the clock is trusted. The zone data of `zone` has an entry in the same
 /// change when it is not that of the newest one. After that it [looks](snapshots::tell_of_the_refused) at what the last
 /// stop has stored of the fault rules.
 fn count_this_start(
     store: &Store,
-    timekeeping: Timekeeping,
-    clock: Clock,
+    (timekeeping, clock, first_look): (Timekeeping, Clock, &FirstLook),
     boot: BootId,
     zone: &TimeZone,
 ) -> Result<(u64, Journal, Watch), StartFailed> {
     let mut writer = store.writer(&TABLES).map_err(StartFailed::Store)?;
-    let watch = Watch::begin(timekeeping, clock.clone(), &boot, &mut writer);
+    let watch = Watch::begin(timekeeping, clock.clone(), &boot, &mut writer, first_look);
     let zone_data = ZoneDataChanged::since_the_newest(zone, &mut writer);
     drop(writer);
     let (start, mut journal) =

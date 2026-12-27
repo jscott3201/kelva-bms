@@ -253,6 +253,8 @@ address = "{API}"
     pub fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
         command.arg("--config").arg(self.path_of_the_file());
+        // Whoever runs the tests may have one.
+        command.env_remove("NOTIFY_SOCKET");
         command.envs(self.fault.iter().map(|fault| (FROM_OUTSIDE, fault)));
         command
     }

@@ -63,6 +63,7 @@ pub(super) fn tell_of_the_refused(journal: &mut Journal, this: &ThisStart) {
 ///
 /// When the disk does not answer in the time of a step.
 pub(super) async fn look_for(
+    supervisor: &Supervisor,
     store: &Store,
     rule: &BoundRule,
     equipment: EquipmentId,
@@ -78,7 +79,7 @@ pub(super) async fn look_for(
         });
         found.unwrap_or_else(|why| Found::unreadable(why, &this))
     };
-    let found = on_disk(Part::Scan, look).await?;
+    let found = on_disk(supervisor, Part::Scan, look).await?;
     if let Some(cause) = found.store_error() {
         warn!(
             rule = rule.id(),
@@ -130,7 +131,7 @@ pub(super) async fn start(
     };
     let heartbeat = supervisor.watch(part, specs::STATE_WRITER);
     let first = writers.clone();
-    let writer = on_disk(part, move || first.open()).await?;
+    let writer = on_disk(supervisor, part, move || first.open()).await?;
     let writing = writer.map_err(StartFailed::Store)?.start(heartbeat);
     let writing = writing.map_err(|error| StartFailed::Thread(part, error))?;
     supervisor.serves(part, writers, Box::new(writing));

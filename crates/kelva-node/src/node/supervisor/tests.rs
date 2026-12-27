@@ -31,6 +31,7 @@ pub mod hanging;
 mod judged;
 mod keeps_changing;
 mod overruns;
+mod pings;
 pub mod recorder;
 pub mod replacing;
 mod restarting;
@@ -120,9 +121,10 @@ impl Looker {
         !exits.has_one()
     }
 
-    /// How many looks of the stop the thread has made [by itself](Children::own_looks_at_the_stop).
-    pub fn own_looks_at_the_stop(&self) -> u64 {
-        lock(&self.children).own_looks_at_the_stop
+    /// How many looks have [counted a whole second](Children::seconds_of_the_stop) of the stop, also those that nobody
+    /// asked for.
+    pub fn seconds_of_the_stop(&self) -> u64 {
+        lock(&self.children).seconds_of_the_stop
     }
 
     /// Looks on this thread, where the test has the lines of it in its log. For a node whose own supervisor [has
@@ -177,7 +179,8 @@ pub fn alone(clock: Clock) -> Supervisor {
     let door = Exits::default().door();
     let core = CoreRuntime::of_this_task();
     let services = ServiceRuntime::of(Handle::current());
-    Supervisor::start(clock, &core, &services, nobody_asks, door).unwrap()
+    let nobody = ServiceManager::default();
+    Supervisor::start(clock, &core, &services, nobody_asks, door, nobody).unwrap()
 }
 
 /// Parts that only a test marks for, and the clock that their looks go by.

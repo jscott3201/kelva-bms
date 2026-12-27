@@ -22,7 +22,6 @@
 //! The design is the supervision note, `docs/design/supervision-recovery.md` (AIO-537), "Bulkheads".
 
 use tokio::runtime::{EnterGuard, Handle};
-use tokio::task::JoinHandle;
 
 /// The runtime of the core parts and of the node's own task.
 #[derive(Clone, Debug)]
@@ -50,14 +49,6 @@ impl ServiceRuntime {
     /// its handle is made on.
     pub(super) fn enter(&self) -> EnterGuard<'_> {
         self.0.enter()
-    }
-
-    /// Does `work` on a thread of it that may block.
-    pub(super) fn spawn_blocking<T: Send + 'static>(
-        &self,
-        work: impl FnOnce() -> T + Send + 'static,
-    ) -> JoinHandle<T> {
-        self.0.spawn_blocking(work)
     }
 }
 

@@ -166,6 +166,7 @@ async fn nobody_can_connect_to_the_api_before_everything_behind_it_is_up() {
         },
         services: building.services(),
         exit: building.exits.door(),
+        manager: building.manager.clone(),
     };
     let node = crate::node::Node::start(building.configuration(), outside, asked).await;
     assert!(!told.try_recv().unwrap(), "the port is open too early");

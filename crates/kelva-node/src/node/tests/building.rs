@@ -1,5 +1,8 @@
 //! A building with one device, and a node that can run in it.
 
+mod listener;
+mod logged;
+
 use std::fmt::Debug;
 use std::fs;
 use std::future::poll_fn;
@@ -32,13 +35,14 @@ use tokio::select;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio::time::sleep;
-use tracing::subscriber::DefaultGuard;
 
+pub use self::listener::Listener;
+pub use self::logged::{Lines, Log, on_each_line};
 use super::made_up_zones;
 use crate::configuration::{Configuration, check};
 use crate::node::{
-    ClaimLeft, CoreFault, Exit, Node, NotStarted, Outside, ServiceRuntime, Stopped, Timekeeping,
-    bind,
+    ClaimLeft, CoreFault, Exit, Node, NotStarted, Outside, ServiceManager, ServiceRuntime, Stopped,
+    Timekeeping, bind,
 };
 
 pub const SECOND: Duration = Duration::from_secs(1);
@@ -309,6 +313,8 @@ pub struct Building {
     pub modes: u32,
     /// Where the services of its nodes run. Without one that is where the node runs.
     pub services: Option<Handle>,
+    /// Who is told how its nodes do.
+    pub manager: ServiceManager,
     /// What somebody has edited in the file of the node: each text that is taken away, and the one in its place.
     pub edits: Vec<(String, String)>,
     /// Held while a claim is renewed. Whoever moves the clock on by more than the time of that claim takes it too, or the
@@ -352,6 +358,7 @@ impl Building {
             time: time.abort_handle(),
             modes: 0,
             services: None,
+            manager: ServiceManager::default(),
             edits: Vec::new(),
             commands: tokio::sync::Mutex::default(),
         }
@@ -578,6 +585,7 @@ address = "127.0.0.1:8080"
             connect,
             services: self.services(),
             exit: self.exits.door(),
+            manager: self.manager.clone(),
         };
         let node = Node::start(configuration, outside, asked).await?;
         Ok(Running { node, api, ask })
@@ -752,76 +760,4 @@ impl Api {
     pub async fn is_open(self) -> bool {
         TcpStream::connect(self.0).await.is_ok()
     }
-}
-
-/// What the node logs on this thread, from when this is made until it is dropped.
-pub struct Log {
-    lines: Lines,
-    _guard: DefaultGuard,
-}
-
-#[derive(Clone, Default)]
-pub struct Lines(Arc<Mutex<Vec<u8>>>);
-
-impl Lines {
-    pub fn lock(&self) -> MutexGuard<'_, Vec<u8>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-impl io::Write for Lines {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.lock().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Log {
-    pub fn new() -> Self {
-        let lines = Lines::default();
-        let writer = lines.clone();
-        let log = tracing_subscriber::fmt()
-            .with_ansi(false)
-            .without_time()
-            .with_target(false)
-            .with_writer(move || writer.clone());
-        Self {
-            lines,
-            _guard: tracing::subscriber::set_default(log.finish()),
-        }
-    }
-
-    /// The lines so far that have `words` in them.
-    pub fn with(&self, words: &str) -> Vec<String> {
-        let all = String::from_utf8(self.lines.lock().clone()).unwrap();
-        let lines = all.lines().filter(|line| line.contains(words));
-        lines.map(|line| line.trim().to_owned()).collect()
-    }
-}
-
-/// Calls `act` with each line that the node logs on this thread, at the moment when it does, until what this gives is
-/// dropped.
-pub fn on_each_line(act: impl Fn(&str) + Send + Sync + 'static) -> DefaultGuard {
-    struct Line<F>(Arc<F>);
-
-    impl<F: Fn(&str)> io::Write for Line<F> {
-        fn write(&mut self, line: &[u8]) -> io::Result<usize> {
-            (self.0)(&String::from_utf8_lossy(line));
-            Ok(line.len())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    let act = Arc::new(act);
-    let log = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_writer(move || Line(Arc::clone(&act)));
-    tracing::subscriber::set_default(log.finish())
 }
