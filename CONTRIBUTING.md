@@ -27,7 +27,10 @@ is said on the issue.
 2. Read [`AGENTS.md`](AGENTS.md). It has the layout crate by crate and the standing rules, for people
    and coding agents alike. Where it speaks of the lead, the specialists or their issues, it describes
    how the maintainers work. The steps on this page are yours.
-3. Read the design note behind the part you change. [`docs/design/`](docs/design/README.md) lists them.
+3. Read [How Kelva works](guide/src/content/docs/product/how-kelva-works.md), and for anything near a command
+   [What Kelva may write to equipment](guide/src/content/docs/product/what-kelva-may-write.md). The rules for each part
+   of the code are in [`.claude/rules/`](.claude/rules/), one file for each layer. When a rule leaves your question
+   open, ask on the issue, and the answer goes there.
 
 Some work belongs elsewhere. Fault rules and sequences live in the
 [Open Control Library](https://github.com/jscott3201/open-control-library), control execution in the
