@@ -79,10 +79,11 @@ planned for v0.6, for a person with the right.
 
 **One limit to know.** BACnet keeps a written value until something releases it. If Kelva stops without
 letting go, because it crashed or its machine lost power, or if it loses its link to a controller, the
-values it wrote stay there until it is back. It then releases every write whose time has run out. So Kelva
-is designed to write settings and modes wherever a controller offers them. Automation and agents may drive a
-valve or a damper directly only where the controller can let go on its own, or where you marked the point as
-safe to hold. A person may command any point on the allow list, and that value can stay too.
+values it wrote stay there until it is back. It then releases the writes whose time has run out, where it
+can still tell that they are its own. So Kelva is designed to write settings and modes wherever a controller
+offers them. Automation and agents may drive a valve or a damper directly only where the controller can let
+go on its own, or where you marked the point as safe to hold. A person may command any point on the allow
+list, and that value can stay too.
 
 The guide page [What Kelva may write to equipment](guide/src/content/docs/product/what-kelva-may-write.md) has the rules
 that hold today, and those that are planned.

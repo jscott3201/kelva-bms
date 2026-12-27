@@ -13,9 +13,10 @@ This page says what the node does today. [What is not built yet](#what-is-not-bu
 1. **A file describes the site.** It names the network, the device, its points and the fault rule. A point is one
    reading or one setting. The node takes one BACnet/IP device and one fault rule so far.
 2. **The node reads each point every 5 seconds.** It checks each value: whether it is of the right kind, and
-   inside the range if you gave one.
+   inside the range of the point. A point that is on or off has no range.
 3. **It keeps the newest value of each point,** with its age and its quality. The quality says whether the value can
-   be used. A value that is too old, bad or missing is never given as a good one.
+   be used. A value that is too old, bad or missing is never given as a good one. What the controller itself says of
+   the value, such as a fault of its sensor, stands beside the quality.
 4. **The fault rule runs on these values,** not on the device. It asks nothing of the equipment.
 5. **The API gives all of it to other programs:** the points, what the rule found, and a stream of the changes. It
    answers only programs on the same machine, because there is no sign-in yet.
@@ -44,8 +45,8 @@ The node keeps its data in one file on its own disk, the node store. It needs no
 
 | What | How it is kept |
 | --- | --- |
-| The site | Each change of the network, the device, a point, the fault rule or the time zone becomes a new numbered revision. |
-| The commands | Each command has a record from its request to its end, also one that was refused. |
+| The site | Each change of the network, the device, a point, the fault rule or the time zone becomes a new numbered revision at the next start. |
+| The commands | Each command that a check let through has a record from its request to its end. Most refusals have one too, but not those over the limit in a minute or while the disk fails. |
 | The journal | Starts, stops, faults, and changes of the site and of who may command what, in the order in which they happened. The node changes and deletes no entry. |
 
 The readings themselves are not stored yet. The node has only the newest one of each point.
@@ -57,10 +58,10 @@ leave behind is a value that it wrote.
 
 | What fails | What happens |
 | --- | --- |
-| A controller does not answer | Its points say `down`. The node asks again until it answers. |
-| A part of the node that serves programs, such as the API | The node starts it again. The readings, the fault rule and the commands in force go on. |
-| A part that the node cannot go on without, such as the driver | The node ends itself, and has to be started again. |
-| The disk | The node takes no new command. It still releases the values that it holds. |
+| A controller does not answer | After three missed reads its points say `down`. The node asks again until it answers. |
+| A part of the node that serves programs, such as the API | The node starts it again. The readings, the fault rule and the commands in force go on. Some parts stay down after their fourth failure in 10 minutes, but never the API. |
+| A part that the node cannot go on without, such as the one that sends the commands | The node ends itself, and has to be started again. |
+| The disk | The node takes no new command. It still releases the values that it holds. A node whose disk is full does not start. |
 | The node or its machine | The values that the node wrote stay on the equipment until it runs again. |
 
 The last row is the one to plan for.

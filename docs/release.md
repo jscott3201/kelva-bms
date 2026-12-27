@@ -67,23 +67,24 @@ branches in a checkout that others use:
    each sentence of it against the code. One line points to the roadmap and to the design notes. Apart
    from a late change's bullet (below), it is the only text written by hand: every entry comes from a
    fragment.
-5. **Correct what the release makes untrue.** `README.md`, `SECURITY.md`, the guide's first page and the
-   banner on every page of the guide (`guide/src/content.config.ts`) say that there is no release to
-   install yet, and what the node can do today. Correct what it can do at every release. Once the guide
-   is published, a link of `README.md` into `guide/src/` takes the page's published address. The first
-   sentence goes with the first release that publishes a build, planned as v0.5.2: a package for a node
-   that only reads. From then on the pages say that this one can be installed, that it only reads, and
-   that v0.12 is the first release meant for everybody. The releases from v0.6 to v0.11.2 publish no
-   package. For v0.5.2, `SECURITY.md` gets a row that says that v0.5.2 gets fixes until v0.12 is
-   released. The release notes and the install page say that the node only reads, that no real building
-   has run it and no outside party has tested it, how to check the SHA-256, and that the building stays
-   on v0.5.2 and its patches until v0.12, which takes over everything it has. Until v0.5.2 the banner
-   names the version that the guide describes. For v0.12, `README.md`, `SECURITY.md`, the guide's first
-   page and its install page, and the release notes say that no real building has run the version,
-   whether an outside penetration test was made, which rows of [the performance
-   budget](design/performance-budget.md) are still open, and what the 30 day run left out. Whether
-   "Kelva is not ready for a building" stays in `README.md` and `SECURITY.md` then is the owner's
-   decision.
+5. **Correct what the release makes untrue.** `README.md`, `SECURITY.md`, the guide's first page and
+   the banner on every page of the guide (`guide/src/content.config.ts`) say that there is no
+   release to install yet, and what the node can do today. Correct what it can do at every release,
+   and with it the pages `how-kelva-works.md` and `what-kelva-may-write.md` of the guide, which say
+   what holds today. Once the guide is published, a link of `README.md` into `guide/src/` takes the
+   page's published address. The first sentence goes with the first release that publishes a build,
+   planned as v0.5.2: a package for a node that only reads. From then on the pages say that this one
+   can be installed, that it only reads, and that v0.12 is the first release meant for everybody.
+   The releases from v0.6 to v0.11.2 publish no package. For v0.5.2, `SECURITY.md` gets a row that
+   says that v0.5.2 gets fixes until v0.12 is released. The release notes and the install page say
+   that the node only reads, that no real building has run it and no outside party has tested it,
+   how to check the SHA-256, and that the building stays on v0.5.2 and its patches until v0.12,
+   which takes over everything it has. Until v0.5.2 the banner names the version that the guide
+   describes. For v0.12, `README.md`, `SECURITY.md`, the guide's first page and its install page,
+   and the release notes say that no real building has run the version, whether an outside
+   penetration test was made, which rows of [the performance budget](design/performance-budget.md)
+   are still open, and what the 30 day run left out. Whether "Kelva is not ready for a building"
+   stays in `README.md` and `SECURITY.md` then is the owner's decision.
 6. **Open the pull request.** Commit those files, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the
    deleted fragments, run the gate, and open a pull request into `development` titled
    `chore(release): assemble the changelog for X.Y.Z`. It merges like any other, squashed, once
