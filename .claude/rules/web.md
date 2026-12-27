@@ -25,19 +25,20 @@ decision, the note wins: tell the lead so this file is corrected.
   each with its one action; it reads those records and changes nothing twice (AIO-231). Open fault
   cases join the attention list at v0.5.2, in the node's order; a case that holds a posted alarm is one
   row with it, and a case without one has nothing to acknowledge (AIO-959).
-- From v0.7.1 Now shows, above that list, one line per checkout run the person is in and that is not sealed:
-  a link back to the run, no act, whatever place is selected, and never a run they are not in (AIO-254).
+- From v0.7.1 Now and Open work show, at the top, one line per unsealed checkout run the person is in: a link
+  back, no act, whatever place is selected, never a run they are not in (AIO-254).
 - A section or count whose service the node does not run yet says "not available", never "none" or 0;
   the shelved, suppressed and out of service counts read so until v0.7.1 (AIO-97, AIO-939).
-- Two modes, Building (the people who run the place) and Engineering (those who build and tune the system,
-  administration included), chosen with a switch in the header (owner, 2026-12-27, AIO-773). The header's safety
-  parts, search, the side panel, every address and every right are the same in both. A mode is not a permission,
-  and an address never names it. Switching keeps the open thing. Rights that reach one mode: no switch.
+- Two modes, Building (who runs the place) and Engineering (who builds it, administration included), chosen
+  with a switch in the header (owner, 2026-12-27, AIO-773). The header's safety parts, search,
+  the "why" panel, addresses and rights are the same in both. A mode is not a permission. Switching keeps the open
+  thing. A person with no page in Engineering sees no switch.
+- The switch neither starts nor ends Toolbox write mode, which the header shows in both modes while it is on.
 - One left rail, never a second navigation column beside it. Building: the first page, the building by floor
   with the systems toggle, the lists. Engineering: one tree arranged by building, network or logic, with a filter
-  and pins; the pages about the whole site are views of its first row. The line above the page holds the path and
-  the views. The rail collapses to a 56 pixel icon strip, kept per person and mode, and starts collapsed below
-  1100 pixels (AIO-612). `operator-workspace.md`, "Where each page lives", places every page.
+  and pins; the pages about the whole site open under its first row. The line above the
+  page holds the path and the views. The rail collapses to a 56 pixel icon strip, kept per person and mode, and
+  starts collapsed below 1100 pixels (AIO-612). `operator-workspace.md`, "Where each page lives", places every page.
 - Site summary reads top to bottom: status sentence, "needs you", tiles, fixed and verified, times per
   company (AIO-240). The sentence comes from the note's table, worst row first; it never says
   "normally" with a stop switch tripped, a Critical alarm active, a restricted start, a failed backup
@@ -56,8 +57,7 @@ decision, the note wins: tell the lead so this file is corrected.
 - Landing pages: the person's own choice (any page they may still use), the role's own first pages (only for a
   person whose one role beside Viewer is that role), then the mode's: Now in Building; in Engineering Drivers from
   v0.5.1 and Open work from v0.7.1. The role table is in `operator-workspace.md`, "Which page a person lands on".
-- Open work (v0.7.1) lists what waits for an engineer, from records that other pages own. It settles and
-  acknowledges nothing.
+- Open work (v0.7.1) lists what waits for an engineer, from records other pages own, and settles nothing.
 - Energy is a page of Building (v0.11.1): Overview, Meters, Emissions and a page per meter. People
   whose work is energy land there. The meter tree is a table in the page. Its list holds energy
   decisions, never alarms. Under 95% measured (a guess), show the measured part and no comparison
@@ -67,7 +67,7 @@ decision, the note wins: tell the lead so this file is corrected.
   view (the default in Building) and a detailed one (in Engineering) per page, a personal preference, with the same records, acts and rights.
   Settings edits and enabling points are draft changes that publish; point writes go through
   command authority; a device action through command authority under its own right, inside
-  write mode only where `remote-administration.md` lists it (`operator-workspace.md`, "Drivers").
+  Toolbox write mode only where `remote-administration.md` lists it (`operator-workspace.md`, "Drivers").
 - Drivers pages follow the onboarding rules: the scan page says it sends no writes, with its budget, expected time and a stop;
   profile matches show as a count with exceptions one at a time; enable shows poll load, history
   growth and each point's recording policy; the publish plan shows each changed network's request

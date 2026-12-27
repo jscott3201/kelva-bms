@@ -344,7 +344,7 @@ The outgoing person presses “Hand over” on the Now page. The node builds the
 
 The outgoing person names the incoming person or role. The incoming person reads the sheet and presses “Take over”. The handover record keeps who gave it, who took it, when, and the sheet’s journal range, so the next sheet starts where this one ended.
 
-If nobody takes over, for example at a site unstaffed at night, the sheet stays open, ownership stays where it was, and the next person to sign in sees it at the top of the Now page.
+If nobody takes over, for example at a site unstaffed at night, the sheet stays open, ownership stays where it was, and the next person to sign in sees it at the top of the Now page, and at the top of Open work for an engineer who lands there ([operator-workspace.md](operator-workspace.md), “Open work”).
 
 ### With AI on
 

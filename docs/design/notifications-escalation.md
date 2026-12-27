@@ -575,7 +575,7 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | AIO-971 | An outside Administrator takes the role from the only Security administrator, on an owner-held site: by End access, a changed grant, a publish, an import and a restore, each in turn | Each time that person, the owner administrators and the security contact are told |
 | AIO-971 | An import of the `access` section, or an edit of a role, gives somebody an access role | The same notice as for a grant |
 | AIO-971 | Owner-held; the site's own Security administrator has no verified address, and an outside one has | The owner administrators are told too |
-| AIO-971 | Owner-held; nobody of the owner's side has a verified address | The outside recipient is told; the tab says that notices reach nobody of the owner's side |
+| AIO-971 | Owner-held; nobody of the owner's side has a verified address | The outside recipient is told; the page says that notices reach nobody of the owner's side |
 | AIO-971 | Owner-held; the last reached person of the owner's side turns theirs off, while an outside person still gets them | Refused |
 | AIO-971 | The last person who gets security notices turns them off, with no security contact | Refused |
 | AIO-971 | An outside Administrator sets the security contact | It gets its copy, and does not count as the owner's side until an owner administrator confirms it |
@@ -590,7 +590,7 @@ Each row is a scenario test on the simulation bench, with a fake mail relay and 
 | AIO-971 | Somebody gives themselves an access role and at once restores an older bundle, before the notice was sent | The carried notice and the restore notice both go to the recipients of both stores |
 | AIO-971 | A rollback to the build before | The same comparison and the same carrying over |
 | AIO-971 | The mail relay is down when a trust anchor is added | The change succeeds; the notice arrives when the relay returns, once, a restart in between included |
-| AIO-971 | No recipient has a verified address | Journaled as skipped; the tab says that security notices reach nobody |
+| AIO-971 | No recipient has a verified address | Journaled as skipped; the page says that security notices reach nobody |
 | AIO-971 | An account whose name holds markup and a web address is locked | The name comes out as plain text with neither |
 | All | Agent calls any send, mute, pause or preference operation | Refused; not offered as a tool |
 | AIO-157 | An agent proposes a notice for the person it works for, who has allowed it | Turned on without a press, in the digest and never at once; journaled with the agent and the person, shown with an undo |

@@ -269,7 +269,7 @@ The ledger reaches people through the operator workspace, the one report shape a
 
 ### The energy pages
 
-Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Energy page in Building mode ([operator-workspace.md](operator-workspace.md), “Where each page lives”), joined by a fourth, Savings, at v0.14, and a page per meter, drawn in light and dark before their build. Each figure on them comes from an operation in the catalog (AIO-972), so a script or an agent reads what a person sees.
+Decided (owner, 2026-12-21, AIO-342). The views above are three parts of the Energy tab of Site summary, which is the Energy page of Building since AIO-773 ([operator-workspace.md](operator-workspace.md), “Where each page lives”), joined by a fourth, Savings, at v0.14, and a page per meter, drawn in light and dark before their build. Each figure on them comes from an operation in the catalog (AIO-972), so a script or an agent reads what a person sees.
 
 | Page | What it answers | What a person can do there | Issue |
 | --- | --- | --- | --- |

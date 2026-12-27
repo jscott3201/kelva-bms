@@ -112,8 +112,10 @@ export interface AppHeaderProps {
   /** The mode switch beside the site name: the modes the person's rights reach. Hidden when there is one. */
   modes?: Mode[];
   mode?: Mode;
-  /** Engineering: the open draft and its count of changes. */
+  /** In both modes: the draft the person has open and its count of changes. */
   draft?: { name: string; changes: number };
+  /** In both modes, at every width: Toolbox write mode is on, with the act that turns it off. The mode switch never changes it. */
+  toolboxWrite?: { until: string; onTurnOff: () => void };
 }
 export interface StageCellProps { state?: 'done' | 'active' | 'blocked' | 'waived' | 'todo'; detail?: string }
 export interface ReadinessBoardProps { rows: { name: string; cells: StageCellProps[] }[] }
@@ -335,7 +337,7 @@ export type BuildingPage =
 export type EngineeringPage =
   | 'Open work' | 'Readiness' | 'Tests' | 'Handover' | 'Model'
   | 'Node' | 'Settings' | 'Diagnostics' | 'Stop switches' | 'Security' | 'Updates and backups' | 'Certificates'
-  | 'People and roles' | 'Sessions and access windows' | 'Drafts' | 'Audit' | 'Drivers' | 'Sequences' | 'Fault rules';
+  | 'People and roles' | 'Sessions and access windows' | 'Drafts' | 'Audit' | 'Drivers' | 'Sequences';
 export type WorkspacePage = BuildingPage | EngineeringPage;
 /** How Engineering's one tree is arranged. */
 export type TreeArrangement = 'building' | 'network' | 'logic';
@@ -366,7 +368,7 @@ export declare function TestRun(props: { name: string; steps: { kind: 'set' | 'r
 export declare function ImportPreview(props: { file: string; rows: { id: number; point: string; change: string; meaning?: string | null; decision?: 'accept' | 'reject' }[] }): React.ReactElement;
 export declare function AgentCard(props: { name: string; sponsor?: string; issuedBy?: string; role?: string; levels?: { kind: string; level: 0 | 1 | 2 | 3 | 4 }[]; budgets?: { label: string; used: number; of: number }[]; dropped?: string; recordExpires?: string; claims?: { point: string; value: string; left: string }[]; refusals?: { code: string; text: string; at: string }[]; acts?: { text: string; at: string; undo?: boolean }[]; creatorDisabled?: boolean }): React.ReactElement;
 export declare function AlarmActionDialog(props: { kind?: 'acknowledge' | 'shelve' | 'out-of-service'; subject?: string; count?: number; noteRequired?: boolean; onConfirm?: () => void }): React.ReactElement;
-/* Also: ViewSwitch workspaceDefault, page, onMakeDefault, onReset · AppShell workspace, workspaceView, rail null · AppHeader canStopAgents, canStopAutomation, attention
+/* Also: ViewSwitch workspaceDefault, page, onMakeDefault, onReset · AppShell workspaceView, rail null · AppHeader canStopAgents, canStopAutomation, attention
    ProposalDiff expiresIn, rejectReason, decidedBy · GraphBlock live, port quality (boundary inputs only) · CaseStateTag until, review states */
 // ---- third pass and owner decisions of 19 December ----
 export declare const BREAKPOINTS: { narrow: number; compact: number; search: number; wide: number };

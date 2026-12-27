@@ -21,13 +21,13 @@ export const MODES = {
     { label: 'People', pages: ['People and roles', 'Sessions and access windows'] },
     { label: 'Changes', pages: ['Drafts', 'Audit'] },
     { label: 'Network', pages: ['Drivers'] },
-    { label: 'Logic', pages: ['Sequences', 'Fault rules'] },
+    { label: 'Logic', pages: ['Sequences'] },
   ] },
 };
 // The first pages of a role, for a person whose only role beside Viewer is the one named and who has made no landing choice; everyone else signs in to Now.
 // The form that gives the Analyst role for energy sets the person's own landing choice to Energy; it is not in this table.
 export const FIRST_PAGES = {
-  Technician: ['My visit', 'Now'], Owner: ['Site summary', 'Now'], Engineer: ['Open work', 'Drivers'], Analyst: ['Open work', 'Cases'],
+  Technician: ['My visit', 'Now'], Owner: ['Site summary', 'Now'], Engineer: ['Open work', 'Drivers'], Analyst: ['Cases', 'Now'],
   'Security administrator': ['Security', 'Sessions and access windows', 'Now'], Auditor: ['Audit', 'Now'],
 };
 // The tabs of the frame that the pictures show, from before the modes. The built frame has no tabs: the rail lists the pages.
@@ -56,7 +56,7 @@ export function PlaceRail({ items = [], current, view = 'places' }) {
   );
 }
 
-export function AppShell({ header, band, rail, scope, section = 'Now', ai = false, children, panel, panelTitle, onClosePanel, prototype, narrow: narrowProp, view = 'simple', workspaceView = 'simple', showViewSwitch = true, sections: sectionsProp }) {
+export function AppShell({ header, band, rail, scope, page = 'Now', ai = false, children, panel, panelTitle, onClosePanel, prototype, narrow: narrowProp, view = 'simple', workspaceView = 'simple', showViewSwitch = true, sections: sectionsProp }) {
   const autoNarrow = useNarrow();
   const narrow = narrowProp === undefined ? autoNarrow : narrowProp;
   const base = sectionsProp || SECTIONS;
@@ -71,10 +71,10 @@ export function AppShell({ header, band, rail, scope, section = 'Now', ai = fals
         <main className="kv-shell__main">
           <div className="kv-shell__sections">
             <nav aria-label="Sections" className="kv-shell__tabs" data-narrow={narrow || undefined}>
-              {sections.map((s) => <a key={s} href="#" className={cx('kv-shell__tab', s === section && 'kv-shell__tab--on')} aria-current={s === section ? 'page' : undefined}>{s}</a>)}
+              {sections.map((s) => <a key={s} href="#" className={cx('kv-shell__tab', s === page && 'kv-shell__tab--on')} aria-current={s === page ? 'page' : undefined}>{s}</a>)}
             </nav>
             {scope ? <span className="kv-shell__scope"><Icon name="map-pin" size={14} />{scope}</span> : null}
-            {showViewSwitch && !narrow ? <ViewSwitch value={view} workspaceDefault={workspaceView} page={section} /> : null}
+            {showViewSwitch && !narrow ? <ViewSwitch value={view} workspaceDefault={workspaceView} page={page} /> : null}
           </div>
           <div className="kv-shell__content">{children}</div>
         </main>

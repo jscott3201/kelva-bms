@@ -234,7 +234,7 @@ request each is refused, unless a window is open for it. Their remote sessions e
 follow the rules for an ended session. The same act publishes a revision that takes the flag off
 every outside grant, so turning the setting on again restores none.
 
-**Seeing it.** From v0.8.1 the Sessions and access windows tab says whether the setting is on and lists
+**Seeing it.** From v0.8.1 the Sessions and access windows page says whether the setting is on and lists
 each outside grant that carries the flag, with the flag's end and who set it. The posture view lists
 the same once it has a screen. Turning the setting on or off, and setting the flag on an outside
 grant, are audit records and also event kinds for the site's event routes. The audit record of every
@@ -434,6 +434,8 @@ restored after a restart. Every act in it is still checked one by one against th
 and, from a remote session, the remote ceiling; entering the mode grants nothing by itself.
 Entering and leaving it, by hand, at the session's end or at the idle limit, are journal entries
 naming the person and the session, so the audit reader shows the span each act fell in.
+The switch between Building and Engineering neither starts nor ends it, and the header shows it in both while it is on
+([operator-workspace.md](operator-workspace.md), “The shell”).
 
 This amends [troubleshooting-toolbox.md](troubleshooting-toolbox.md), which kept every tool
 read-only: the read-only tools stay as they are, and write mode is a separate class whose
@@ -688,7 +690,7 @@ something, so no setting undoes them.
 | Remote device actions in the ceiling (ReinitializeDevice, DeviceCommunicationControl, controller backup and restore) and the local witness settings | v0.7.1 Commission |
 | Toolbox write mode: property writes, BBMD, foreign-device and routing tables, the alarm recipient entry | v0.7 Diagnose |
 | Toolbox write mode: controller backup and restore, object create, delete and configuration, File objects | v0.7.1 Commission, with the file store |
-| Access windows, standing remote access for outside parties, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows tab | v0.8.1 Operate |
+| Access windows, standing remote access for outside parties, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows page | v0.8.1 Operate |
 | Several identity providers marked by party | v0.17 Integrate, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565, to ship with sign-in; both moved here by the owner on 2026-12-22) |
 | BACnet routing sessions and the service role | v0.17 Integrate, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
 | Passkeys when reached by a name | v0.11.2 Harden |
@@ -717,10 +719,10 @@ widens remote reach is.
 | 4 | May disruptive device actions be done remotely? | Yes, with the right, audited; witness per action is a setting, off (against the recommendation) |
 | 5 | May a stop switch be reset remotely? | Any Administrator with a fresh second factor (against the recommendation) |
 | 6 | May remote engineers reach field controllers with their own tools? | Answered in words: grow the toolbox, allow on-site routing, explore tunnels |
-| 6a | Grow the toolbox? | Write mode in v0.7 Diagnose through command authority (as recommended) |
+| 6a | Grow the toolbox? | Engineering mode, now Toolbox write mode, in v0.7 Diagnose through command authority (as recommended) |
 | 6b | Where may on-site routing start from? | Service role by default; management network where a setting allows (as recommended) |
 | 6c | Which remote tunnels, and when? | BACnet, inside an access window, after the first release; the TCP tunnel is left out of v1 (owner, 2026-12-20, on review) |
-| 6d | May a technician's own tool write through routing? | No: rule 5 stays absolute; routing is read-only and waits for the stack's filter; writes go through write mode (owner, 2026-12-20, on review) |
+| 6d | May a technician's own tool write through routing? | No: rule 5 stays absolute; routing is read-only and waits for the stack's filter; writes go through engineering mode, now Toolbox write mode (owner, 2026-12-20, on review) |
 | 7 | More than one identity provider? | Up to four, each marked owner or outside party (as recommended) |
 | 8 | Phishing-resistant sign-in for remote administrators? | Required where a DNS name exists; one-time code fallback (as recommended) |
 | 9 | Site link in the first release? | No, after it (as recommended) |

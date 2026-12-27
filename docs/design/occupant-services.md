@@ -29,7 +29,7 @@ missing, and this note adds them:
 | An after-hours request creates none: nobody complains, and it has a use record of its own | Design lead, 2026-12-21, AIO-994 |
 | The occupant reference never enters the audit trail | Owner, 2026-12-21, AIO-270 |
 | An occupant who reports a problem picks from a list and adds no words of their own | Owner, 2026-12-21, AIO-961 |
-| Requests and comfort calls share one list in Building mode, "Occupants" | Owner, 2026-12-21, AIO-962 |
+| Requests and comfort calls share one tab in Operations, "Occupants" (since AIO-773 a page of Building) | Owner, 2026-12-21, AIO-962 |
 | No agent submits, cancels or ends an occupant request of any type | Design lead, 2026-12-21, AIO-159 |
 
 ## Events
@@ -150,7 +150,7 @@ and nothing else.
 
 | Release | What |
 | --- | --- |
-| v0.5.2 Install (AIO-1251, AIO-1252) | The record with the shipped kinds and the sources phone, walk-in and email; the snapshot; note, follow-up, resolve with an outcome, open again; the right Comfort calls; caller text and its retention; the tab with the open calls and the resolved ones by filter; the calls of a space on its page, with "log a call"; the short form, a call's page, and follow-ups on Now |
+| v0.5.2 Install (AIO-1251, AIO-1252) | The record with the shipped kinds and the sources phone, walk-in and email; the snapshot; note, follow-up, resolve with an outcome, open again; the right Comfort calls; caller text and its retention; the page with the open calls and the resolved ones by filter; the calls of a space on its page, with "log a call"; the short form, a call's page, and follow-ups on Now |
 | v0.8.1 Operate (AIO-325, AIO-331) | The site's own and hidden kinds, groups with their counts and one act on a group, the monthly report |
 | v0.9 Notify (AIO-442, AIO-944) | Linked work, with the work items |
 | v0.11 Agents | The note an agent may add |
@@ -240,10 +240,11 @@ cannot push another room off the page.
 
 ### Where it sits
 
-Operations gains the tab **Occupants**, after Schedules, from v0.5.2 with comfort calls (AIO-1252, then AIO-331), and
-gains requests at v0.16 (AIO-962). With both it has two lists, Requests and Comfort calls, both scoped to the place in the rail like every Operations list.
+Building gains the page **Occupants**, in the group “Look after” of its rail, from v0.5.2 with comfort calls (AIO-1252, then AIO-331), and
+gains requests at v0.16 (AIO-962). With both it has two lists, Requests and Comfort calls, both scoped to the place in the rail like every list of Building
+([operator-workspace.md](operator-workspace.md), "Where each page lives").
 Everybody with Read sees it, without the fields named under "Rights". An act shows only to a person who
-may do it. The tab works the same with AI off.
+may do it. The page works the same with AI off.
 
 ### Requests
 
@@ -402,7 +403,7 @@ through the site link", like the other types. The space read is a read, under th
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
 | 1 | May occupants add their own words to a report? | No, they pick a kind | As recommended, 2026-12-21, AIO-961 |
-| 2 | Where do requests and comfort calls sit in the workspace? | A list of their own in Building mode, "Occupants" | As recommended, 2026-12-21, AIO-962 |
+| 2 | Where do requests and comfort calls sit in the workspace? | A tab of their own in Operations, "Occupants" (since AIO-773 a page of Building) | As recommended, 2026-12-21, AIO-962 |
 
 ## Tests
 

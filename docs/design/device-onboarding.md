@@ -21,7 +21,7 @@ settled where the tables below point, and those notes win where this one summari
 - **Commissioning a device is three things**: point checkout (test write and physical effect, and
   sensors against an instrument), the device actions of command authority (time sync, reinitialize,
   the node's alarm recipient entry and the rest, each off by default per network or device), and
-  from v0.7 Diagnose the toolbox's write mode
+  from v0.7 Diagnose Toolbox write mode
   ([remote-administration.md](remote-administration.md)). Every one that writes is an audited
   command authority act; the node writes no control program of its own into a controller.
 - **Rules first, agents second, people accept.** Device profiles and naming rules propose classes
@@ -30,7 +30,7 @@ settled where the tables below point, and those notes win where this one summari
 
 ## The stages
 
-Stages 0 to 5 send no writes to a device. From stage 6 a person's device actions and write mode
+Stages 0 to 5 send no writes to a device. From stage 6 a person's device actions and Toolbox write mode
 acts may write, each through command authority and none before v0.7, and automation commands a point
 only after its checkout at stage 8. Stages overlap in time on a real job, and every device re-enters stage 12 for its life.
 
@@ -287,7 +287,7 @@ points, and no person is timed.
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
 | 1 | Classify points before Commission, or wait for it? | Before it, with the first review pages (now v0.5.1 Faults): profile and naming-rule proposer, review by equipment; templates and bulk accept in Commission (now v0.7.1) | Decided as recommended (owner, 2026-12-21) |
-| 2 | May write mode add the node to a controller's alarm recipient list? | Yes, one guided act per device from v0.7 Diagnose, refused at a BMS site unless enabled per device | Decided as recommended (owner, 2026-12-21). Confirmed by the owner the same day as a device action like the others: its own right, off until an Administrator enables it per network or device at every site, and per device only at a site with a BMS |
+| 2 | May engineering mode (now Toolbox write mode) add the node to a controller's alarm recipient list? | Yes, one guided act per device from v0.7 Diagnose, refused at a BMS site unless enabled per device | Decided as recommended (owner, 2026-12-21). Confirmed by the owner the same day as a device action like the others: its own right, off until an Administrator enables it per network or device at every site, and per device only at a site with a BMS |
 | 3 | A guided "Add a device" flow for small jobs? | Yes, at v0.7.1, writing the same records as the tab pages | Decided as recommended (owner, 2026-12-21) |
 
 ## Sources
