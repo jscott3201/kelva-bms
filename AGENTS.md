@@ -47,8 +47,8 @@ a pull request.
 | `crates/kelva-node` | The binary. The only crate that wires the others together. |
 | `crates/kelva-cli` | The `kelva` command line tool: a client of the API, plus offline commands. |
 | `bench/crates/` | The simulation bench, starting with `kelva-bench-device`, a simulated BACnet controller. For tests only: a node crate may name one under `[dev-dependencies]` and nowhere else. `kelva-simulator`, a building of simulated devices that others can use too, joins it (`docs/design/building-simulator.md`). |
-| `web/` | The web workspace: React 19, Vite, TypeScript. Its build is served by the binary. |
-| `guide/` | The user guide: Astro Starlight. Published to GitHub Pages by `guide-pages.yml`: until v0.2.0 after each merge that changes the guide or what builds it, then with a release. Meant to be served by the node at `/help/` too, which is not wired yet. |
+| `web/` | The web workspace: React 19, Vite, TypeScript. Its build is meant to be served by the binary, which is not wired yet. |
+| `guide/` | The user guide: Astro Starlight. Published to GitHub Pages by `guide-pages.yml` with each release. Meant to be served by the node at `/help/` too, which is not wired yet. |
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
 | `.agents/gate.sh` | The gate. |
 | `changelog.d/` | Changelog fragments. |

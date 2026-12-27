@@ -6,11 +6,12 @@ with no internet, and GitHub Pages at `/kelva-bms/`. Only the base path differs
 (`GUIDE_BASE=/kelva-bms/` for Pages). The node does not serve the guide yet.
 
 The workflow [`guide-pages.yml`](../.github/workflows/guide-pages.yml) publishes the guide at
-<https://jscott3201.github.io/kelva-bms/>. Until v0.2.0 it starts by itself after a merge into `development`
-that changes the guide, or what builds it, because `main` still holds the guide of v0.1. From v0.2.0 on the
-lead starts it by hand, from `main`, as a step of a release ([`docs/release.md`](../docs/release.md), step 6).
+<https://jscott3201.github.io/kelva-bms/>. The lead starts it by hand, from `main`, as a step of a release
+([`docs/release.md`](../docs/release.md), step 6). So the pages say what the latest version does, and a change
+of the guide shows there with the next one.
 
-A banner on every page says that nothing is released yet (`src/content.config.ts`). A page that sets a
+A banner on every page says that there is no release to install yet, and which version the guide describes
+(`src/content.config.ts`). A page that sets a
 `banner` of its own loses it, so repeat the notice there.
 
 ## What goes in the guide
