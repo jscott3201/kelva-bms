@@ -39,6 +39,9 @@ Kelva builds on four open projects:
 
 ## Where to go next
 
+[How Kelva works](/product/how-kelva-works/) says what the node does today with a reading, a fault rule and a command.
+[What Kelva may write to equipment](/product/what-kelva-may-write/) has the rules for commands.
+
 To build Kelva from its source, see [Build from source](/develop/build-from-source/). To run the node
 against a simulated device on your own machine, see
 [Run the node against the simulated device](/develop/run-the-node-against-the-simulated-device/).

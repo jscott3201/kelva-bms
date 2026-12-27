@@ -54,7 +54,13 @@ export default defineConfig({
       // A section appears here when its first page lands, never as an empty page. Its pages carry the
       // section's name, by which kelva.css gives the section its icon.
       sidebar: [
-        { label: 'Product', items: [{ slug: 'index', attrs: { 'data-section': 'product' } }] },
+        {
+          label: 'Product',
+          items: ['index', 'product/how-kelva-works', 'product/what-kelva-may-write'].map((slug) => ({
+            slug,
+            attrs: { 'data-section': 'product' },
+          })),
+        },
         section('Configure', 'configure'),
         section('Develop', 'develop'),
         {

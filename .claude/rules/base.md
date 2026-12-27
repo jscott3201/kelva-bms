@@ -47,8 +47,11 @@ lead moves the rules in when the release opens.
   parts have none. "Service" is the class of the part, not its crate: the runtime's state writer is one. A writer whose
   number the store does not take yet refuses its changes and reads and tries again, 1 s doubling to 60 s; that
   never counts toward parking (AIO-540).
-- From v0.3 the checkpointer takes one turn when the log still has 10,000 pages after a checkpoint. Its copying is
-  interrupted after 500 ms, but not from 100,000 pages on; the sync at its end cannot be interrupted. The
+- From v0.3 the checkpointer takes one turn when the log still has 10,000 pages after a checkpoint, and runs a
+  `RESTART` one in it, which it asks for again and again for at most 200 ms while readers are there. A read
+  transaction is open for at most 50 ms, and a job that reads more reads in such steps. The turn is
+  interrupted after 500 ms, but not from 100,000 pages on; the sync at its end cannot be interrupted. The next turn
+  comes no sooner than 10 s after an interrupted one, and 1 s after one that a reader held back. The
   length is the page count of the last commit, never the size of the file. One turn follows a checkpoint that a
   commit asked for, none follows the one in the turn, and none begins once a stop is asked for (AIO-1095).
 - Release builds unwind, so a panic is contained: change shared state only in steps that cannot panic
@@ -81,9 +84,9 @@ lead moves the rules in when the release opens.
 - The node log goes to the node's own log store under `/var/lib/kelva/logs/`; warn and worse, and
   everything before the store opens, also go to the system journal. A fact that must last is a
   journal entry, never only a log line.
-- Every log event is declared once in the log event register with its category, default severity
-  and a class for each field (plain, personal, site detail, field text, secret). No undeclared
-  event, no unclassed field, and a secret field is never written.
+- From AIO-798 (v0.3.1) every log event is declared once in the log event register with its category, default severity
+  and a class for each field (plain, personal, site detail, field text), and each class is a type. A secret has none.
+  What tells two records of one event apart is a subject, not only a field.
 - Nothing waits on the log: the queue is bounded and lossy and counts drops; over the daily write
   share the store drops debug, then info; warn and worse have a reserved lane and drop only past a
   hard ceiling, counted, with an alarm. Anything the store refused goes to the system journal.
@@ -92,7 +95,8 @@ lead moves the rules in when the release opens.
   marker; the gate limits who may make the raw call. Values that
   may carry a secret (URLs, request lines, error chains, exchange records) use self-redacting types.
 - Segment files are hostile input to every reader, `kelva logs` offline included.
-- Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never
+- The limits of the log store are worked out from its segments alone, the daily share by running time (AIO-1334).
+  Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never
   extend it. `auth` records and personal fields need Read audit as well as Read logs.
 
 ## Later releases, in their notes
