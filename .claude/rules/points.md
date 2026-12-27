@@ -12,9 +12,8 @@ recorded on them. If a rule here disagrees with a note or a later decision, the 
 lead so this file is corrected. `security.md` loads beside this file: it says which binding change
 voids a write qualification and which writes are refused until v0.6 Command closes.
 
-A rule here binds code that exists, or code that the next releases add. The detail of a later release
-waits in its note, in the table at the end: read that note before you build a part of it. The design
-lead moves the rules in when the release opens.
+A rule here binds code that exists or that the next releases add. For a later release, read the note
+that the table at the end names before you build a part of it. The design lead moves the rules in when the release opens.
 
 ## Points and samples
 
@@ -30,6 +29,10 @@ lead moves the rules in when the release opens.
 - Only a point whose quality is ok holds a value to act on. Beside bad, stale and down, the last value
   that was ok stays visible, with its own age.
 - After lost time every value is stale until a read that was made after the loss was reported.
+- A person may state that a device gives a value in the point's unit (`stated_unit`). It cures only a
+  unit the device does not say, sets a mark, and ends with what it is about.
+- Every change that a reader of the table would see goes on the stream, after the table, under its lock.
+- A published point is written by its service's handle alone; look at the pass inside the table's lock.
 - The latest-value table lives in memory, not in SQLite. Units and conversions live in this crate
   and are applied at the binding, never in a driver.
 - One closed unit register: each entry has its QUDT identity at the vocabulary pin, a difference
@@ -112,10 +115,8 @@ lead moves the rules in when the release opens.
   again, paced, up to five losses in a row. A slot found holding another value is never re-asserted:
   the point is marked contested. The node never fights another writer.
 - After a start, from v0.6 (AIO-1284), nothing is decided or sent for a point with an open claim before a look asked
-  for after the driver's time for a late request. A claim whose value the device shows stands. One it shows nothing of
-  is lost if a person, an agent or a request made it. A standing one is in doubt: sent only when its source asks,
-  also for the same value, or as the safe value at the end of the grace. A claim that was accepted and not sent yet stands
-  and is sent after the look: the disk says "not sent yet" until just before the send. See "What a start does with each claim".
+  for after the driver's time for a late request. By the note's "What a start does with each claim" it then stands, is
+  lost, is in doubt until its source asks, or is sent after the look because it was not sent yet.
 
 ## Who may write what
 
@@ -133,9 +134,11 @@ lead moves the rules in when the release opens.
 - The Emergency level is used only from the site (site network or console), never by an agent.
 - Sequences: the runtime never calls a driver. The claim belongs to the deployment, the revision
   is an attribute, a short lease is renewed per frame, and the device is written on change only.
-- From v0.6 only a point that was itself taken off the allow list has its claims released, at a start too. A changed
-  row of the allow list, the grants or the level table refuses what is new until command authority has taken the
-  revision, and never stops a renewal: it goes on with the old value (AIO-1091, AIO-1049).
+- From v0.4 a claim ends when its own point is no longer enabled at the claim's place (device, object), also when another
+  point has the place now; a start does the same (AIO-1317).
+- From v0.6, of all changes to authority, only one that takes the point itself off the allow list releases its claims,
+  at once and at a start too. A changed row of the allow list, the grants or the level table refuses what is new until
+  command authority has taken the revision, and never stops a renewal: it goes on with the old value (AIO-1091, AIO-1049).
 
 ## Later releases, in their notes
 

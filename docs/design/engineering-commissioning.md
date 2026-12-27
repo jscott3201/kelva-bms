@@ -39,7 +39,7 @@ These are settled and the note builds on them without reopening any.
 | Topic | Decided | Where |
 | --- | --- | --- |
 | Scan, record, review, enable; only enabled points are collected; device profiles | Yes | AIO-8 |
-| A replaced device suspends its bindings and automation writes until a person confirms it, and asks for a new test write | Yes | AIO-8 |
+| A replaced device suspends its bindings and automation writes until a person confirms it, and asks for a new test write. When the known one is back, its bindings act again and automation writes still wait for a person (since 2026-12-27) | Yes | AIO-8 |
 | Classes, owners and relations are proposed then accepted; only people accept, in bulk by template; a site may name its own types, each under one released class (since 2026-12-24) | Yes | AIO-9 |
 | Model changes go through drafts and published revisions; a publish that undercuts a binding flags fault rules and shadows, and the publisher chooses hold or run for each active sequence | Yes | AIO-9 |
 | Binding by hand when the binder refuses, named and checked for kind, unit and range; bulk binding is binder-only; outputs are bound by hand in the first release | Yes | AIO-31, AIO-9 |

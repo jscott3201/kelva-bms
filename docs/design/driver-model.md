@@ -90,7 +90,7 @@ Values from devices and outside systems enter through one intake; services read 
 | BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.6; later | Designed (AIO-191, AIO-173, AIO-19) |
 | Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.17 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
-| Logs and node health | The node's log store, with warnings and worse in the system journal; health as published points | Read from the log store by cursor; point table; log destinations push as a scoped exception ([logging.md](logging.md)) | v0.3 store; v0.9 destinations | Designed (AIO-266, AIO-796) |
+| Logs and node health | The node's log store, with warnings and worse in the system journal; health as published points | Read from the log store by cursor; point table; log destinations push as a scoped exception ([logging.md](logging.md)) | v0.3.1 store; v0.9 destinations | Designed (AIO-1303, AIO-796) |
 | Samples to another system | A live feed to an MQTT broker or a data platform | Pull: `kelva feed`, a process outside the node, reads the stream by cursor and publishes; a complete copy reads sealed history files | After the first release | Designed (AIO-320) |
 
 Nothing leaves the node unless a person configured it: no telemetry, and the update check is off by default (AIO-177).
@@ -120,7 +120,7 @@ A driver is a protocol brain that the node lends I/O, time and a request budget 
 
 ### One intake
 
-Every value reaches the latest-value table through one intake in kelva-points, whatever its source. The intake checks kind, declared range and finite values, sets quality, stamps the start counter and a sequence number beside the receive time the sample brings, replaces the latest entry and puts the sample on the sample stream (AIO-8). Field drivers, read backs and API-fed networks all use it. Published and node-held points keep their own writers (AIO-194, AIO-165) but land in the same table with the same sample shape.
+Every value reaches the latest-value table through one intake in kelva-points, whatever its source. The intake checks kind, declared range and finite values, sets quality, stamps the start counter and a sequence number beside the receive time the sample brings, replaces the latest entry and then puts the change on the sample stream (AIO-8). Field drivers, read backs and API-fed networks all use it. Published and node-held points keep their own writers (AIO-194, AIO-165) but land in the same table with the same sample shape.
 
 ### API-fed networks
 
@@ -199,7 +199,7 @@ Every driver describes itself in one manifest. A compiled-in driver’s manifest
 | Collection modes | Poll, subscribe with lease, unsolicited, each with its silence rule | Point service, health |
 | Write model | Slotted, virtual array, or none; the slot or level set | Command authority, level table |
 | Status mapping | Protocol status to quality and device flags | Intake; conformance goldens |
-| Unit mapping | Protocol unit codes to the closed unit list | Import, binding checks |
+| Units | Whether the protocol names a unit, and in which code list. The mapping to the closed unit list is the unit register’s, not the driver’s (AIO-671) | Import, binding checks |
 | Request costs | Request kinds, their weight, outstanding requests per device | Budgets, the enable-time plan check |
 | Capabilities | As above | Services |
 | Diagnostic tools | Each tool’s inputs, what it sends, its class and cost | API catalog, MCP, workspace |
@@ -212,7 +212,7 @@ The typed address tables of AIO-8 stay for the drivers that this project writes;
 An integrator usually has the points list before the devices are on the network. Import therefore accepts a plan as well as a scan, and the two meet in one match step owned by kelva-drivers (closing gap G6 of the integrator walk-through).
 
 - **Plan sources are declared in the manifest.** Every driver accepts a CSV whose columns come from its address schema. A driver may add its protocol’s own engineering format: BACnet EDE files (the BACnet Interest Group Europe exchange format, with its state text and unit text files), a Modbus register map, later a KNX ETS project export. rusty-bacnet has no EDE reader today; the node reads it as untrusted input with bounded size, refusing a row with a typed reason and keeping the rest.
-- **A plan creates rows in a new lifecycle state, planned**, before candidate. Planned points get their pt\_ id at plan import, as scanned points do at scan import (AIO-8 amended), so equipment, bindings, alarm rules and checkout lists can be drafted against them. A planned point causes no traffic.
+- **A plan creates points in the state planned** (AIO-315, v0.7.1). Each is a row of the point table that is not enabled and has a field that says that no scan has found it yet; the publish that accepts its match takes that field away ([driver-binding.md](driver-binding.md), “What a point is”). Planned points get their pt\_ id at plan import, as scanned points do at scan import (AIO-8 amended), so equipment, bindings, alarm rules and checkout lists can be drafted against them. A planned point causes no traffic.
 - **The match step runs after a scan** of a device the plan names. BACnet matches on device instance and object type and instance first, then on object name; Modbus on unit id and register address; other drivers declare their keys in the manifest. A match keeps the planned point id and fills in the device facts.
 - **Every difference is a proposal a person reviews**: planned but not found, found but not planned, a name, kind or unit that differs from the plan, a device instance moved. Nothing is renamed or re-typed silently. An agent may prepare the review; a person accepts it.
 - **Enable is unchanged.** A matched point is enabled like any imported point, and it is commanded only after command authority’s own gates.
@@ -241,7 +241,7 @@ Command authority already requires an on-site test write with a read back before
 ### Requests, budgets and time
 
 - **Every request carries its cause and principal**: collection, command authority, or diagnose with the person or agent behind it. Each cause has its own account in the network’s budget. The diagnose share of a network’s rate is capped, a quarter as a starting guess to measure. The cap, the tool classes’ defaults at a site with a BMS and every pacing value are site settings with these as defaults, changeable at run time by an integrator.
-- **The node owns the budget**; the driver declares request costs. For a protocol that answers one request at a time, Modbus first, the cost is wire time and the budget is the endpoint’s time ([driver-binding.md](driver-binding.md), “Modbus”); the percentages below apply to that share. A plan that does not fit is refused with the numbers at the publish that would enable it (AIO-8). The check runs on every publish that changes what a network collects (owner decision of 2026-12-21, AIO-869): the publish plan shows each changed network's request rate now and after the change against its budget, by cause; from 85 % of the budget it warns; above 100 % the publish is refused with a typed error that names the points and poll classes that take it over and what would bring it back under. No role overrides the refusal: the way through is to change the plan or the budget. The overload rule that stretches the slow class stays for load the plan could not foresee, such as a slow device, and is never the way a known over-budget plan runs.
+- **The node owns the budget**; the driver declares request costs. For a protocol that answers one request at a time, Modbus first, the cost is wire time and the budget is the endpoint’s time ([driver-binding.md](driver-binding.md), “Modbus”); the percentages below apply to that share. A plan that does not fit is refused with the numbers at the publish that would enable it (AIO-8). The check runs on every publish that changes what a network collects (owner decision of 2026-12-21, AIO-869): the publish plan shows each changed network's request rate now and after the change against its budget, by cause; from 85 % of the budget it warns; above 100 % the publish is refused with a typed error that names the points and poll classes that take it over and what would bring it back under. No role overrides the refusal: the way through is to change the plan or the budget. The overload rule that stretches the slow class stays for load the plan could not foresee, such as a slow device, and is never the way a known over-budget plan runs, with one exception: a network that is above its budget when the node starts, because a cost changed with a new version, is collected all the same, reads degraded, and has to be brought under with the next publish that changes it (AIO-1313).
 - **Drivers read time only from the node’s clock port** (AIO-244). For the BACnet driver this is already true through Tokio’s clock, which the bench can pause; for a step function it is the time that comes with each event. The conformance kit runs every driver on a paused clock (gap 10).
 
 ## Diagnostics in the contract
@@ -334,7 +334,7 @@ The acceptance suite of AIO-8 becomes a kit in kelva-drivers that any driver, bu
 | --- | --- |
 | Device double contract | What every simulator must let a test do: answer, go silent, restart, be replaced by another device at the same address, move, answer slowly, return a wrong type, return out of range, refuse a subscription, report a full subscription table, apply a write and then time out, hold another writer’s value |
 | Protocol-neutral scenarios | Written once against the contract, run for every driver: the list below |
-| Per-protocol goldens | Status mapping (each protocol status to quality and flags), unit mapping, address round trips through the schema, compared byte for byte |
+| Per-protocol goldens | Status mapping (each protocol status to quality and flags) and address round trips through the schema, compared byte for byte. Unit codes are held with the unit register |
 | Decoder fuzzing | Every decoder the driver uses is fuzzed for hostile input: bounded memory and time, typed refusals, no panic (repository rule 2). The stacks own their own fuzzing; the kit checks the driver’s adapter layer |
 | Recorded exchanges | Captures from real sites, with addresses and names replaced, replayed as regression tests. The toolbox’s exported captures feed this |
 | Lockstep run | The same scenarios on the bench’s in-memory segment, so two runs give the same trace (AIO-212) |
@@ -346,7 +346,7 @@ The acceptance suite of AIO-8 becomes a kit in kelva-drivers that any driver, bu
 3. A scan sends nothing outside its stated scope.
 4. The request budget holds under a full collection plan, and the diagnose share stays under its cap while a survey runs.
 5. A driver or device restart loses no claim and invents no value; every point is never read, or down, until a fresh sample arrives.
-6. A replaced device’s points go down, no write goes to it, and its bindings and automation writes are suspended until a person confirms it.
+6. A replaced device’s points go down, no write goes to it, and its bindings and automation writes are suspended until a person confirms it. When the known device is back, its bindings act again by themselves and automation writes still wait for a person.
 7. A write that times out is not sent again; the driver reads to find the outcome.
 8. A release leaves a value the driver did not write untouched.
 9. A point with write model “none” offers no write call.
@@ -354,7 +354,9 @@ The acceptance suite of AIO-8 becomes a kit in kelva-drivers that any driver, bu
 11. The driver reads time only from the clock port: the same scenario on a paused clock gives the same trace twice.
 12. Each declared capability passes its own scenarios, for example a history backfill that resumes from its cursor after a restart without duplicates.
 
-The kit records the result in the manifest’s conformance field. A plugin is installed only with a passing result for the node’s contract revision.
+A behaviour that a protocol does not have makes a scenario “not applicable”, with the reason; that is not a pass that nobody looked at. Each scenario comes with a driver that is broken on purpose and must fail it. The part of scenario 4 about surveys joins with the first survey (AIO-307).
+
+The kit records the result in the manifest’s conformance field, for one revision of the contract. The gate writes and compares it; nobody writes “passed” by hand (design lead, 2026-12-27, AIO-668). The registry lists a capability only when the driver registered a handle for it and has that result (AIO-673). A plugin is installed only with a passing result for the node’s contract revision.
 
 ## How a new protocol slots in
 
@@ -363,7 +365,7 @@ A new protocol is a crate that fills in the model; nothing above kelva-drivers c
 1. **Choose the route.** Gateway, API-fed network, compiled-in driver, or (once the loader exists) plugin.
 2. **Choose the stack.** Rust, a licence `cargo deny` accepts under the node’s policy (Kelva rule 12), an I/O-free core where one exists.
 3. **Write the address and settings types.** The manifest’s schemas are generated from them.
-4. **Declare the rules**: status and unit mapping, collection modes with their silence rules, the write model, request costs, discovery scopes.
+4. **Declare the rules**: status mapping and the code list of its units, collection modes with their silence rules, the write model, request costs, discovery scopes.
 5. **Write the simulator** against the device double contract.
 6. **Pass the conformance kit**, then declare capabilities and diagnostic tools and pass their scenarios.
 7. **Add device profiles** for common devices, and ask the ontology for a reference term if the protocol needs one.
@@ -428,9 +430,9 @@ These lines were proposed to the design lead; rows marked with a question wait f
 | Change | Project, milestone | Gaps |
 | --- | --- | --- |
 | Comment on AIO-68: write the trait as contract revision 1 with three halves, a manifest generated from types, and time from the clock port | Kelva drivers, v0.1 | 4, 10, 12 |
-| New: conformance kit (device double contract, the twelve scenarios, status and unit goldens, paused-clock runs) with the BACnet simulator of AIO-74 | Kelva drivers, v0.3 | 5, 9, 10 |
-| New: driver manifest and capability registry; workspace and import read schemas from it | Kelva drivers, v0.3 | 2, 4 |
-| Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.3 | 3 |
+| New: conformance kit (device double contract, the twelve scenarios, status and unit goldens, paused-clock runs) with the BACnet simulator of AIO-74 | Kelva drivers, v0.3.1 | 5, 9, 10 |
+| New: driver manifest and capability registry; workspace and import read schemas from it | Kelva drivers, v0.3 (manifest), v0.3.1 (registry) | 2, 4 |
+| Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.3 (state reasons, request cause and accounts), v0.3.1 (exchange log, passive evidence) | 3 |
 | Diagnostics seam part 2 (frame tap, tool declarations generating catalog operations, jobs): taken from the toolbox note’s Linear lines; not repeated here | Kelva drivers, v0.7 | 3 |
 | Comments on AIO-84, AIO-92, AIO-133, AIO-134, AIO-192 and AIO-173: build as declared capabilities | As they are | 2 |
 | New: one outbox for push deliveries, before AIO-153 and AIO-98; comments on AIO-153, AIO-98, AIO-135 | Site services, v0.9 | 7 |

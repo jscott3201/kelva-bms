@@ -352,7 +352,7 @@ longer than the grant's ceiling.
 1. **No value.** A renewal repeats the claim's value. A new value needs a plan.
 2. **The same decision.** Each claim is judged as if it were written now, by every check of steps 2 to 4
    of the write path in [command-authority.md](command-authority.md), the write budget aside: the grant and its sponsor, the
-   allow list, the point's opening to agents, the qualification, a suspended replacement, who owns the equipment, the stop switches,
+   allow list, the point's opening to agents, the qualification, a confirmation of the device that a person owes, who owns the equipment, the stop switches,
    the clock profile on a virtual machine, and the limits against the sequence's present value. A
    refused renewal names the rule and leaves the claim to end at its present lease.
 3. **The end only moves later**, to now plus the lease. A shorter length changes nothing. A repeat is
