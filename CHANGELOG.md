@@ -14,18 +14,21 @@ real building has run it.
 **What the node can do now**
 
 - **Read one BACnet/IP device,** and say for each value how old it is and whether it can be trusted.
-- **Run one fault rule,** and say *fault*, *clear*, or *not evaluated* with the reason. After a short stop the
-  rule goes on where it was.
+- **Run one fault rule,** and say *fault*, *clear*, or *not evaluated* with the reason. On Linux it goes on
+  where it was if the node was stopped in order and is back within about 5 seconds. Otherwise it starts fresh.
 - **Take commands from programs on its own machine.** It checks each one, writes it down before it sends it,
   reads it back, and releases it when its time is over, when somebody asks, or when the node stops.
-- **Keep a record.** Starts, stops, faults and changes of the setup go into a journal that only grows, and it
-  outlasts a crash. Each change of the setup is a numbered revision.
+- **Keep a record.** Starts, stops, faults, changes of the site and changes of who may command what go into a
+  journal that only grows, and it outlasts a crash. Each change of the site is a numbered revision. The site
+  is the network, the device, its points, the fault rule and the time zone.
 - **Release a command also when something around it fails.** The value still leaves the device when a service
   hangs, or when the store is slow, fails or gives no answer. It can come later than usual then. If the node
-  itself crashes, the value stays on the device until the node runs again. The next start keeps it for the
-  rest of its time or releases it, and sends no value a second time.
-- **Start a failed service again,** and set it aside when it keeps failing. Only the API always comes back.
-  The fault rule and the commands in force go on meanwhile.
+  crashes, or ends itself because a part hangs that it cannot go on without, the value stays on the device
+  until the node runs again. The next start keeps it for the rest of its time or releases it, and sends no
+  value a second time.
+- **Start a failed service again,** and set it aside when it keeps failing. The API is never set aside: the
+  node starts it again however often it fails. Only when every thread that it could run on hangs does it take
+  a restart of the node. The fault rule and the commands in force go on meanwhile.
 - **Check its clock** before it trusts the time of day.
 
 **What it can't do yet**
@@ -50,12 +53,14 @@ What comes next is in the [roadmap](README.md#roadmap), and how it is to work is
 ### Migration notes
 
 - Before you upgrade from v0.1: this version does not start on a node store that v0.1 wrote, and sends nothing then.
-  Stop v0.1 and look for `claims_left=0` in its line `the node has stopped`. With another number, a value may still be
-  on the equipment: start v0.1 again when the device answers, and stop it again. Without a number nobody knows, so
-  look at every point in the `allow_list`. Then move the store file away, with its `-wal` and `-shm` files, before the
-  first start of this version. Its claims with their history and its fault events go with it, so keep it to look back.
-  A value that is still in a slot then is listed as an orphan for a person. Do the same with a store of a
-  `development` build that this version refuses or cannot read (AIO-457) (AIO-462) (AIO-607) (AIO-621) (AIO-663).
+  Stop v0.1 and look for `claims_left=0` in its line `the node has stopped`. With another number, a value may still
+  be on the equipment: start v0.1 again when the device answers, and stop it again. Without a number, such as after
+  a crash, start v0.1 once more and stop it. If there is still none, look at every point in the `allow_list`. Then
+  move the store file away, with its `-wal` and `-shm` files, before the first start of this version. Its claims
+  with their history and its fault events go with it, so keep it to look back. The node never releases a value that
+  is still in a slot then: the log names it in the line `a slot of the node holds a value without a claim`, and you
+  release it on the device yourself. Follow the same steps with a store of a `development` build that this version
+  refuses or cannot read (AIO-457) (AIO-462) (AIO-607) (AIO-621) (AIO-663).
 - Run `kelva-node --check` of this version on your node file before the first start. It refuses the old `program_key`
   of AHU-0039 under `[rule]` and prints the one to put there. It refuses an end of a `range` below -9007199254740991
   or above 9007199254740991, such as `[-3.4e38, 3.4e38]`: write the lowest and the highest value that the point can
@@ -66,13 +71,14 @@ What comes next is in the [roadmap](README.md#roadmap), and how it is to work is
   takes the place of `started` (AIO-610) (AIO-1029).
 - Whoever reads the API, in an answer or on the event stream, reads `last_sample.start` in place of
   `last_sample.boot`; its numbers begin at 1 in a new store, so do not compare them with a `boot` that was kept. Do
-  not read `engine_message` of the reason `loading`, which has none any more, and take null for `session` of a rule. A
-  client that refuses what it does not know has to take `table` in an `event_log` that is `unavailable` and in
+  not read `engine_message` of the reason `loading`, which has none any more, and take null for `session` of a rule.
+  A client that refuses what it does not know has to take `table` in an `event_log` that is `unavailable` and in
   `last_error`, `stored_state` in `run`, the `not_evaluated` code `parked` with `because` and `engine_message`, the
   causes `panicked`, `restored` and `input_gap` in `began_because`, and the refusals `not_on_loopback` and
-  `part_ended`. The `sequence` numbers of events no longer follow one another. A rule that is `parked` finds no fault
-  until the node starts again, so do not show it as one that is about to begin (AIO-663) (AIO-457) (AIO-621)
-  (AIO-687).
+  `part_ended`. Read the events from the beginning again, without `after`: a place that was kept from v0.1 means
+  nothing in a new store, and a number that was kept can pass over events without a sign. The `sequence` numbers of
+  events no longer follow one another. A rule that is `parked` finds no fault until the node starts again, so do not
+  show it as one that is about to begin (AIO-663) (AIO-457) (AIO-621) (AIO-687).
 
 ### Security
 
@@ -224,10 +230,10 @@ What comes next is in the [roadmap](README.md#roadmap), and how it is to work is
   that the part has then, until the journal has it. `before` goes on from the entry of the part that is stored, and
   `held_back` also counts the changes that a refused entry was to have, but never the end of a part. The log says once
   that the journal misses a change of a part, and once that it has the state again (AIO-745).
-- Start the part that builds the engines of the fault rules again in place when it panics, hangs or ends, after a wait
-  that doubles from one second. A fourth failure in ten minutes parks it, and the node goes on with every rule that
-  runs. A rule whose program hung it is parked with the reason `engine_build_stalled` when it next has to start fresh
-  (AIO-756).
+- Start the part that builds the engines of the fault rules again in place when it panics, hangs or ends, after a
+  wait that doubles from one second. A fourth failure in ten minutes parks it, as do two of its threads that hang at
+  once, and the node goes on with every rule that runs. A rule whose program hung it is parked with the reason
+  `engine_build_stalled` when it next has to start fresh (AIO-756).
 - **CLI:** `kelva-node --check` also says what a start with the file would change of the site, in the words that the log of
   the start has. It ends with 1 when the site or the store would refuse the start, with the reason and what to do. It reads
   the store beside a node that runs and changes nothing that is stored. Run it as the user that runs the node or as root: any
@@ -255,18 +261,20 @@ What comes next is in the [roadmap](README.md#roadmap), and how it is to work is
 - The log says how often the node has started within an hour, and warns when it was three times or more, at the start and for
   as long as the run is less than an hour old. The hour is measured by the boot clock alone, so a wrong time of day changes
   nothing, and time for which the machine was off counts as none (AIO-1100).
-- Bring the API back after every failure, however often it fails: the node goes on with its values and starts another one on
-  the same port, after a wait of a minute at most. One that hangs is given up after 30 seconds. While the disk does not
-  answer or another program has the port, no API can start, and the next one comes after that. The one before begins no
-  further write, and its streams end. Before, the node stopped when the API ended, and an API that hung stayed away until
-  the next start (AIO-1114).
+- Bring the API back after a failure, however often it fails: the node goes on with its values and starts another
+  one on the same port, after a wait of a minute at most. One that hangs is given up after 30 seconds. While the
+  disk does not answer or another program has the port, no API can start, and the next one comes after that. The one
+  before begins no further write, and its streams end. Only when every thread that the API could run on hangs does
+  it take a restart of the node to have it back. Before, the node stopped when the API ended, and an API that hung
+  stayed away until the next start (AIO-1114).
 - Say in the log when the API or a request to it hangs in a way that nobody can end, and when that is over (AIO-1114).
 - Start the event recorder again in place when it panics, hangs or ends, with the fault events that waited: each of
-  them is stored once, and the fault rules and the claims go on. A fourth failure in ten minutes parks it, and so does a
-  second change in ten minutes that held the store for more than two seconds by its own doing. A slow disk is no such
-  failure: the recorder waits up to a minute before it tries again, so a fault event can reach the store that much later.
-  Only when a call to the disk takes longer than thirty seconds is the recorder replaced, after a wait that doubles each
-  time, up to a minute, and that does not count for the four (AIO-1115).
+  them is stored once, and the fault rules and the claims go on. A fourth failure in ten minutes parks it. So do two
+  of its threads that hang at once, and a second change in ten minutes that held the store for more than two seconds
+  by its own doing. A slow disk is no such failure: the recorder waits up to a minute before it tries again, so a
+  fault event can reach the store that much later. Only when a call to the disk takes longer than thirty seconds is
+  the recorder replaced, after a wait that doubles each time, up to a minute, and that does not count for the four
+  (AIO-1115).
 - The gate refuses a design note that the index of the notes does not link, and a link into the notes that leads to
   no file.
 - Kelva has a logo: three blocks for the controllers a building already has, and a chevron beside them. The user guide
@@ -393,7 +401,7 @@ What comes next is in the [roadmap](README.md#roadmap), and how it is to work is
   a table that names the note for each later part, and split the platform rule by path. The gate
   refuses a path rule over 12 KiB.
 - The README is written for the people who run, integrate or choose a building automation system. It says what runs
-  today and which version is being built, leads into the user guide on the web, and says that each version is to be
+  today and which version comes next, leads into the user guide on the web, and says that each version is to be
   proven against simulated equipment.
 
 ### Fixed

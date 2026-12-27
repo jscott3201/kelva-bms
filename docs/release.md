@@ -61,26 +61,28 @@ branches in a checkout that others use:
    section already there, as well as a broken fragment, no fragment at all, and text under
    `## [Unreleased]`. A write that fails leaves `CHANGELOG.md` as it was, and a fragment it could not
    delete afterwards is named.
-4. **Write the highlights.** A short paragraph right under the new heading, before its first `###`,
-   says what the release is for and who it is for. A short summary follows: what the node can do now, and
-   what it can't do yet, above all to which equipment it writes (owner, 2026-12-27). The lead checks each
-   sentence of it against the code. One line points to the roadmap and to the design notes. Apart from a late change's bullet (below), it is the
-   only text written by hand: every entry comes from a fragment.
+4. **Write the highlights.** A short paragraph right under the new heading, before its first `###`, says
+   what the release is for and who it is for. A short summary follows: what the node can do now, and
+   what it can't do yet, above all to which equipment it writes (owner, 2026-12-27). The lead checks
+   each sentence of it against the code. One line points to the roadmap and to the design notes. Apart
+   from a late change's bullet (below), it is the only text written by hand: every entry comes from a
+   fragment.
 5. **Correct what the release makes untrue.** `README.md`, `SECURITY.md`, the guide's first page and the
-   banner on every page of the guide (`guide/src/content.config.ts`) say that nothing is released yet, and
-   what the node can do today. Correct what it can do at every release. "Nothing is released yet" means that
-   there is no build to install: it goes with the first release that publishes one, planned as v0.5.2: a package for
-   a node that only reads. From then on the pages say that this one can be installed, that it only reads, and that v0.12
-   is the first release meant for everybody. The releases from v0.6 to v0.11.2 publish no package. For v0.5.2,
-   `SECURITY.md` gets a row that says that v0.5.2 gets fixes until v0.12 is released. The release notes and the
-   install page say that the node only reads, that no real building has run it and no outside party has tested
-   it, how to check the SHA-256, and that the building stays on v0.5.2 and its patches until v0.12, which takes
-   over everything it has. Until v0.5.2
-   the banner names the version that the guide describes. For v0.12, `README.md`, `SECURITY.md`, the guide's first page and its install page, and
-   the release notes say that no real building has run the version, whether an outside penetration test
-   was made, which rows of [the performance budget](design/performance-budget.md) are still open, and what
-   the 30 day run left out. Whether "Kelva is not ready for a building" stays in `README.md` and
-   `SECURITY.md` then is the owner's decision.
+   banner on every page of the guide (`guide/src/content.config.ts`) say that there is no release to
+   install yet, and what the node can do today. Correct what it can do at every release. The first
+   sentence goes with the first release that publishes a build, planned as v0.5.2: a package for a node
+   that only reads. From then on the pages say that this one can be installed, that it only reads, and
+   that v0.12 is the first release meant for everybody. The releases from v0.6 to v0.11.2 publish no
+   package. For v0.5.2, `SECURITY.md` gets a row that says that v0.5.2 gets fixes until v0.12 is
+   released. The release notes and the install page say that the node only reads, that no real building
+   has run it and no outside party has tested it, how to check the SHA-256, and that the building stays
+   on v0.5.2 and its patches until v0.12, which takes over everything it has. Until v0.5.2 the banner
+   names the version that the guide describes. For v0.12, `README.md`, `SECURITY.md`, the guide's first
+   page and its install page, and the release notes say that no real building has run the version,
+   whether an outside penetration test was made, which rows of [the performance
+   budget](design/performance-budget.md) are still open, and what the 30 day run left out. Whether
+   "Kelva is not ready for a building" stays in `README.md` and `SECURITY.md` then is the owner's
+   decision.
 6. **Open the pull request.** Commit those files, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the
    deleted fragments, run the gate, and open a pull request into `development` titled
    `chore(release): assemble the changelog for X.Y.Z`. It merges like any other, squashed, once
@@ -142,9 +144,9 @@ settled yet (AIO-1014).
 
 ## 4. Tag the merge commit
 
-The lead shows the owner the counts and the changelog's section, and creates the tag. One tag ruleset lets only a
-repository administrator create a `v*` tag, and another keeps every `v*` tag from being moved or deleted, by
-anyone. Before tagging, check:
+The lead shows the owner the counts and the changelog's section, and creates the tag. One tag ruleset
+lets only a repository administrator create a `v*` tag, and another keeps every `v*` tag from being
+moved or deleted, by anyone. Before tagging, check:
 
 - In a checkout of the merge commit, with the version the tag will name,
   `python3 scripts/changelog.py check --no-fragments --version X.Y.Z` passes. Then the tag,
