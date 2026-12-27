@@ -223,7 +223,7 @@ Worked out with the driver binding thread (AIO-8) through the coordinator on 202
 3. The driver layer decides when a point is stale, from a stale-after tied to how the point is refreshed. The host decides what a program sees for an input that is not ok. The driver layer never substitutes a value.
 4. Values stay in the point’s own unit. The binding carries the conversion to the input’s unit, from a closed list, and the host applies it at the copy. A kind or unit mismatch is refused when the binding is made, not at run time.
 5. A binding may set a stricter maximum age for one program input than the point’s own stale-after. It can tighten and never loosen.
-6. A binding names a stable point id, never a protocol address. A replaced device suspends its bindings until a person confirms; to the host a suspended binding is an input that is not ok.
+6. A binding names a stable point id, never a protocol address. A replaced device suspends its bindings until a person confirms or the known device is back; to the host a suspended binding is an input that is not ok.
 7. The host states the freshness each input needs. The driver layer maps that to change-of-value or a poll class, and refuses at binding time if no class can meet it. The host sets no poll intervals.
 8. No atomic read across points is promised. A coherent frame means every input is inside its age limit when the frame starts.
 9. History reads the sample stream directly, never through the host.

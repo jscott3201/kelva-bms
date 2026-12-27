@@ -128,9 +128,9 @@ How it is taken in:
   defence, the stack itself refuses an authenticated reply whose engine id differs from the client's,
   and the driver compares the cached engine (`EngineCache::get` for the device's address) with the
   device row after every poll cycle; a mismatch is treated as a replaced device, below, never as a refresh. A different
-  engine id or `sysObjectID` at the same address is a replaced device: its points go down until a
-  person confirms, as for BACnet (AIO-8, owner question 4), and only then is the engine id discovered
-  again and the keys localized to it.
+  engine id or `sysObjectID` at the same address is a replaced device: its points go down until the
+  known one answers again or a person confirms, as for BACnet (AIO-8, owner question 4), and only a
+  confirmation has the new engine id discovered and the keys localized to it.
 - **Restarts.** Under v3 a restart is a change in `snmpEngineBoots`, which every authenticated
   message carries. Over v2c, `sysUpTime` is read in every poll cycle, and a drop marks a restart
   unless it falls from within 1% of 2^32: TimeTicks wrap after about 497 days, and that is a wrap,

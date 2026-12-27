@@ -126,13 +126,15 @@ What the node hears without asking: I-Am arrivals with who put each one on the l
 
 Transitions are recorded, not just shown: device online, slow, offline, moved, replaced; restart seen; subscription refused or table full; budget pressure on a network; rescan differences. They are written to the audit journal as health events, damped by the rule below, and they form the device’s timeline. That timeline answers Q7 and feeds “since you were last here” (AIO-175).
 
-**The rule that damps them** (design lead, 2026-12-27, AIO-1316): the told state is the worst of the last ten minutes, in the order that [driver-binding.md](driver-binding.md) gives (“Many devices on one BACnet network”).
+**The rule that damps them** (design lead, 2026-12-27, AIO-1316): the told state is the worst of the last ten minutes, in the order that [driver-binding.md](driver-binding.md) gives (“Many devices on one BACnet network”). For a network the order is down, degraded, up.
 
 | What the device or network does now | What is told |
 | --- | --- |
 | Worse than what is told | At once. In the first minute after a start of the node, or after its network came up, at the end of that minute if it still holds |
 | Better | The worst of the last ten minutes, once those have passed without anything as bad as what is told |
 | Not known, because its network is down or nothing was asked yet | Nothing, and the ten minutes begin anew. A failed network is one event and not one for each device |
+
+A network comes up when it was down or starting before. A link that is only opened again because nobody answered is none of this: the network stays up, its devices stay offline, and the first minute does not begin again. Otherwise a network with every device silent would open its link once a minute and never say that they are offline.
 
 An event says when the state really began or ended and how often it changed since the event before. What is told is kept over a start, so a device that was offline before and still is writes nothing. Tried from every state that the rule reaches: a device that is offline and online for 30 seconds each all day changes 2,880 times and writes one event.
 
@@ -154,7 +156,7 @@ By default the trace sends nothing; it reads what the node already holds. A pers
 | 8. Network | Driver task state, budget pressure, interface link | `budget-short` with the slow class stretched to 9 min, `network-starting`, `network-down`, `network-stopped` | Network health; raise the budget |
 | 9. Healthy | None of the above | `no-fault-found` when the point reads ok, with the last sample’s age and source; `not-explained` when it does not | Watch it live; start a capture |
 
-**The verdict names the cause and not its effect** (design lead, 2026-12-27, AIO-637). A point that is down because of its device, its route or its network passes step 4 with that remark, and the verdict comes from the step of the cause; otherwise an offline device would read as a fault of each of its points. How a value comes, for example polled because the device’s table is full, is part of the document and no verdict.
+**The verdict names the cause and not its effect** (design lead, 2026-12-27, AIO-637). A step fails only for what is its own. What a later step causes passes with that remark, and the verdict comes from the step of the cause; otherwise an offline device would read as a fault of each of its points. So a binding that is held because the device is replaced passes step 2, and one held because the device changed fails there. A point that is down because of its device, its route or its network passes steps 4 and 5, where a missing answer fails only while the device answers others. A device that is not asked, or that does not answer, because its route or its network is down passes step 6. How a value comes, for example polled because the device’s table is full, is part of the document and no verdict.
 
 The trace stops at the first failing step but still reports what it saw at every later step, so a person sees that the device is also slow even when the first fault is a deleted object. It also says what it could not check, for example that Haystack gives no per-point reason.
 
@@ -188,7 +190,7 @@ Five families of fault cause most first-day and service calls on a BACnet site. 
 | --- | --- | --- | --- |
 | Two devices share an instance | Two addresses claim one instance (`Client::duplicates`), on one network or on two | Duplicate instances view; describe device at each address | Marks the device in conflict; keeps collecting only at the address it confirmed; refuses to bind or command a point on an ambiguous instance |
 | Another device takes the node’s own instance | Answer to the node’s start-up Who-Is for its own instance (AIO-191) | Arrivals view | Serves nothing on that network until a person changes one of them, and keeps reading and commanding. When the device names the node's own site, a node that starts commands nothing until an administrator confirms (AIO-1275) |
-| Two MS/TP stations share a MAC behind a router | A device that alternates identity or answers only some reads; repeated `replaced` and back | Timeline of the device; laptop MS/TP monitor | Suspends bindings as for a replaced device (AIO-8) and names this as a likely cause |
+| Two MS/TP stations share a MAC behind a router | A device that alternates identity or answers only some reads; repeated `replaced` and back | Timeline of the device; laptop MS/TP monitor | Holds bindings while the other one answers, lets automation write nothing until a person confirms, as for any replaced device (AIO-8), and names this as a likely cause |
 
 ### MS/TP behind routers
 
