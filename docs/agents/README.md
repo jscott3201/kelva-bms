@@ -207,7 +207,7 @@ Two roles lead the work. They meet in Linear and in pull requests, and the owner
 | What | Design lead | Build lead |
 | --- | --- | --- |
 | A design note | opens the pull request, with the path rule in `.claude/rules/` and every old passage changed too | has it reviewed, answers on the issue, merges; never edits it |
-| An issue before In Progress | writes text, scope, split and milestone | asks with `Needs design` |
+| An issue before In Progress | writes text, scope, split and milestone | writes its count into "Expected size"; asks with `Needs design` for the rest |
 | An issue from In Progress to Done | asks with `Needs build` | writes status, links, blockers and corrections of fact that the build has shown, such as a wrong path, name or number |
 | What a piece delivers, and any settled decision | changes it, after the owner where the owner decided | asks with `Needs design` and never edits it |
 | Something found while building | shapes the issue or closes it | files it in Backlog with `Needs design`: what was seen, where, and a proposal |
