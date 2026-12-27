@@ -47,7 +47,7 @@ fn until(what: &str, mut is_so: impl FnMut() -> bool) {
 }
 
 /// Waits for the next frame of the rule, and gives when it was. There is one every five seconds.
-fn a_frame(node: &Node) -> Instant {
+pub fn a_frame(node: &Node) -> Instant {
     let read_at = || node.get("/api/v0/events").1["rules"][0]["now"]["read_at"].clone();
     let last = read_at();
     until("a frame", || read_at() != last);

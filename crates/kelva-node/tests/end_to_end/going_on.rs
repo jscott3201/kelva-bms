@@ -1,5 +1,6 @@
 //! A real process that is stopped, and another one that is back before the next instant of the rule, or after it.
 
+use std::mem;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -40,9 +41,11 @@ pub fn until_the_rule_has_run(node: &Node, session: usize) -> String {
     }
 }
 
-pub fn stop(mut node: Node) {
+/// Stops the node in order, and gives what it has said.
+pub fn stop(mut node: Node) -> Vec<String> {
     node.signal(Signal::TERM);
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
+    mem::take(&mut node.log)
 }
 
 /// Each process is stopped right after a frame of the rule, and has five seconds until the next. Where the machine does not

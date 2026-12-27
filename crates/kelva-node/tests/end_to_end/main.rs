@@ -34,6 +34,7 @@ mod failure_outlasts_delay;
 mod frozen_services;
 mod going_on;
 mod looking_ahead;
+mod lost_recorder;
 #[path = "../../src/node/tests/made_up_zones.rs"]
 mod made_up_zones;
 #[path = "../node_user/mod.rs"]
