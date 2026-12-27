@@ -116,8 +116,9 @@ acts on a bare id, and has moved an issue that nobody was working on. The lead m
 Tracked files, changelog fragments among them, keep `AIO-n`.
 
 **Changelog.** Every change to behaviour, a surface or a published claim adds a fragment in
-`changelog.d/` in the same pull request. See [the fragment rules](changelog.d/README.md). The gate
-checks the fragments that exist; the reviewer checks that none is missing.
+`changelog.d/` in the same pull request. A plan is no such change: a pull request that only changes design
+notes, path rules or the roadmap adds none. See [the fragment rules](changelog.d/README.md). The gate
+checks the fragments that exist; the reviewer checks that none is missing and that none tells a plan.
 
 **Guide.** A change that adds or changes something a person does or calls (an operator or
 integrator task, a setting, a CLI flag, an API operation) updates its page in `guide/` in the same

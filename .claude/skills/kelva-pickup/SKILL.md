@@ -65,8 +65,9 @@ number or milestone. The brief may name the branch.
   (one exception: `AGENTS.md`, rule 3), no `todo!`, no `unwrap` outside tests.
 - Keep the diff to the issue. A fix you notice elsewhere goes in the report as a proposed issue.
 - Needs from another repository go through `kelva-upstream-ask`, never a patch or a workaround.
-- Add a changelog fragment when behaviour, a surface or a published claim changed
-  (`changelog.d/README.md`), and update the guide page when the Guide rule in `AGENTS.md` asks.
+- Add a changelog fragment when behaviour, a surface or a published claim changed, with what is built and
+  no plan. A change of design notes, path rules or the roadmap alone has none (`changelog.d/README.md`).
+  Update the guide page when the Guide rule in `AGENTS.md` asks.
 - Keep a running draft of your report in `_brief/report-AIO-n.md` in your worktree, and nowhere else:
   an agent that takes over finds it beside the code.
 
