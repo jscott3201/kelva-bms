@@ -115,10 +115,8 @@ that the table at the end names before you build a part of it. The design lead m
   again, paced, up to five losses in a row. A slot found holding another value is never re-asserted:
   the point is marked contested. The node never fights another writer.
 - After a start, from v0.6 (AIO-1284), nothing is decided or sent for a point with an open claim before a look asked
-  for after the driver's time for a late request. A claim whose value the device shows stands. One it shows nothing of
-  is lost if a person, an agent or a request made it. A standing one is in doubt: sent only when its source asks,
-  also for the same value, or as the safe value at the end of the grace. A claim that was accepted and not sent yet stands
-  and is sent after the look: the disk says "not sent yet" until just before the send. See "What a start does with each claim".
+  for after the driver's time for a late request. By the note's "What a start does with each claim" it then stands, is
+  lost, is in doubt until its source asks, or is sent after the look because it was not sent yet.
 
 ## Who may write what
 
