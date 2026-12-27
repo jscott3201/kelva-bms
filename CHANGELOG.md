@@ -61,6 +61,10 @@ What comes next is in the [roadmap](README.md#roadmap), and how it is to work is
   is still in a slot then: the log names it in the line `a slot of the node holds a value without a claim`, and you
   release it on the device yourself. Follow the same steps with a store of a `development` build that this version
   refuses or cannot read (AIO-457) (AIO-462) (AIO-607) (AIO-621) (AIO-663).
+- Never start v0.1 on a store that this version has made. v0.1 refuses it, but leaves an empty table in it, and then
+  this version refuses it too. If that has happened, move this store away as well and start with a new one: the log
+  names a value that is still in a slot, as above. To go back to v0.1, first put its old store in place, and the node
+  file that it ran with. So keep a copy of that file: v0.1 starts only with its old `program_key` (AIO-1285).
 - Run `kelva-node --check` of this version on your node file before the first start. It refuses the old `program_key`
   of AHU-0039 under `[rule]` and prints the one to put there. It refuses an end of a `range` below -9007199254740991
   or above 9007199254740991, such as `[-3.4e38, 3.4e38]`: write the lowest and the highest value that the point can
