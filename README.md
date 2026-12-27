@@ -141,9 +141,11 @@ The guide takes it from there, step by step:
 | v0.16 Tenants | Occupant requests, after-hours use and tenant records |
 | v0.17 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
 
-Each version is to be proven against [simulated equipment](bench/), not in a real building. Before v0.12 goes
-out, it has to pass two runs with a simulated building: a whole simulated year, run faster than real time, and
-30 days in real time on both Arm and x86-64 computers. Its release notes will say that no real building has run it.
+Each version is to be proven against
+[simulated equipment](https://jscott3201.github.io/kelva-bms/develop/run-the-node-against-the-simulated-device/),
+not in a real building. Before v0.12 goes out, it has to pass two runs with a simulated building: a whole
+simulated year, run faster than real time, and 30 days in real time on both Arm and x86-64 computers. Its
+release notes will say that no real building has run it.
 
 ## Built on open projects
 

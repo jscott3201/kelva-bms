@@ -78,9 +78,9 @@ The versions are plans, and a plan can change. The
 
 | What | Planned for |
 | --- | --- |
-| Search the network for devices, and keep a history of the readings | v0.3 |
+| Search the network for devices, and read many of them | v0.3 |
 | Sign-in, and an API that other computers can reach | v0.4 |
-| Alarms, trends and the first web pages | v0.5 |
+| Alarms, a history of the readings, and the first web pages | v0.5 |
 | Many fault rules, and a fault case that people work on | v0.5.1 |
 | Commands to real equipment | v0.6 |
 | Schedules | v0.8 |
