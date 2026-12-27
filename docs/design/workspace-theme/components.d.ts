@@ -115,7 +115,7 @@ export interface AppHeaderProps {
   /** In both modes: the draft the person has open and its count of changes. */
   draft?: { name: string; changes: number };
   /** In both modes, at every width: Toolbox write mode is on, with the act that turns it off. The mode switch never changes it. */
-  toolboxWrite?: { until: string; onTurnOff: () => void };
+  toolboxWrite?: { onTurnOff: () => void };
 }
 export interface StageCellProps { state?: 'done' | 'active' | 'blocked' | 'waived' | 'todo'; detail?: string }
 export interface ReadinessBoardProps { rows: { name: string; cells: StageCellProps[] }[] }
@@ -253,6 +253,7 @@ export interface PlanReviewProps {
   sequences?: { name: string; default?: 'hold' | 'run' }[];
 }
 export interface ConfigDiffProps { file: string; from: string; to: string; lines: { op: ' ' | '+' | '-'; text: string; a?: number; b?: number }[]; canRollBack?: boolean }
+/** `nav`: the settings groups. In the built frame they stand in the left rail; the column of their own that the pictures show is not built. */
 export interface SettingsLayoutProps { nav: { heading: string; items: { label: string; icon: string; badge?: string }[] }[]; current: string; title: string; description?: React.ReactNode; draft?: React.ReactNode; children?: React.ReactNode }
 export interface SettingsSectionProps { title: string; description?: React.ReactNode; children?: React.ReactNode }
 

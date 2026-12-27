@@ -15,7 +15,7 @@ missing, and this note adds them:
 - **Events.** A tenant app hears what happened to its own requests and reports, without asking.
 - **Reports.** An occupant can say "stuffy" or "noise". It moves no equipment and staff see it like a
   call taken on the phone.
-- **The staff page.** One tab where staff see, end and send requests, and work through comfort calls.
+- **The staff page.** One page where staff see, end and send requests, and work through comfort calls.
 - **The space read.** One answer to "how is my space, and when is it conditioned?", and nothing more.
 
 ## Decided before this note
@@ -284,7 +284,7 @@ resolves a group, and each app hears about its own.
 
 ### Asking for somebody
 
-From the space page and from this tab, on a phone too. The person picks a type the space offers, an
+From the space page and from this page, on a phone too. The person picks a type the space offers, an
 end or a date, how the occupant asked (phone, walk-in, email) and, where the site keeps tenants, the
 tenant (naming one that does not hold the space needs Tenant work). The plan shows the times, what
 else has the point and any refusal in words. One submit makes the request and, for an adjustment,

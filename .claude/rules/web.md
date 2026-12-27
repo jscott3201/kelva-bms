@@ -64,7 +64,7 @@ decision, the note wins: tell the lead so this file is corrected.
   (`metering-energy-emissions.md`, "The energy pages").
 - Drivers, Engineering's Network tree, replaces Import: a tree of compiled-in drivers, networks and devices;
   pages built from each driver's manifest; discover, review and enable inside each network; a simple
-  view (the default in Building) and a detailed one (in Engineering) per page, a personal preference, with the same records, acts and rights.
+  view and a detailed one (the default) per page, a personal preference, with the same records, acts and rights.
   Settings edits and enabling points are draft changes that publish; point writes go through
   command authority; a device action through command authority under its own right, inside
   Toolbox write mode only where `remote-administration.md` lists it (`operator-workspace.md`, "Drivers").
