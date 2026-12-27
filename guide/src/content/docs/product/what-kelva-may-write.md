@@ -91,6 +91,7 @@ These rules are decided, and nothing in this version does them. The versions are
 | --- | --- |
 | Each person signs in, and has only the rights that somebody gave them. | v0.4 |
 | One switch stops all automation. People can still command and release. | v0.6 |
+| A person with a right of its own can overwrite a value of another system, and that is recorded. Automation and agents never can. | v0.6 |
 | A person tests a point on site before a schedule, a sequence or an agent may command it. | v0.6 |
 | An AI agent commands only points that an administrator opened to agents, within limits, for 60 minutes at most unless it asks again. | v0.11 |
 | A second switch stops only the agents. | v0.11 |

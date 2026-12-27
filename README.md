@@ -74,8 +74,8 @@ takes the same path.
   logic. Another stops only the agents.
 
 This is the design. Today there is no sign-in and no such switch: the one for automation is planned for
-v0.6, and the one for agents for v0.11. Nobody can overwrite the value of another system yet either: Kelva
-refuses that to everyone.
+v0.6, and the one for agents for v0.11. Nobody can overwrite the value of another system yet either. That is
+planned for v0.6, for a person with the right.
 
 **One limit to know.** BACnet keeps a written value until something releases it. If Kelva stops without
 letting go, because it crashed or its machine lost power, or if it loses its link to a controller, the
