@@ -281,7 +281,7 @@ Continuous commissioning is four checks that keep running after a deployment goe
 | --- | --- | --- |
 | Fault rules | Is the equipment misbehaving? | Library fault rules deployed as programs. A fault rule deployment is active when its verdicts raise events |
 | Sequence conformance | Does equipment that someone else controls follow its specified sequence? | The specified sequence runs in permanent shadow beside the field controller. On a schedule, the commissioning verifier compares its computed outputs with the trended outputs over a rolling window and issues a receipt |
-| Binding drift | Is the program still wired to the right points? | Every site model change is checked against the bindings that cite the changed facts. An affected deployment is suspended until it is rebound |
+| Binding drift | Is the program still wired to the right points? | Every site model change is checked against the bindings in force, and one that it undercuts is marked for rebinding. Fault rules and shadow sequences run on, flagged; for each active sequence the publisher chooses between holding it and letting it run (owner, 2026-12-19; [site-model.md](site-model.md), “How a change reaches running control”) |
 | Standing evidence | Is the stamp still true on this node? | Re-verification of library vectors after any engine change, and on demand |
 
 Sequence conformance is the feature the map calls “a live verdict that equipment follows its specified sequence”. The verdict per output is pass, or the share of the window where the trended value left the tolerance band, with the times. It is batch over a rolling window, daily by default, not a streaming comparison. That uses the engine’s commissioning verifier as it stands.

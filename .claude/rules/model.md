@@ -25,9 +25,9 @@ wins: tell the lead so this file is corrected.
   in `configuration-identity.md`, "Sections of the site configuration". Every subsystem is built from the rows of the
   head, never from the file's copy of them. Only the node settings come from the file and, until each has its place
   in a revision, the allow list, the level table and the commands per minute (AIO-1029).
-- Every class, owner and relation row is proposed or accepted, with its source and basis in words
-  and no confidence score. Only people accept (in bulk by template). Only accepted facts reach the
-  binder, the graph or automation. Device profile and naming rule proposers and review by equipment
+- Every class, owner and relation row is proposed, accepted, rejected or retired, in revisions too, with source and basis
+  in words and no confidence score. What it says never changes. Only people decide (in bulk by template). A fact whose
+  point is gone stays and counts for nothing: no fact refuses a start. Only accepted facts reach the binder, the graph or automation. Device profile and naming rule proposers and review by equipment
   arrive in v0.5.1, templates and bulk accept in v0.7.1; agents get vocabulary lookup, a proposal check
   (acceptance checks and SHACL as a dry run), a rule trial, a template fit and draft writes, all on
   the pinned pack (`device-onboarding.md`). The proposal check runs the acceptance checks, which decide,
@@ -36,12 +36,12 @@ wins: tell the lead so this file is corrected.
   node). Naming rules and templates in use live in the `model` section. A point with an accepted
   class needs an accepted owner to publish; a point with neither never blocks. A device's place is the model relation `device_place`.
 - Edits happen in drafts; a publish makes a numbered revision with a digest, computes its impact,
-  and never touches a running instance. A binding that a publish undercuts is marked as needing
-  rebinding. The impact names the alarm rules a publish would orphan (AIO-986), through an interface
+  and never touches a running instance. A binding that a publish undercuts is marked, with every
+  reason, until a new one is made ("When a binding needs rebinding"). The plan's token has a digest of them. The impact names alarm rules left without a point (AIO-986), through an interface
   this crate declares, `kelva-alarms` answers and `kelva-node` wires; a publish with no answer is
   refused. Bulk edit refuses alarm rule fields.
 - A plan carries a digest of the draft's changes; a publish with another digest is refused. It does its work from one read
-  before its turn to write, then only compares head and draft and writes. One plan or publish at a time in a node, 250 MB;
+  before its turn to write, then only compares head, draft and newest binding, and writes. One plan or publish at a time in a node, 250 MB;
   publishes go before plans, and one that waits 8 s is refused as busy. Prepare asks all subsystems at once, 5 s in all; no
   answer is a refusal, a yes holds for one head only, and a second round asks again. Head and changes together have a
   limit on what they take in memory, worked out from the stored text before anything is built (AIO-725). A plan

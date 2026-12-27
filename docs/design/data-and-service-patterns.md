@@ -262,7 +262,7 @@ Ids are never deleted, so a reference can only dangle through a bug. A record pa
 
 TOML or YAML in a format of our own needs the owner's word, in the note that defines the format, with what JSON cannot do there. The node reads YAML in one place, the front matter of the library's cards, until the library gives the same facts as data. Where a note says “schema-checked text”, as for a profile, a naming rule, a template or a test script, the text is JSON.
 
-**What is there today.** Two files of ours are still TOML: the node file until AIO-1126 and `npm-licences.toml` until AIO-1128, both in v0.3 Collect. The reader below comes with AIO-1126. Whatever reads JSON of ours before then, such as the scale bench its file of change rates (`bench/crates/kelva-bench-load/mix.json`), refuses a key that is there twice by itself.
+**What is there today.** Two files of ours are still TOML: the node file until AIO-1126 and `npm-licences.toml` until AIO-1128, both in v0.3 Collect. The reader below comes with AIO-1293, and AIO-1126 takes it for the node file. Whatever reads JSON of ours before then, such as the scale bench its file of change rates (`bench/crates/kelva-bench-load/mix.json`), refuses a key that is there twice by itself.
 
 **How the node reads JSON that a person or another program wrote** (design lead, 2026-12-23, except where it names the owner):
 
@@ -280,7 +280,7 @@ TOML or YAML in a format of our own needs the owner's word, in the note that def
 - **A file that a person edits by hand has a JSON Schema** (draft 2020-12) in the repository. It never refuses a file that the reader takes, and the gate holds the two to each other as far as a schema can say it. The reader refuses more: a schema sees no key that is there twice, counts a length in characters and not in bytes, and takes `1.0` for a whole number. A list or a budget that only our own scripts read needs no schema; its script refuses what it does not know.
 - **What a program writes for people** has two spaces for each level, one field a line, its keys in a fixed order and a line feed at the end.
 
-A trial of the reader with `serde_json` alone (its `raw_value` feature) gave the line of every key and value and found each key that was there twice. In a release build on x86-64, the worst case it had was a file of 13,000 keys, with 162 ms, because the trial compared every key with all before it; the reader keeps a set instead. The other hostile files of 128 KiB took 5 to 8 ms. It says nothing yet about the edge hardware or about 256 KiB: AIO-1126 measures the reader itself.
+A trial of the reader with `serde_json` alone (its `raw_value` feature) gave the line of every key and value and found each key that was there twice. In a release build on x86-64, the worst case it had was a file of 13,000 keys, with 162 ms, because the trial compared every key with all before it; the reader keeps a set instead. The other hostile files of 128 KiB took 5 to 8 ms. A second trial (2026-12-27) had the reader in one pass with a set of keys and a limit on its depth: the worst file of 256 KiB took 33 ms and 20 MiB on x86-64, and 60,000 levels were refused in 4 ms. The reader has to count lines as it goes. The scale bench counts them from the beginning for each object, and takes 9.5 s for 65,000 small objects in 256 KiB. Nothing is known yet about the edge hardware: AIO-1293 measures the reader itself.
 
 ## Shared types and the journal envelope
 
