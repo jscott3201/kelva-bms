@@ -196,7 +196,7 @@ The node has no serial port in v1, so it judges a trunk from the IP side and han
 
 - **Trunk or device.** The network page compares round trips across the devices of one MS/TP network: all slow points at the trunk (baud rate, token rotation, too many masters), one slow points at the device.
 - **Devices that come and go.** A device heard in some Who-Is answers and missing from others is flagged as intermittent; a wrong Max\_Master or a gap in station numbers is a common cause the laptop monitor’s findings confirm.
-- **Gentle by default.** A remote network the node learns is MS/TP gets a lower request rate and a longer timeout on its network row (bacnet-ops rates per network), and smaller requests where devices do not segment.
+- **Gentle by default.** A remote network the node learns is MS/TP gets a longer timeout on its network row, a lower request rate of its own once the stack keeps one (AIO-1337), and smaller requests where devices do not segment.
 - **The laptop’s view.** The node’s laptop profile names the trunk’s network number, and the node opens the laptop monitor’s MS/TP pcap (link type 165) in its own viewer beside its exchange log.
 
 ### Slow or silent devices
