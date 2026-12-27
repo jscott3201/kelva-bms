@@ -252,3 +252,10 @@ first part of demand response for one building, straight after Savings. The rele
 v0.14 Savings, v0.15 Peak, v0.16 Tenants and v0.17 Integrate. The notes were converted the same day, their dated
 lines included: a line about 2026-12-22 that says work moved to v0.14, v0.16 or v0.17 gives the number that the
 release has now. Changelog fragments, issues and comments from before keep the number they were written with.
+
+On 2026-12-27, after the review of v0.2 Core, the owner cut v0.3 in two. v0.3 Collect reads the listed devices
+of a BACnet network and says how far each value can be trusted. v0.3.1 Model follows it, before v0.4 Serve:
+the site model with its drafts, binding by hand, the exchange log and the point trace, the log store, node
+health points, the daily check of the store, and the conformance kit for drivers. (That the exchange log and
+the conformance kit are in v0.3.1 is the design lead's placing.) The notes were converted the same day. A line
+that records what was decided earlier, and a changelog fragment, may still say v0.3 for work of v0.3.1.

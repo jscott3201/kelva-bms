@@ -94,8 +94,8 @@ AIO-897, AIO-898).
 
 ### Before the pages
 
-The operations and pages for scan, review, enable and publish arrive at v0.5.1 Faults. In v0.3 Collect
-and v0.4 Serve the node file stays the one author of networks, devices, enabled points and bindings made
+The operations and pages for scan, review, enable and publish arrive at v0.5.1 Faults. From v0.3 Collect
+to v0.4 Serve the node file stays the one author of networks, devices, enabled points and bindings made
 by hand (design lead, 2026-12-22). Devices, points and bindings leave it at v0.5.1; the network's row
 stays in it until v0.7 Diagnose ([configuration-identity.md](configuration-identity.md)). At each start
 the node compares the file with the head site revision and publishes a difference as a new revision

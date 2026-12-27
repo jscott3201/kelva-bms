@@ -8,7 +8,7 @@ order; triggers inside the personal-data rule; a reserved lane and flood limits;
 destination as a looser change; gap stubs, fork markers and redaction on the journal copy; bounds on
 the destination client; certificate purposes for destinations; templates instead of interpolated
 device text; self-redacting field types; no sequence reuse after a crash; clock steps that neither
-delete logs nor stretch raises; a search budget; and the segment readers fuzzed from v0.3.
+delete logs nor stretch raises; a search budget; and the segment readers fuzzed from v0.3.1.
 
 Design only: nothing here is built or measured, and every size and timing is a starting value for the
 bench and the performance budget to confirm. It builds on the
