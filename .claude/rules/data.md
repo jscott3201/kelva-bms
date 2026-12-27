@@ -5,10 +5,9 @@ paths:
 
 # Every node crate: records, ids and the node store
 
-Source: [`docs/design/data-and-service-patterns.md`](../../docs/design/data-and-service-patterns.md)
-and [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17). If a rule
-here disagrees with a note or a later decision, the note wins: tell the lead so this file is
-corrected.
+Source: `data-and-service-patterns.md` and `configuration-identity.md` (AIO-17). If a rule here
+disagrees with a note or a later decision, the note wins, within the limit that `AGENTS.md` sets:
+tell the lead so this file is corrected.
 
 ## Record kinds
 
@@ -71,11 +70,15 @@ corrected.
 - A point's value is tagged text with `unit` and `scale`. An enumeration is one snake_case word
   with a `CHECK`. A digest is a 32-byte `BLOB`. JSON holds only a whole document with its own
   schema, or a part of a revision's section.
-- A file whose format Kelva defines is JSON, but for the kinds that the note's table names, and TOML or
-  YAML is only for a tool that is not ours. Plain JSON: no comments, a key that is there twice is refused,
-  `null` is a wrong type and never a field left out, a mistake is named by line and key. Only the node
-  file has `note` fields for a person's comments; the site directory and what goes into it refuse them
-  (`data-and-service-patterns.md`, "File formats").
+- A file whose format Kelva defines is JSON, but for these kinds: JSON Lines for records written or read one at a
+  time (audit export, start log, log records in a segment); CSV beside the JSON for a table that a spreadsheet or
+  another system takes or gives; one self-contained HTML file for a report or a program that a person files or
+  prints; Parquet for sealed history; SQLite for the stores, and the log store's own segments and indexes; an
+  archive with a JSON manifest for several files in one; Markdown for text; plain text for one value, such as
+  `ENGINE_PIN`. A format fixed by a tool or a system that is not ours stays as it is, and TOML and YAML are only for
+  those. Plain JSON: no comments, a key that is there twice is refused, `null` is a wrong type and never a field
+  left out, a mistake is named by line and key. Only the node file has `note` fields for a person's comments; the
+  site directory and what goes into it refuse them (`data-and-service-patterns.md`, "File formats").
 - At open the crate's exact `CREATE` text is compared with the store's, and any difference is a
   typed refusal before anything is written.
 - From the tag of v0.5.2 to `v0.12` a pull request that changes a table which v0.5.2 has adds a line to

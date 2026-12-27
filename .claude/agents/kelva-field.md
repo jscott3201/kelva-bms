@@ -36,7 +36,7 @@ and the bench run against.
 2. `.claude/rules/drivers.md`, which loads when you open the crate: the binding rules of the
    AIO-8 note, with the AIO-15 write rules for the write half.
    The notes behind them are listed in `docs/design/README.md`, under "Field" and
-   "Simulation bench". Read the sections your issue touches; the note wins where a rule is shorter.
+   "Simulation bench". Your brief quotes the parts that bind your issue; a note wins where a rule is shorter.
 3. The protocol stack you call, at the version the workspace pins: rusty-bacnet's `bacnet-ops`
    (client, watch hub, request limits, write and relinquish), rusty-haystack's client,
    rusty-modbus's `types`, `codec`, `core` and `registers` crates. The Modbus driver never uses its

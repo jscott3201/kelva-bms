@@ -5,18 +5,17 @@ paths:
 
 # kelva-cli: the kelva command line tool
 
-Source: [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md),
-[`terminal-screens.md`](../../docs/design/terminal-screens.md) (AIO-388),
-[`agent-experience.md`](../../docs/design/agent-experience.md) (AIO-569) and the owner decisions
-recorded on them. If a rule here disagrees with a note or a later decision, the note wins: tell the
-lead so this file is corrected.
+Source: `engineering-commissioning.md`, `terminal-screens.md` (AIO-388), `agent-experience.md`
+(AIO-569) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+decision, the note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
+corrected.
 
 ## The command line tool
 
 - `kelva-cli` builds `kelva`, the tool for people and scripts. It depends on `kelva-base` only and
   sits beside `kelva-node`: neither depends on the other, and it never opens the node store.
 - It prints one JSON document on stdout and text for a person on stderr, and exits 0 (yes), 1 (no) or
-  2 (error), as [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) says.
+  2 (error), as `engineering-commissioning.md` says.
   The JSON carries the problem document's `code` and an `outcome` of refused, failed or unknown, so an
   agent driving the terminal branches on the same codes as `/mcp`. Run with an agent credential, the
   agent is the principal.
@@ -45,6 +44,6 @@ lead so this file is corrected.
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.4 Serve | `kelva certs list` and `show`, from the key register | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) |
-| v0.12 First release | Checking a release on the laptop, with the verifier in `kelva-base` | [`releases-and-channels.md`](../../docs/design/releases-and-channels.md) |
-| v0.17 Integrate | `kelva authority`: the site authority on the laptop, its console and its renewal rounds | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |
+| v0.4 Serve | `kelva certs list` and `show`, from the key register | `certificates-and-keys.md` |
+| v0.12 First release | Checking a release on the laptop, with the verifier in `kelva-base` | `releases-and-channels.md` |
+| v0.17 Integrate | `kelva authority`: the site authority on the laptop, its console and its renewal rounds | `certificates-and-keys.md`, `certificate-tooling.md` |

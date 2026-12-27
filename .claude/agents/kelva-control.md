@@ -31,7 +31,7 @@ and hand their outputs to command authority or the fault service.
 2. `.claude/rules/runtime.md`, which loads when you open your crates: the AIO-7 host rules, the
    AIO-16 fault service rules and the engine facts Kelva depends on.
    The notes behind them are listed in `docs/design/README.md`, under "Runtime and control" and
-   "Simulation bench". Read the sections your issue touches; the note wins where a rule is shorter.
+   "Simulation bench". Your brief quotes the parts that bind your issue; a note wins where a rule is shorter.
 3. The engine at the pin: `oce-api` (the facade you call), its `docs/facade-contracts.md`, and the
    library's `SCHEMA.md` for the bundles you load. Read the pinned commit, not the engine tip.
 

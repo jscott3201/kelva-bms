@@ -30,7 +30,7 @@ MCP route that agents reach the node through, all generated from one typed opera
 2. `.claude/rules/api.md`, which loads when you open the crate: the AIO-18 API rules and the AIO-17
    principal rules.
    The notes behind them are listed in `docs/design/README.md`, under "API and agents".
-   Read the sections your issue touches; the note wins where a rule is shorter.
+   Your brief quotes the parts that bind your issue; a note wins where a rule is shorter.
 3. axum, utoipa and rmcp at the versions the workspace pins. Check current docs before using an
    API you have not used in this repository.
 

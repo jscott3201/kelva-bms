@@ -5,17 +5,15 @@ paths:
 
 # kelva-api: the one API
 
-Source: [`api-agent-interface.md`](../../docs/design/api-agent-interface.md) (AIO-18),
-[`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
-[`settings-and-rights.md`](../../docs/design/settings-and-rights.md) (AIO-548),
-[`ai-optional-control.md`](../../docs/design/ai-optional-control.md) (AIO-6),
-[`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the owner decisions
-recorded on them. If a rule here disagrees with a note or a later decision, the note wins: tell the
-lead so this file is corrected.
+Source: `api-agent-interface.md` (AIO-18), `configuration-identity.md` (AIO-17),
+`settings-and-rights.md` (AIO-548), `ai-optional-control.md` (AIO-6), `units-locale-time.md`
+(AIO-408) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+decision, the note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
+corrected.
 
 A rule here binds code that exists, or code that the next releases add. The detail of a later release
-waits in its note, in the table at the end: read that note before you build a part of it. The design
-lead moves the rules in when the release opens.
+waits in its note, in the table at the end: read that note before you build a part of it. The words
+move in here with the code of that release.
 
 - HTTP and JSON under `/api/v0`, OpenAPI 3.1, one event stream (snapshot then changes, resume by
   sequence, reset on a gap), signed webhooks.
@@ -38,7 +36,7 @@ lead moves the rules in when the release opens.
 - Principals: person, service (application), agent. Agents are sponsored (capped by the sponsor's
   current rights) or standalone (created by an administrator with their own grants).
 - Settings operations (list, explain, change) come from the settings register
-  ([`settings-and-rights.md`](../../docs/design/settings-and-rights.md), AIO-548); the Cedar action
+  (`settings-and-rights.md`, AIO-548); the Cedar action
   `settings.read` covers list and explain. Bad input is refused before Cedar with a typed
   `setting_*` code, and a plan or profile with an unknown key is refused whole. Agents read,
   explain and draft settings; `settings.change` refuses every agent. Each catalog operation names its
@@ -83,13 +81,13 @@ lead moves the rules in when the release opens.
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.4 Serve | The read-only application token marked "for an agent" | [`agent-experience.md`](../../docs/design/agent-experience.md) |
-| v0.5.2 Install | One attention list across alarms and fault cases; comfort calls | [`alarms-events.md`](../../docs/design/alarms-events.md), [`occupant-services.md`](../../docs/design/occupant-services.md) |
-| v0.7.1 Commission | The file store and its upload routes | [`file-store.md`](../../docs/design/file-store.md) |
-| v0.11 Agents | `/mcp`, `rmcp`, agent credentials, tool lists, watching, renewing and suspension | [`agent-experience.md`](../../docs/design/agent-experience.md), [`agent-tools.md`](../../docs/design/agent-tools.md) |
-| v0.11 Agents | The agent road of every change, publishing by an agent, shadow runs of its own drafts, proposals and notes | [`agent-tools.md`](../../docs/design/agent-tools.md) |
-| v0.11 Agents | Remarks and look-agains, and what the assistant looked at | [`assistant-and-operator.md`](../../docs/design/assistant-and-operator.md) |
-| v0.11 Agents | Point tagging tools | [`device-onboarding.md`](../../docs/design/device-onboarding.md) |
-| v0.11 Agents | The assistant's socket, turn queue and tokens | [`assistant-process.md`](../../docs/design/assistant-process.md) |
-| v0.16 Tenants | Occupant requests, their stream topics and `spaces.summary`; the comfort call topic | [`after-hours-requests.md`](../../docs/design/after-hours-requests.md), [`occupant-services.md`](../../docs/design/occupant-services.md) |
-| v0.17 Integrate | The read-only Haystack and Brick view, and `model.graph` | [`api-agent-interface.md`](../../docs/design/api-agent-interface.md), [`site-model.md`](../../docs/design/site-model.md) |
+| v0.4 Serve | The read-only application token marked "for an agent" | `agent-experience.md` |
+| v0.5.2 Install | One attention list across alarms and fault cases; comfort calls | `alarms-events.md`, `occupant-services.md` |
+| v0.7.1 Commission | The file store and its upload routes | `file-store.md` |
+| v0.11 Agents | `/mcp`, `rmcp`, agent credentials, tool lists, watching, renewing and suspension | `agent-experience.md`, `agent-tools.md` |
+| v0.11 Agents | The agent road of every change, publishing by an agent, shadow runs of its own drafts, proposals and notes | `agent-tools.md` |
+| v0.11 Agents | Remarks and look-agains, and what the assistant looked at | `assistant-and-operator.md` |
+| v0.11 Agents | Point tagging tools | `device-onboarding.md` |
+| v0.11 Agents | The assistant's socket, turn queue and tokens | `assistant-process.md` |
+| v0.16 Tenants | Occupant requests, their stream topics and `spaces.summary`; the comfort call topic | `after-hours-requests.md`, `occupant-services.md` |
+| v0.17 Integrate | The read-only Haystack and Brick view, and `model.graph` | `api-agent-interface.md`, `site-model.md` |

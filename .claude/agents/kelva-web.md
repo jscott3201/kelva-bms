@@ -28,9 +28,9 @@ facility operators and integrators use every day, served by the node binary.
 2. `.claude/rules/web.md`, which loads when you open the workspace: the AIO-175 operator workspace
    rules and the UI decisions behind them.
    The notes behind them are listed in `docs/design/README.md`, under "Workspace and tools".
-   Read the sections your issue touches; the note wins where a rule is shorter.
-3. The design theme, `docs/design/workspace-theme.md` with its tokens, part contracts and prototype
-   pictures, and the persona the issue is for, as the brief names them.
+   Your brief quotes the parts that bind your issue; a note wins where a rule is shorter.
+3. The design theme: the note `workspace-theme`, and its tokens, part contracts and prototype pictures in
+   `docs/design/workspace-theme/`, and the persona the issue is for, as the brief names them.
 
 ## How you work
 

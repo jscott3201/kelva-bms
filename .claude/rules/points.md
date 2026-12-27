@@ -5,15 +5,15 @@ paths:
 
 # kelva-points: points and command authority
 
-Source: [`command-authority.md`](../../docs/design/command-authority.md) (AIO-15),
-[`driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8),
-[`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408) and the owner decisions
-recorded on them. If a rule here disagrees with a note or a later decision, the note wins: tell the
-lead so this file is corrected. `security.md` loads beside this file: it says which binding change
-voids a write qualification and which writes are refused until v0.6 Command closes.
+Source: `command-authority.md` (AIO-15), `driver-binding.md` (AIO-8), `units-locale-time.md`
+(AIO-408) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+decision, the note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
+corrected. `security.md` loads beside this file: it says which binding change voids a write
+qualification and which writes are refused until v0.6 Command closes.
 
 A rule here binds code that exists or that the next releases add. For a later release, read the note
-that the table at the end names before you build a part of it. The design lead moves the rules in when the release opens.
+that the table at the end names before you build a part of it. The words move in here with the
+code of that release.
 
 ## Points and samples
 
@@ -144,7 +144,7 @@ that the table at the end names before you build a part of it. The design lead m
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.6 Command | Virtual arrays: the node's values, outside values, the relinquish default, the write model and start-up | [`command-authority.md`](../../docs/design/command-authority.md) |
-| v0.7.1 Commission | Sensor checks, observations on a test write and checkout runs with a remote writer | [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) |
-| v0.15 Peak | Claims at the Demand level, and the binding that reads the value beneath a level | [`command-authority.md`](../../docs/design/command-authority.md), [`demand-response.md`](../../docs/design/demand-response.md) |
-| v0.16 Tenants | Request claims and after-hours requests | [`after-hours-requests.md`](../../docs/design/after-hours-requests.md), [`command-authority.md`](../../docs/design/command-authority.md) |
+| v0.6 Command | Virtual arrays: the node's values, outside values, the relinquish default, the write model and start-up | `command-authority.md` |
+| v0.7.1 Commission | Sensor checks, observations on a test write and checkout runs with a remote writer | `engineering-commissioning.md` |
+| v0.15 Peak | Claims at the Demand level, and the binding that reads the value beneath a level | `command-authority.md`, `demand-response.md` |
+| v0.16 Tenants | Request claims and after-hours requests | `after-hours-requests.md`, `command-authority.md` |

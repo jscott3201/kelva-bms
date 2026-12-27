@@ -50,8 +50,10 @@ version that is being built, "Between versions").
    is built. One past 3,000 counted lines, tests included, always goes to them and is cut first. The limit in
    the brief is a little above the corrected figure.
 
-   In v0.3 and v0.3.1, once the count is within the 3,000 lines and nothing on the issue waits for design or
-   the owner, make it Ready yourself and take `Shaped` off (owner, 2026-12-27).
+   In v0.3 and v0.3.1, make an issue Ready yourself and take `Shaped` off (owner, 2026-12-27) once the count
+   is within the 3,000 lines, nothing on the issue waits for design or the owner, and, where the issue has a
+   rule about time, recovery, rights or stored data, its "Read by" comment is newer than the last change of
+   that section.
 4. Compare the files it will change with those of the running streams ("Rules for running three at
    once").
 5. Write `_brief/AIO-n.md` from the template beside this file, `brief.md`.
@@ -66,10 +68,10 @@ Every branch is reviewed before its pull request opens.
    too (`git -C <worktree> log --format=%B origin/development..HEAD`): once pushed they stay, so an id or a
    link in one goes now ("Merge", step 4).
 2. Start one reviewer: `kelva-reviewer`, on Opus for the write path, concurrency, protocol state,
-   hostile input, persistence or security. For a design pull request, give any read-only reviewer the
-   path of `.claude/skills/kelva-design-review/SKILL.md`.
-3. The request holds the worktree, the head commit, the path of the brief, **the text of the issue** (a
-   reviewer has no Linear tool) and the machine's wrapper for heavy commands, since a mutant is a build. It
+   hostile input, persistence or security. Where the branch changes a path rule, give it the
+   path of `.claude/skills/kelva-design-review/SKILL.md` too.
+3. The request holds the worktree, the head commit, the path of the brief, **the text of the issue** and
+   of the sections of the notes it builds (a reviewer has no Linear tool) and the machine's wrapper for heavy commands, since a mutant is a build. It
    asks for a mutant for each "must never", and says "if the head moves, cover the newest". It leaves out
    the specialist's report, but for the limitations below. It also asks for what fits the change:
    - **A recovery in several steps, or a rule over time:** a small program that tries a failure at every
@@ -79,7 +81,7 @@ Every branch is reviewed before its pull request opens.
    - **The limitations that the specialist names in the report.** The lead copies them into the request, and
      nothing else of the report. The reviewer holds each against what the issue promises: one can be a broken
      promise.
-4. The lead reviews alone only a design or document change of up to about 30 changed lines that
+4. The lead reviews alone only a path rule or document change of up to about 30 changed lines that
    touches no safety, security or rights rule, and a fix round in which every finding named a line
    (owner, 2026-12-21), unless a must-fix changed behaviour. Code, scripts, CI, settings and the
    lead's own pull requests always get a reviewer in the first round.
@@ -89,8 +91,8 @@ Every branch is reviewed before its pull request opens.
 
 ## Merge
 
-One pull request at a time. Code goes before design: every merge puts every other branch behind, and a
-code change waits 6 to 10 minutes for `CI OK` against one for a design change.
+One pull request at a time. Code goes before documents and path rules: every merge puts every other branch
+behind, and a code change waits 6 to 10 minutes for `CI OK` against one for a change of text.
 
 1. **Guarded files.** They decide what is checked, and no prompt guards them, so read every line that this
    prints, and name the files to the owner:
@@ -115,8 +117,8 @@ code change waits 6 to 10 minutes for `CI OK` against one for a design change.
    grep -nEi "$no" <the file with the squash body>
    ```
 
-   A design pull request's description ends with the one footer that `AGENTS.md`, rule 9, allows. A
-   release and the sync after it carry `development`'s commits as they are: check their own text only.
+   The description of a pull request from the design lead may end with the one footer that `AGENTS.md`, rule 9,
+   allows. A release and the sync after it carry `development`'s commits as they are: check their own text only.
 5. **Merge.** `gh pr merge <n> --squash --match-head-commit <sha> --subject "<title> (#n)" --body-file
    <file>`. Only a release and the sync after it use `--merge` (`docs/release.md`).
 6. **Afterwards.** `git fetch origin`, then `git merge --ff-only origin/development` in the main
@@ -149,22 +151,24 @@ fails the whole report.
 
 ## The lead's own change
 
-Documents other than design notes and path rules, and the kits in `.claude/`, in a worktree of its own:
+The documents of this repository, but for the path rules, and the kits in `.claude/`, in a worktree of its own:
 `git worktree add -b docs/<what-it-does> .claude/worktrees/<name> origin/development`. Then the same way as
 a specialist's branch: the gate, a reviewer who did not write it, the pull request, `CI OK`.
 
-## Design pull requests in a wave
+## The design notes
 
-1. List the open ones and the files they share. A note that another builds on goes first.
-2. Post each review as a comment on the issue that the pull request names, signed "Build lead to design
-   lead:", never on GitHub. It wakes nobody: when the build waits for the answer, ask the owner to pass it
-   on.
-3. After each merge the design lead brings the next branch up to date when it conflicts. Without a
-   conflict the lead does it with `gh pr update-branch`.
-4. Before each merge, read how a conflict was resolved (`git show --remerge-diff <merge commit>`): both
-   sides survived. Two branches can take the same new prefix or number. On a branch that is up to date the
-   index check finds a number that two cases of the threat model have. The prefixes, proposed ones too, and
-   the acceptance cases of `settings-and-rights.md` are yours to read.
+The notes are pages in Linear below the page "Design notes", and `docs/design/README.md` lists them by layer.
+The first line of a page has its short name, so `docs/design/driver-binding.md` anywhere in this repository or
+in an issue is the page with the short name `driver-binding`.
+
+1. Read a note by its headings, then the sections you need in windows of lines. A search over a whole page
+   returns rows of other subjects.
+2. Never edit a page. A question is a comment on the issue it is about, signed "Build lead to design lead:",
+   with `Needs design`. It wakes nobody: when the build waits for the answer, ask the owner to pass it on.
+3. A path rule changes in the pull request that builds the thing. Its new words stand in the issue. Where they
+   do not, and the note and the rule differ, ask.
+4. Before you start stage 2, compare the time of the last change of each page with the time you wrote the brief.
+   A page that changed since is read again, and its change goes to the specialist.
 
 ## Between versions
 

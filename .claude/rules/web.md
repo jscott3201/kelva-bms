@@ -5,16 +5,11 @@ paths:
 
 # web: the workspace
 
-Source: [`docs/design/operator-workspace.md`](../../docs/design/operator-workspace.md) (AIO-175),
-[`workspace-theme.md`](../../docs/design/workspace-theme.md),
-[`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) (AIO-176),
-[`device-onboarding.md`](../../docs/design/device-onboarding.md) (AIO-871),
-[`units-locale-time.md`](../../docs/design/units-locale-time.md) (AIO-408),
-[`graph-views.md`](../../docs/design/graph-views.md) (AIO-258),
-[`engineering-workflows.md`](../../docs/design/engineering-workflows.md) (AIO-1067),
-[`equipment-views.md`](../../docs/design/equipment-views.md) (AIO-242) and the
-owner decisions recorded on them. If a rule disagrees with a note or a later
-decision, the note wins: tell the lead so this file is corrected.
+Source: `operator-workspace.md` (AIO-175), `workspace-theme.md`, `engineering-commissioning.md`
+(AIO-176), `device-onboarding.md` (AIO-871), `units-locale-time.md` (AIO-408), `graph-views.md`
+(AIO-258), `engineering-workflows.md` (AIO-1067), `equipment-views.md` (AIO-242) and the owner
+decisions recorded on them. If a rule disagrees with a note or a later decision, the note wins,
+within the limit that `AGENTS.md` sets: tell the lead so this file is corrected.
 
 - React 19, Vite and TypeScript, built into the node binary. The workspace talks to the node only
   through the generated API client.
@@ -131,7 +126,7 @@ decision, the note wins: tell the lead so this file is corrected.
 - WCAG 2.2 AA for every screen.
 - The workspace works with AI off; AI text is labelled, never the only way to know. From v0.11
   proposals and remarks are rows on Now, below the alarms
-  ([note](../../docs/design/assistant-and-operator.md)).
+  (note (`docs/design/assistant-and-operator.md`)).
 - Parts are shadcn/ui components on the React Aria base, styled with Tailwind. Every colour, size
   and font comes from the theme's `tokens.json` through generated CSS; none is written into a part.
 - Build a part to its props in `docs/design/workspace-theme/components.d.ts` and its look in

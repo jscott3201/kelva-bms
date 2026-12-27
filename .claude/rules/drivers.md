@@ -6,12 +6,10 @@ paths:
 
 # kelva-drivers: the driver contract and drivers
 
-Source: [`docs/design/driver-binding.md`](../../docs/design/driver-binding.md) (AIO-8),
-[`driver-model.md`](../../docs/design/driver-model.md),
-[`bms-coexistence.md`](../../docs/design/bms-coexistence.md) (AIO-19),
-[`troubleshooting-toolbox.md`](../../docs/design/troubleshooting-toolbox.md) and the owner decisions
-recorded on them. If a rule here disagrees with the note or a later decision, the note
-wins: tell the lead so this file is corrected.
+Source: `driver-binding.md` (AIO-8), `driver-model.md`, `bms-coexistence.md` (AIO-19),
+`troubleshooting-toolbox.md` and the owner decisions recorded on them. If a rule here disagrees with
+the note or a later decision, the note wins, within the limit that `AGENTS.md` sets: tell the lead
+so this file is corrected.
 
 - One shape: network, device, point. One supervised tokio task per network.
 - The trait has a read half (scan, inventory, watch, unwatch, read now, health) and a write half
@@ -71,7 +69,7 @@ wins: tell the lead so this file is corrected.
   scans, no configuration writes outside device actions and engineering writes, both off unless enabled
   for that device, duplicate sources flagged.
 - The node serves only a minimal BACnet Device object in v1.
-- Modbus in v0.11.1 is TCP and read only ([`driver-binding.md`](../../docs/design/driver-binding.md),
+- Modbus in v0.11.1 is TCP and read only (`driver-binding.md`,
   "Modbus"): write model "none", no write half; only the driver module names the stack, from an allowed
   list: its client core, registers and the five read requests of its codec, never its Tokio client. One
   function builds every request from a closed type; only function codes 1 to 4 and 43/14 leave the node.
@@ -87,7 +85,7 @@ wins: tell the lead so this file is corrected.
   split ends by itself; the plan counts whole groups. No retry inside a refresh; a silent unit backs off
   from 30 s to 5 minutes. A meter's counter is proven by a sensor check against its display (`sk_`),
   never by a second mechanism.
-- SNMP ([`snmp-driver.md`](../../docs/design/snmp-driver.md), after Modbus) is read only: no write half,
+- SNMP (`snmp-driver.md`, after Modbus) is read only: no write half,
   write model "none"; the stack's `set`, `set_many`, `send_trap`, `send_v1_trap`, `send_inform` and
   `pdu::RequestPdu::set` are disallowed methods, and only the driver module names `async_snmp`, never
   its `pdu` or `message` encoders. Every client is built with the strict policies the note lists. Values come
@@ -97,7 +95,7 @@ wins: tell the lead so this file is corrected.
   only, filtered and rate-limited before decoding, and a notification only brings a poll forward
   within the class floor; it never sets a value (owner, 2026-12-21). Informs wait on the node's
   engine id, which needs Kelva's private enterprise number.
-- Drivers are compiled-in Rust, BACnet and Modbus included. Plugins ([`driver-plugins.md`](../../docs/design/driver-plugins.md))
+- Drivers are compiled-in Rust, BACnet and Modbus included. Plugins (`driver-plugins.md`)
   run in a locked process beside the node; the loader has no date, so build nothing for it.
 - Before Modbus, the board, the network task, pacing and the frame gate move out of `bacnet/` into the shared
   driver base (`driver-model.md`, "The shared driver base"), with no behaviour changed. The gate refuses by default,

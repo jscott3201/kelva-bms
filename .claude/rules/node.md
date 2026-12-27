@@ -5,17 +5,15 @@ paths:
 
 # kelva-node: the process, its parts and its life
 
-Source: [`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (AIO-537),
-[`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md) (AIO-177),
-[`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17), the budgets per
-hardware class in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and
-the owner decisions recorded on them. If a rule here disagrees with a note or a later decision, the
-note wins: tell the lead so this file is corrected. `base.md` loads beside this file and holds the
-store, the registers and the logs.
+Source: `supervision-recovery.md` (AIO-537), `node-lifecycle-security.md` (AIO-177),
+`configuration-identity.md` (AIO-17), the budgets per hardware class in `performance-budget.md`
+(AIO-393) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+decision, the note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
+corrected. `base.md` loads beside this file and holds the store, the registers and the logs.
 
 A rule here binds code that exists, or code that the next releases add. The detail of a later release
-waits in its note, in the table at the end: read that note before you build a part of it. The design
-lead moves the rules in when the release opens.
+waits in its note, in the table at the end: read that note before you build a part of it. The words
+move in here with the code of that release.
 
 ## The node
 
@@ -100,18 +98,18 @@ lead moves the rules in when the release opens.
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.4 Serve | Sign-in, roles, the last-administrator rule and the owner-held site | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`settings-and-rights.md`](../../docs/design/settings-and-rights.md) |
-| v0.4 Serve | The one decision function with Cedar behind it | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`settings-and-rights.md`](../../docs/design/settings-and-rights.md) |
-| v0.4 Serve | The one crypto policy, the key register and the data key | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) |
-| v0.4 Serve | `kelva-updater`, the one root helper: its units, request channel and limits act; installs at v0.12 | [`node-updater.md`](../../docs/design/node-updater.md) |
-| v0.4 Serve | The parser child for untrusted files: its two locks, its own unit and user (AIO-544 tries the unit first) | [`supervision-recovery.md`](../../docs/design/supervision-recovery.md), "Untrusted heavy work" |
-| v0.5.2 Install | The Debian package, a full bundle and its restore on a clean box, for a node that only reads; its store is layout number 1 | [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md), [`configuration-identity.md`](../../docs/design/configuration-identity.md) |
-| v0.9 Notify | The one outbox, and what may leave the node | [`notifications-escalation.md`](../../docs/design/notifications-escalation.md), [`site-link.md`](../../docs/design/site-link.md) |
-| v0.11 Agents | The assistant beside the node: its socket, group and unit | [`assistant-process.md`](../../docs/design/assistant-process.md) |
-| v0.11.2 Harden | The node authority and the signing key pair; certificates from a site CA | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md) |
-| v0.12 First release | The rest of the package and of the bundle and restore; the terminal screens at the box | [`node-lifecycle-security.md`](../../docs/design/node-lifecycle-security.md), [`terminal-screens.md`](../../docs/design/terminal-screens.md) |
-| v0.12 First release | Signed releases, the early check and the conversion chain | [`releases-and-channels.md`](../../docs/design/releases-and-channels.md), [`configuration-identity.md`](../../docs/design/configuration-identity.md) |
-| v0.13 Link | The site link | [`site-link.md`](../../docs/design/site-link.md) |
-| v0.17 Integrate | Provider sign-in, provider groups and linked accounts | [`configuration-identity.md`](../../docs/design/configuration-identity.md), [`remote-administration.md`](../../docs/design/remote-administration.md) |
-| v0.17 Integrate | BACnet/SC and the signing batch; ACME for the listener | [`certificates-and-keys.md`](../../docs/design/certificates-and-keys.md), [`certificate-tooling.md`](../../docs/design/certificate-tooling.md) |
-| After v0.12 | The BACnet/SC integration hub | [`sc-integration-hub.md`](../../docs/design/sc-integration-hub.md) |
+| v0.4 Serve | Sign-in, roles, the last-administrator rule and the owner-held site | `configuration-identity.md`, `settings-and-rights.md` |
+| v0.4 Serve | The one decision function with Cedar behind it | `configuration-identity.md`, `settings-and-rights.md` |
+| v0.4 Serve | The one crypto policy, the key register and the data key | `certificates-and-keys.md` |
+| v0.4 Serve | `kelva-updater`, the one root helper: its units, request channel and limits act; installs at v0.12 | `node-updater.md` |
+| v0.4 Serve | The parser child for untrusted files: its two locks, its own unit and user (AIO-544 tries the unit first) | `supervision-recovery.md`, "Untrusted heavy work" |
+| v0.5.2 Install | The Debian package, a full bundle and its restore on a clean box, for a node that only reads; its store is layout number 1 | `node-lifecycle-security.md`, `configuration-identity.md` |
+| v0.9 Notify | The one outbox, and what may leave the node | `notifications-escalation.md`, `site-link.md` |
+| v0.11 Agents | The assistant beside the node: its socket, group and unit | `assistant-process.md` |
+| v0.11.2 Harden | The node authority and the signing key pair; certificates from a site CA | `certificates-and-keys.md` |
+| v0.12 First release | The rest of the package and of the bundle and restore; the terminal screens at the box | `node-lifecycle-security.md`, `terminal-screens.md` |
+| v0.12 First release | Signed releases, the early check and the conversion chain | `releases-and-channels.md`, `configuration-identity.md` |
+| v0.13 Link | The site link | `site-link.md` |
+| v0.17 Integrate | Provider sign-in, provider groups and linked accounts | `configuration-identity.md`, `remote-administration.md` |
+| v0.17 Integrate | BACnet/SC and the signing batch; ACME for the listener | `certificates-and-keys.md`, `certificate-tooling.md` |
+| After v0.12 | The BACnet/SC integration hub | `sc-integration-hub.md` |

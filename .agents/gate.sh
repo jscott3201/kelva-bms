@@ -14,7 +14,7 @@
 #                                   it stops early, the exceptions from the check of clock reads, the one
 #                                   place with unsafe code, the files that may have the raw value of a
 #                                   secret or a personal value, the place of the files that only tests use,
-#                                   the design index, the guide's list of the settings; needs no toolchain
+#                                   the list of the design notes, the guide's list of the settings; needs no toolchain
 #                                   and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the

@@ -41,9 +41,9 @@ Everything lives in the repository, so every clone and every worktree gets the s
 | Piece | Where | What it does |
 | --- | --- | --- |
 | Agent definitions | [`.claude/agents/`](../../.claude/agents/) | One file per specialist: its scope, the paths it owns, what it reads first, what it must never do. The lead starts one with the Agent tool, and the file becomes the subagent's system prompt; `AGENTS.md` still loads. Each specialist is pinned to Opus and a worktree of its own and cannot start agents. The reviewer runs on Sonnet at extra-high effort. |
-| Skills | [`.claude/skills/`](../../.claude/skills/) | Procedures every specialist shares: `kelva-pickup` (brief to reviewed pull request), `kelva-gate` (which part to run, what to paste), `kelva-safety-tests` (the edge cases every change owes), `kelva-upstream-ask` (what to do when the work needs another repository). Two are not for specialists: `kelva-lead` (the lead's own procedure, with the template of a brief) and `kelva-design-review` (how a design pull request is reviewed). |
+| Skills | [`.claude/skills/`](../../.claude/skills/) | Procedures every specialist shares: `kelva-pickup` (brief to reviewed pull request), `kelva-gate` (which part to run, what to paste), `kelva-safety-tests` (the edge cases every change owes), `kelva-upstream-ask` (what to do when the work needs another repository). Two are not for specialists: `kelva-lead` (the lead's own procedure, with the template of a brief) and `kelva-design-review` (how a change of a design note or a path rule is reviewed). |
 | Path rules | [`.claude/rules/`](../../.claude/rules/) | The invariants of each crate, from its accepted design note. A rule loads when a file under its paths is read or edited, by a specialist or by the lead. |
-| Design notes | [`docs/design/`](../design/README.md) | The accepted notes, the source the path rules summarise. Each agent's "Read first" names its layer in the index, which lists the notes. |
+| Design notes | Linear; the list is [`docs/design/`](../design/README.md) | The accepted notes, the source the path rules summarise. Each agent's "Read first" names its layer in the list. |
 | Settings | [`.claude/settings.json`](../../.claude/settings.json) | The push forms that are denied to every agent ("Guard rails" below), `.env` files that no agent reads, and no session link in commits and pull requests. |
 | Tools | the agent's `mcpServers` | `kelva-field` gets the `bacnet` tool's MCP server in passive mode (decode only, nothing sent). It needs the `bacnet` tool on the machine's `PATH`, and without it the specialist works on. Live reads against the bench wait for a way to start the simulated device outside a test, and for a bench profile that the owner authorizes once with `bacnet mcp authorize`. |
 
@@ -125,7 +125,8 @@ request opens only after its review, so that CI and the lead see a head that is 
    `kelva-pickup`: it creates the branch `<area>/<what-it-does>` from `origin/development`, builds,
    commits without pushing, runs the gate on that commit and reports.
 2. **Review.** The lead reads the diff, then starts `kelva-reviewer` on that branch with the text of
-   the issue (a reviewer has no Linear tool), the worktree path and the brief, and not the
+   the issue and of the sections of the notes it builds (a reviewer has no Linear tool), the worktree
+   path and the brief, and not the
    specialist's account of the change, but for the limitations that it names. One reviewer per change per
    round. For concurrency, protocol state machines, parsers of hostile input, persistence, security code or the
    write path, the lead runs the reviewer on Opus.
@@ -162,7 +163,7 @@ they appear in the lead's session, name the specialist that asks, and are the ow
    | `guide/src/content/docs/` | Any slot, for the pages of the feature its pull request delivers (the Guide rule in `AGENTS.md`). The guide's build, theme and config: `kelva-web`. |
    | The prefix register in `crates/kelva-base` | The slot whose issue introduces an entity kind adds that kind's row. The rest of the crate: `kelva-platform`, or the lane whose issue names it. |
    | A type in another lane's crate | That lane. Stop and tell the lead, unless the issue names the change. |
-   | `docs/design/`, `.claude/rules/` | The design lead, in a pull request of its own. A specialist changes a line there only when its brief says so. |
+   | `.claude/rules/`, `docs/design/` | The slot that builds the thing, when its issue has the new words of the rule or the new row of the list, and no other line there. A correction that builds nothing goes in a pull request of the design lead, and is reviewed like any other. |
 
 3. **Contracts go first.** When two slots need the same type, the specialist that owns the lower
    crate lands it first and the other issue is blocked by it. Dependencies point downward
@@ -187,8 +188,8 @@ Two roles lead the work. They meet in Linear and in pull requests, and the owner
 "the lead" means the build lead.
 
 - **The design lead** (the Kelva project in Claude, with a thread for each topic) owns design and
-  planning. It opens the pull requests that change a design note, writes the text of an issue until
-  somebody builds it, splits issues, and decides what is ready by giving it the label `Shaped`. An
+  planning. It changes the design notes in Linear, writes the text of an issue until somebody builds
+  it, splits issues, and decides what is ready by giving it the label `Shaped`. An
   issue makes one promise and states its expected size: about 1,000 to 3,000 lines with tests. One
   planned past 3,000 lines becomes a parent whose children are the pieces, and only children are
   made Ready (owner, 2026-12-20, release re-cut). A correction may be smaller. It passes upstream asks
@@ -199,14 +200,13 @@ Two roles lead the work. They meet in Linear and in pull requests, and the owner
   owner word for word, anything else by a question to the design lead. Then it writes the brief (the
   issue text, its blockers and the design note to read), starts and continues the specialists, has
   each branch reviewed, merges, and hands upstream asks to the design lead. It writes no product code.
-  The `.claude/` kits and the documents other than design notes and path rules it may change directly,
-  through the same gate, review and pull request. It brings decisions to the owner one at a time, each
+  The `.claude/` kits and the documents here, but for the path rules, it may change directly, through the same gate, review and pull request. It brings decisions to the owner one at a time, each
   with a recommendation. A change that grows well past the size its issue states is its cue to stop and
   ask for a split.
 
 | What | Design lead | Build lead |
 | --- | --- | --- |
-| A design note | opens the pull request, with the path rule in `.claude/rules/` and every old passage changed too | has it reviewed, answers on the issue, merges; never edits it |
+| A design note | changes the page in Linear and every old passage, after a review by somebody who did not write it, and puts the new words of the path rule into the issue that builds it | asks with `Needs design`; never edits it |
 | An issue before In Progress | writes text, scope, split and milestone | writes its count into "Expected size"; asks with `Needs design` for the rest |
 | An issue from In Progress to Done | asks with `Needs build` | writes status, links, blockers and corrections of fact that the build has shown, such as a wrong path, name or number |
 | What a piece delivers, and any settled decision | changes it, after the owner where the owner decided | asks with `Needs design` and never edits it |
@@ -218,19 +218,26 @@ How the two keep in step:
   recommendation. The label `Needs design`, `Needs build` or `Needs decision` (the owner) says who
   answers. Whoever answers changes the issue text or the note, replies in one line and takes the
   label off. For `Needs decision`, the lead that asked writes the owner's answer into the text.
-- **A review of a design pull request, and every question about it,** is a comment on the issue that
-  the pull request names, never on GitHub. A comment there does not wake the thread that opened it, so
-  when the build waits for the answer, the build lead asks the owner to pass it on.
-- **When several design pull requests are open,** code merges before design, and a note that another
-  builds on merges first. The design lead brings a branch up to date when it conflicts and says which
-  passages it resolved; the build lead reads both sides, and reads by hand what several branches
-  number at once and no check holds, such as the prefixes and the acceptance cases of the settings.
-- **`Shaped` in Backlog** means that the text is final, the note it needs is merged, and the issue
+- **A question about a design note** is a comment on the issue it is about. It does not wake the
+  design lead, so when the build waits for the answer, the build lead asks the owner to pass it on.
+- **A design note changes under nobody who builds from it.** The design lead looks at what is In
+  Progress first. Where the change touches it, the issue gets a comment with `Needs build`.
+- **Numbers that several notes share** (the prefixes of ids, the cases of the threat model, the
+  acceptance cases of the settings) are taken one design change at a time. No check in this repository
+  sees the notes, so the review of a design change reads them.
+- **`Shaped` in Backlog** means that the text is final, the note it needs stands, and the issue
   waits only for the issues that block it. When the last of them merges and its release is open,
   whichever lead sees it moves the issue to Ready and takes the label off. In v0.3 and v0.3.1 only the build
   lead does that, once it has counted the issue (“Which specialists run when”).
-- **While a design pull request is open,** the issue names it in one line, and that text is the
-  intended note.
+- **A rule about time, recovery, rights or stored data gets an independent reader.** When a design note, an
+  issue or a path rule adds or changes one, a design thread that did not write it goes through the text alone:
+  states without a row, two rows for one state, and a small program that tries it. This comes before the
+  issue is `Shaped`, and for a path rule before its pull request merges. The issue then has a comment "Read by
+  <area>, <date and time in UTC>:", and the section of the note says who read it and when. The line on the page
+  that says what changed has its date and time too, and a section that changed after it was read counts as
+  unread, also on the same day. The build lead moves no such issue to Ready without the comment.
+- **Whoever changes a design searches every changed term** in all notes, the path rules, the pages for agents,
+  `README.md` and the open issues, before the change goes in. A brief names a rule by its page and section.
 - **The scope of an issue does not change under its builder.** A change is a comment with
   `Needs build`. The build lead takes it into the current build or fix round, or asks for a
   follow-up issue.
@@ -240,7 +247,7 @@ How the two keep in step:
 - **Both write under the owner's account.** Every comment names its author, and only "Decision
   (owner, date)" is the owner's word. An action that needs the owner's yes is asked in chat.
 
-Specialists may read the issues that their brief names in Linear, and never write there.
+Specialists may read the issues and the design notes that their brief names in Linear, and never write there.
 
 ## Issues and pull requests from outside
 
@@ -273,7 +280,7 @@ context with the diff, the issue and the brief. It reports findings with the mis
 specialist fixes them or answers each in the pull request body. The lead reads the branch's real diff
 and gate output before it merges: a specialist's report is a claim, not proof.
 
-The lead reviews alone only two things: a design or document change of up to about 30 changed lines
+The lead reviews alone only two things: a path rule or document change of up to about 30 changed lines
 that touches no safety, security or rights rule, and a fix round in which every finding named a line.
 Code, scripts, CI, settings and the lead's own pull requests always get an independent reviewer in the
 first round (owner, 2026-12-21). A must-fix that changed behaviour goes back to the reviewer too.

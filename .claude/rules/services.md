@@ -8,19 +8,16 @@ paths:
 
 # kelva-alarms, kelva-energy, kelva-history, kelva-schedules: site services
 
-Source: [`alarms-events.md`](../../docs/design/alarms-events.md) (AIO-10),
-[`alarm-handling.md`](../../docs/design/alarm-handling.md) (AIO-438),
-[`histories.md`](../../docs/design/histories.md) (AIO-55),
-[`schedules-calendars.md`](../../docs/design/schedules-calendars.md) (AIO-56),
-[`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and the owner decisions
-recorded on them. If a rule here disagrees with a note or a later decision, the note wins: tell the
-lead so this file is corrected.
+Source: `alarms-events.md` (AIO-10), `alarm-handling.md` (AIO-438), `histories.md` (AIO-55),
+`schedules-calendars.md` (AIO-56), `performance-budget.md` (AIO-393) and the owner decisions
+recorded on them. If a rule here disagrees with a note or a later decision, the note wins, within
+the limit that `AGENTS.md` sets: tell the lead so this file is corrected.
 
 A rule here binds code that exists, or code that the next releases add. The detail of a later release
-waits in its note, in the table at the end: read that note before you build a part of it. The design
-lead moves the rules in when the release opens.
+waits in its note, in the table at the end: read that note before you build a part of it. The words
+move in here with the code of that release.
 
-Every service is a supervised child ([`supervision-recovery.md`](../../docs/design/supervision-recovery.md),
+Every service is a supervised child (`supervision-recovery.md`,
 AIO-537): it declares its child specification, marks its heartbeat, restarts as a fresh start
 (stored state, live conditions unknown, nothing raised), holds no claim without an end, writes the store only through prepared changes (never a closure
 inside the transaction), and ships
@@ -95,15 +92,15 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.7.1 and v0.9 | Suppression and its eight causes; mirrored alarms that the BMS notifies; floods and chatter | [`alarm-handling.md`](../../docs/design/alarm-handling.md) |
-| v0.8 Schedules | BACnet date patterns at full fidelity, followers, state maps and field copies | [`schedules-calendars.md`](../../docs/design/schedules-calendars.md) |
-| v0.5.2 Install, then v0.8.1 and v0.16 | Comfort calls | [`occupant-services.md`](../../docs/design/occupant-services.md) |
-| v0.9 Notify | Routes, channels, quiet hours, rotas and receipts; security notices; the monthly summary | [`notifications-escalation.md`](../../docs/design/notifications-escalation.md) |
-| v0.9 Notify | Work items and their company | [`alarm-handling.md`](../../docs/design/alarm-handling.md) |
-| v0.10 Sequences | History as replay frames: `kelva-history` implements the port that `kelva-runtime` defines | [`histories.md`](../../docs/design/histories.md) |
-| v0.2, v0.6 and v0.10 | The hooks for demand response; its state points read normal and level 0 until v0.15 | [`demand-response.md`](../../docs/design/demand-response.md) |
-| v0.11 Agents | Two set times, the end of day brief, and when the assistant may interrupt; never in an alarm's way | [`assistant-and-operator.md`](../../docs/design/assistant-and-operator.md) |
-| v0.11.1 | The energy ledger, peak demand and the high-use check | [`metering-energy-emissions.md`](../../docs/design/metering-energy-emissions.md) |
-| v0.14 Savings | Baselines and savings studies | [`energy-baselines.md`](../../docs/design/energy-baselines.md) |
-| v0.15 Peak | Demand monitoring, the demand state, a load cut that staff start, the limiter, the baseline and the event report | [`demand-response.md`](../../docs/design/demand-response.md) |
-| v0.16 Tenants | The request service, after-hours use records and the tenant log | [`after-hours-requests.md`](../../docs/design/after-hours-requests.md), [`schedules-calendars.md`](../../docs/design/schedules-calendars.md) |
+| v0.7.1 and v0.9 | Suppression and its eight causes; mirrored alarms that the BMS notifies; floods and chatter | `alarm-handling.md` |
+| v0.8 Schedules | BACnet date patterns at full fidelity, followers, state maps and field copies | `schedules-calendars.md` |
+| v0.5.2 Install, then v0.8.1 and v0.16 | Comfort calls | `occupant-services.md` |
+| v0.9 Notify | Routes, channels, quiet hours, rotas and receipts; security notices; the monthly summary | `notifications-escalation.md` |
+| v0.9 Notify | Work items and their company | `alarm-handling.md` |
+| v0.10 Sequences | History as replay frames: `kelva-history` implements the port that `kelva-runtime` defines | `histories.md` |
+| v0.2, v0.6 and v0.10 | The hooks for demand response; its state points read normal and level 0 until v0.15 | `demand-response.md` |
+| v0.11 Agents | Two set times, the end of day brief, and when the assistant may interrupt; never in an alarm's way | `assistant-and-operator.md` |
+| v0.11.1 | The energy ledger, peak demand and the high-use check | `metering-energy-emissions.md` |
+| v0.14 Savings | Baselines and savings studies | `energy-baselines.md` |
+| v0.15 Peak | Demand monitoring, the demand state, a load cut that staff start, the limiter, the baseline and the event report | `demand-response.md` |
+| v0.16 Tenants | The request service, after-hours use records and the tenant log | `after-hours-requests.md`, `schedules-calendars.md` |

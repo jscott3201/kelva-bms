@@ -8,7 +8,7 @@
 The register is a table in Rust, crates/kelva-base/src/settings/register.rs. A test of that crate holds
 settings-register.json beside it to the table, and this reads the file. It refuses:
 
-- a setting without an owning note, one whose note is no file in docs/design/, and one without bounds;
+- a setting without an owning note, one whose note is not in the list docs/design/README.md, and one without bounds;
 - a setting without a row in the table of the page, a row without a setting, and two rows for one;
 - a row whose default, bounds (those of a part too), unit or safer direction is not that of the register;
 - a row where nobody has written what the setting is;
@@ -36,6 +36,8 @@ REGISTER = "crates/kelva-base/settings-register.json"
 TABLE = "crates/kelva-base/src/settings/register.rs"
 PAGE = "guide/src/content/docs/configure/settings.md"
 NOTES = "docs/design"
+# A row of the list of the design notes. scripts/check-design-index.py holds the list.
+NOTE = re.compile(r"^\| [^|]*\(`([a-z0-9-]+)`\) \|", re.M)
 SCRIPT = "scripts/check-settings-reference.py"
 WRITE_REGISTER = "KELVA_WRITE_SETTINGS_REGISTER=1 cargo nextest run -p kelva-base the_file_with_the_settings"
 
@@ -124,7 +126,7 @@ def rows_of(settings: list[dict], notes: set[str]) -> dict[str, tuple[str, str, 
         if not note:
             wrong.append(f"{key}: it has no owning note")
         elif note not in notes:
-            wrong.append(f"{key}: its owning note {note} is no file of {NOTES}/, so correct it in {TABLE}")
+            wrong.append(f"{key}: its owning note {note} is not in the list {NOTES}/README.md, so correct it in {TABLE}")
         try:
             found[key] = written(setting)
         except Refused as why:
@@ -192,7 +194,7 @@ def compare(register: dict[str, tuple[str, str, str]], page: str) -> tuple[list[
 
 
 def run(write: bool) -> int:
-    notes = {path.relative_to(ROOT).as_posix() for path in (ROOT / NOTES).rglob("*.md")}
+    notes = {f"{NOTES}/{name}.md" for name in NOTE.findall((ROOT / NOTES / "README.md").read_text(encoding="utf-8"))}
     # A file that is not there is refused like an empty one.
     register, page = (path.read_text(encoding="utf-8") if path.is_file() else "" for path in (ROOT / REGISTER, ROOT / PAGE))
     try:
@@ -235,6 +237,7 @@ DASHES = "| --- | --- | --- | --- |\n"
 HEAD = f"| Setting | Default | Bounds | Safer |\n{DASHES}"
 CASE_PAGE = f"Some words.\n\n{HEAD}{DOORS}{WAIT}{ZONE}\n| Another | table |\n| --- | --- |\n| of | the page |\n"
 CASE_NOTES = {"docs/design/doors.md", "docs/design/waits.md"}
+CASE_LIST = "| Note | Issue |\n| --- | --- |\n| Doors (`doors`) | none |\n| The wait (`waits`) | none |\n"
 WAITS_NOTE = '"owning_note": "docs/design/waits.md"'
 # Each case: the text that is changed, what stands there before and after, and the one finding.
 CASES = {
@@ -264,8 +267,8 @@ CASES = {
     "a_bound_that_has_changed": (REGISTER, "5400000", "5400001", "5400001 milliseconds"),
     "a_setting_without_a_note": (REGISTER, f"{WAITS_NOTE}, ", "", "example.wait: it has no owning note"),
     "a_setting_with_an_empty_note": (REGISTER, WAITS_NOTE, '"owning_note": ""', "example.wait: it has no owning note"),
-    "a_note_that_is_no_file": (REGISTER, "waits.md", "Waits.md", "example.wait: its owning note docs/design/Waits.md is no"),
-    "a_note_outside_of_the_notes": (REGISTER, "docs/design/waits.md", "docs/design/../x.md", "x.md is no file"),
+    "a_note_that_is_no_file": (REGISTER, "waits.md", "Waits.md", "example.wait: its owning note docs/design/Waits.md is not"),
+    "a_note_outside_of_the_notes": (REGISTER, "docs/design/waits.md", "docs/design/../x.md", "x.md is not in the list"),
     "a_figure_without_a_bound": (REGISTER, '"highest": 20, ', "", "example.doors: it has no bounds"),
     "a_figure_whose_bound_is_nothing": (REGISTER, '"lowest": 1,', '"lowest": null,', "example.doors: it has no bounds"),
     "a_text_without_a_longest": (REGISTER, '"longest": 64, ', "", "example.zone: it has no bounds"),
@@ -318,11 +321,12 @@ def self_test() -> list[str]:
 
     # As a program, so that a finding is told and ends it with 1.
     with tempfile.TemporaryDirectory() as tmp:
-        files = {name: Path(tmp, name) for name in ("scripts/check.py", REGISTER, PAGE, *CASE_NOTES)}
+        files = {name: Path(tmp, name) for name in ("scripts/check.py", REGISTER, PAGE, f"{NOTES}/README.md")}
         for file in files.values():
             file.parent.mkdir(parents=True, exist_ok=True)
             file.touch()
         shutil.copy(__file__, files["scripts/check.py"])
+        files[f"{NOTES}/README.md"].write_text(CASE_LIST, encoding="utf-8")
         old = CASE_PAGE.replace("| 3 |", "| 4 |")
         renamed, without = CASE_PAGE.replace("wait`", "gone`"), CASE_PAGE.replace("How long it waits.", "")
         for name, register, page, arguments, code, said in (

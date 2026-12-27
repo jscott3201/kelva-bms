@@ -2,7 +2,7 @@
 
 Generic parts of heating, ventilation and air conditioning equipment, each drawn twice: a 3D shape and a
 flat symbol. A fan in an air handler and a fan in any other unit are the same part.
-[equipment-views.md](../../docs/design/equipment-views.md) says how a page uses them and what they may show.
+`equipment-views.md` says how a page uses them and what they may show.
 
 Nothing in the workspace draws them yet. The parts arrive ahead of the view, in batches, as assets.
 
