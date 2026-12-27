@@ -481,7 +481,7 @@ When the binder refuses an input, a person may pick the point (owner decision, 2
 
 - The binder report that refused, kept with the request bytes, so the refusal reason stays on record.
 - The person, the time and their stated reason.
-- The checks that still ran and passed: kind, unit, range and refresh; that the point has an accepted meaning whose quantity is that of the unit, and no class that cannot be true beside the one the input asks for; and that it is owned by the unit, one of its parts or a declared server. An input that names no unit takes the one that the person states.
+- The checks that still ran and passed: kind, unit, range and refresh; that the point’s network stays within its request budget (driver binding, “Request budgets”); that the point has an accepted meaning whose quantity is that of the unit, and no class that cannot be true beside the one the input asks for; and that it is owned by the unit, one of its parts or a declared server. An input that names no unit takes the one that the person states.
 - The same `binding_basis` rows as a binder-made binding, so a later model change marks it for rebinding in the same way.
 
 Until v0.5.1 the node file binds, and it cannot state a meaning. Its bindings read “meaning not confirmed” for as long as the point has no accepted meaning. That is worked out from the head and stored nowhere.
