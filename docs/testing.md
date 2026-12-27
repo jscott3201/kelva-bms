@@ -70,6 +70,15 @@ hide: timing, ordering or a shared resource is wrong.
   (`FROM_OUTSIDE` there).
   A disk that holds up a service, or a commit of it that hangs, is put into the store with the same feature
   (`kelva_base::store::faults`).
+- **How long a test may take.** At most 60 s on CI, on x86_64 and on ARM64. A test that takes longer is cut in two;
+  neither this figure nor the limit of nextest ("nextest profiles" above) is raised for it. What costs time in a test of a
+  whole node on the simulated clock is the frames of its rules, up to a second each, because a scan thread looks at the
+  clock once a second. So count the frames that a story needs before it is written.
+- **The story of the core.** `crates/kelva-node/tests/end_to_end/core_story.rs` walks what the core claims through a whole
+  node, and compares the whole journal with the text in the test. A release that adds to these claims adds a part to it, or a
+  test on the same harness, and no harness of its own. Each part ends with the store read from outside
+  (`outside_checker.rs`). That runs SQLite's own check of the file on a connection that may write and is held by
+  `query_only`: on one that can only read, the check passes over a row that breaks a `CHECK`.
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
   `fixed-resource` group, so two such tests never race for the port.
