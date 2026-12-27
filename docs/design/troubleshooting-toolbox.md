@@ -6,7 +6,7 @@ Status: accepted by the owner on 2026-12-19 with all three questions answered. D
 
 **Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An engineering mode joins the toolbox in v0.7 Diagnose, separate from the read-only tools: writes of any writable property, BBMD and router table edits, and, from v0.7.1 Commission, device backup and restore, object create and delete, and File objects, each a command authority action. Read-only BACnet routing sessions let a technician's own tool read the field through the node, fenced and audited; writes go through engineering mode.
 
-**Amended by the alignment review (owner, 2026-12-20).** The whole toolbox lands in v0.7 Diagnose: probes, surveys, captures, the diagnostics operations and screens, and the device actions. v0.3 Collect keeps only the evidence they read (health counters, passive evidence, the point trace). See “Phasing by milestone”.
+**Amended by the alignment review (owner, 2026-12-20).** The whole toolbox lands in v0.7 Diagnose: probes, surveys, captures, the diagnostics operations and screens, and the device actions. v0.3 Collect and v0.3.1 Model (one release until 2026-12-27) keep only the evidence they read (health counters first, then passive evidence and the point trace). See “Phasing by milestone”.
 
 **Amended by [operator-workspace.md](operator-workspace.md), "Drivers" (owner, 2026-12-21).** The networks page (health card and evidence map) and the network and device tools open from Engineering's Drivers tab, on each network's and device's page; Diagnostics keeps the cross-network exchange log, captures and the Logs viewer.
 
@@ -36,7 +36,7 @@ The toolbox adds no new principle; it puts accepted decisions to work for the pe
 | API and agent interface (AIO-18) | One typed operation catalog generates routes, MCP tools, the TypeScript client and the rights description; MCP is mounted in the node only with AI on; bacnet-mcp stays an off-node engineering tool; device text comes back in an untrusted envelope |
 | Running beside an existing BMS (AIO-19) | The BMS is a second source; no recipient-list edits outside the alarm recipient entry device action, enabled per device; paced priority array survey; a table that shares a slot with another writer is refused |
 | Operator workspace (AIO-175) | The “why” panel on every point, place-organised pages, the report view, WCAG 2.2 AA |
-| Node lifecycle and security (AIO-177) | Interface roles; no metrics port; logs to the node's log store, warnings also to the system journal ([logging.md](logging.md)); a sandboxed systemd unit; the support bundle (AIO-275); node health points (AIO-266) |
+| Node lifecycle and security (AIO-177) | Interface roles; no metrics port; logs to the node's log store, warnings also to the system journal ([logging.md](logging.md)); a sandboxed systemd unit; the support bundle (AIO-275); node health points (AIO-1303) |
 | Data flow review | One audit journal at the bottom of the crate order; quality kept apart from device flags |
 | AI-optional note | Every tool works with AI off; agents reach the node only through the API with the same checks as people |
 
@@ -110,7 +110,7 @@ AIO-8’s three levels, with one counter shape that every driver fills, so the w
 | Device | The same request counts and round trips; last good exchange; points subscribed, polled and unreachable; subscriptions held against the device’s budget; COV support as learned; identity facts (vendor, model, firmware, database revision); restarts, moves and replacements seen |
 | Point | Collection state and its reason; how the last sample came (first read, notification, poll, check read, read-back after a command); age against stale-after; the id of the last exchange that concerned it; the last error |
 
-A site can promote any network or device counter to a node health point (AIO-266) to trend or alarm it like any other point. Nothing is promoted by default.
+A site can promote any network or device counter to a node health point (AIO-1303, once the site settings can name it) to trend or alarm it like any other point. Nothing is promoted by default.
 
 ### Exchange log
 
@@ -377,7 +377,8 @@ The hooks go into the driver contract in the thin slice, because adding a cause 
 | Milestone | What lands | Rides with |
 | --- | --- | --- |
 | v0.1 Thin slice | The contract carries cause, accounts, the exchange log and the per-point collection state, filled by the BACnet read of one device | AIO-68 |
-| v0.3 Collect | Health counters and events; passive evidence; the point trace for BACnet: the data the later tools read | AIO-189, AIO-190 |
+| v0.3 Collect | Health counters and events: data the later tools read | AIO-189, AIO-190 |
+| v0.3.1 Model | The exchange log that keeps a quiet device's records; passive evidence; the point trace for BACnet: data the later tools read | AIO-302, AIO-303 |
 | v0.7 Diagnose | The whole toolbox (owner, 2026-12-20, alignment review): BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run` and `watch`; surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.6 write lane (AIO-192); the `kelva` tool's site commands. The commissioning worklist and readiness board follow at v0.7.1 (AIO-249 to 251) | AIO-304 to 308, AIO-310, AIO-262, AIO-392 |
 | v0.11 Agents | The four MCP tools and the agent rights for diagnostics | AIO-160, AIO-157 |
 | v0.12 First release | `kelva console` at the box (AIO-391); Haystack tools; the diagnostic snapshot in the support bundle | AIO-193, AIO-275 |

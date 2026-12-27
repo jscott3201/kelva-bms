@@ -108,7 +108,7 @@ are in [`certificate-tooling.md`](certificate-tooling.md); this section holds on
 | --- | --- |
 | v0.4 Serve | Interface roles (AIO-264): until `kelva setup` exists, a two-interface box takes its roles from `node.json` |
 | v0.7 Diagnose | The sanitiser and the screen test harness (AIO-389), after the generated client (AIO-262); `kelva diag watch` over the diagnostics operations (AIO-392) |
-| v0.12 First release | `kelva setup` beside first boot (AIO-112, AIO-390) and `kelva console` beside health points (AIO-266, AIO-391), moved there by the owner on 2026-12-20; the Version step, the Updates pane and the `kelva release` picker ([releases-and-channels.md](releases-and-channels.md)) |
+| v0.12 First release | `kelva setup` beside first boot (AIO-112, AIO-390) and `kelva console` beside health points (AIO-1303, AIO-391), moved there by the owner on 2026-12-20; the Version step, the Updates pane and the `kelva release` picker ([releases-and-channels.md](releases-and-channels.md)) |
 | Later | Nothing else unless a need shows up in the field |
 
 ## Open for AIO-264 and AIO-390: how `kelva setup` writes node settings

@@ -94,8 +94,8 @@ AIO-897, AIO-898).
 
 ### Before the pages
 
-The operations and pages for scan, review, enable and publish arrive at v0.5.1 Faults. In v0.3 Collect
-and v0.4 Serve the node file stays the one author of networks, devices, enabled points and bindings made
+The operations and pages for scan, review, enable and publish arrive at v0.5.1 Faults. From v0.3 Collect
+to v0.4 Serve the node file stays the one author of networks, devices, enabled points and bindings made
 by hand (design lead, 2026-12-22). Devices, points and bindings leave it at v0.5.1; the network's row
 stays in it until v0.7 Diagnose ([configuration-identity.md](configuration-identity.md)). At each start
 the node compares the file with the head site revision and publishes a difference as a new revision
@@ -172,8 +172,8 @@ depends on whether the site already has the point:
   that input gets another point, or the file names another rule. `--check` says so before the node is
   stopped.
 - **What the node still holds there.** The stop before the restart releases it. After a crash the next start
-  takes such a claim up, and it ends with its lease or by a person's release; from v0.6 the start itself
-  releases it ([command-authority.md](command-authority.md), “Leases across a restart”).
+  takes such a claim up, and it ends with its lease or by a person's release; from v0.4 the start itself
+  releases it (AIO-1317; [driver-binding.md](driver-binding.md), “How a changed set of points is taken live”).
 - **An entry that is put back** with the id that it had is the same point again: it leaves retirement with
   its history, which shows the gap. With `"enabled": false` it is left out like any point that the head does
   not have, so the point stays retired until it is enabled. An id that belonged to one point is never given

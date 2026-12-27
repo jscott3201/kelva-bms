@@ -298,7 +298,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
   tripped for the disk is refused like one
   that was refused as busy and tried again, no sooner than 1 s later, doubling to 60 s until one is stored, because each
   try holds the store for 2 s. It restarts nothing and parks nothing, and the store's health condition tells a person
-  when a change of a service has waited for 10 minutes (AIO-266). A service that reads far too much from the disk by its
+  when a change of a service has waited for 10 minutes (AIO-1304). A service that reads far too much from the disk by its
   own mistake counts as the disk's. The guard cannot end long work inside one step of a statement: a `DELETE` without a
   condition and a `DROP TABLE` ran past it on a large table (measured by the build lead). So a service deletes in pieces and
   with a condition, and drops or empties no table.
@@ -306,7 +306,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
   the node again and again. Past 2 s it is said in the log while it still runs, with the crate, once until one is quick
   again, and it shows in the lock hold time of the crate; a slow commit of a service is told in the same way. No thread
   watches for it: a change that waits behind it and is refused as busy says who has held the store and for how long.
-  When nobody waits, nobody is held up, and it is said when the change ends. That is so until AIO-266: from then on the
+  When nobody waits, nobody is held up, and it is said when the change ends. That is so until AIO-1304: from then on the
   health condition reads from the queue since when the store is held. The line comes only when the store has been held
   for more than 2 s; a command that is refused earlier, after its 0.8 s, says nothing in the log. A core part is stalled when its heartbeat is
   silent for its stall limit, and by nothing else. The ledger's writes run apart from command authority, which waits one
@@ -445,9 +445,10 @@ for longer after the third, the console socket (from v0.4) is the only route.
    measures how late it is scheduled; that of the service runtime never stops the ping (“How each runtime is judged” below).
    A store write that hangs is no silence of command authority. The store's
    health condition tells it: it is raised when one change has held the lock for 10 s, of whatever crate, and stands
-   until a change is stored. It says that the node takes no new command and that a person has to look, because a restart
+   until a change is stored, and 10 minutes more ([`node-lifecycle-security.md`](node-lifecycle-security.md), “How a node
+   condition opens and clears”). It says that the node takes no new command and that a person has to look, because a restart
    helps against a defect and not against a dead disk. It names the holder. When that is the checkpoint, it says how long
-   the log is and that the node goes on by itself; a restart only begins the copying again. Until that condition is built (AIO-266) the log says it.
+   the log is and that the node goes on by itself; a restart only begins the copying again. Until that condition is built (AIO-1304) the log says it.
    A core stall found here ends the process within about 5 s, with a crash record that names the silent child. While a stop goes on, the ping goes on too, for as long as the stop is inside its four
    minutes: without it the service manager would cut off the releases that still work. Each ping of a stop also asks for
    20 s more (`EXTEND_TIMEOUT_USEC`), whether or not releases make progress, so a unit with
@@ -818,7 +819,7 @@ not. A part parked by the supervisor gets a fresh start when the node restarts, 
 
 | Surface | What it gives |
 | --- | --- |
-| Health points per part (AIO-266) | State, restarts in 24 h, last cause, age of the last heartbeat, queue depth and drops, abandoned threads |
+| Health points per part (AIO-1303) | State, restarts in 24 h, last cause, age of the last heartbeat, queue depth and drops, abandoned threads |
 | Node alarms | A service parked (High); the API failing more often than the restart limit of a service allows, or not open 60 s after a start (High); a service runtime that is frozen, or from v0.4 on given up (High, for as long as its threads hang); a service restarted more often in a day than its limit allows (Medium); another node that has the lock of the box (High); a restricted start (High); the lifecycle note's process alarm, unchanged (any watchdog restart, or three starts of any kind within an hour, planned ones included); the store lock guard tripped (Medium) |
 | API operations | `parts.list` and `parts.get`; `parts.restart`, `parts.park` and `parts.unpark` for a service; `node.restart`, a planned restart that keeps claims; `node.diagnose`, every part's state and counts for the support bundle |
 | The `kelva` tool and the console screen | The same over the console socket, so a node whose HTTP API is wedged can still be read and steered at the box or over SSH |

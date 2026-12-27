@@ -182,7 +182,7 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 | --- | --- | --- |
 | `network` | Way of reaching devices | driver, connection settings, request budget, default poll classes, enabled |
 | `device` | Accepted device | network, protocol identity, vendor and model as read, last scan, overrides of the network defaults, enabled. Its physical place (a space and a free "mounted in" label, such as a panel) is a site model relation, `device_place`, changed through a draft ([site-model.md](site-model.md), [device-onboarding.md](device-onboarding.md)) |
-| `point` | Accepted point | stable point id, device, name, kind, unit, direction, poll class, stale-after, enabled, lifecycle state |
+| `point` | Accepted point, and from AIO-1301 on a published one, whose row no publish of the site touches | stable point id, source kind, device, name, kind, unit, whether a person stated that the device gives the value in this unit, direction, poll class, stale-after and the reason for a longer one, enabled, `retired_in` (the revision that took the point away; for a published point the head at the time when its key was left out) and the mark “missing at the device”, which the node itself writes. The lifecycle is read from these and is no column (“What a point is”). A published point has its publisher and its key in place of the device |
 | `point_bacnet` | BACnet point | object type, object instance, property, array index, commandable as read, relinquish default as read, and the Trend Log object that logs it where one does (set by hand at review until the stack's inventory reports what each Trend Log logs, then proposed from it; read by device log backfill, [histories.md](histories.md)) |
 | `point_haystack` | Haystack point | record id on the server, `cur`, `writable` and `his` markers as read |
 | `point_modbus` | Modbus point | unit id, table, address, length (text only), data type, word order, byte order, scale, offset, scale register (kind, table, address, data type, both orders, not-available value, plausible range), accepted multiplier (empty until a person accepts one), not-available value, bit mask, plausible range (in the point’s unit, after scale and offset). Complete for reading; new at v0.11.1, before the first release, so it is part of the first frozen layout, and the columns a write needs come with a layout conversion at the minor version that adds writes |
@@ -192,15 +192,54 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 
 The protocol address lives in its own table per protocol, so each column is typed and checked. There is no free-form address string and no tag blob.
 
+**The tables follow the head** (design lead, 2026-12-27, AIO-706). The newest site revision is the source, and these tables are a copy of it for its readers. One function fills them by difference: it writes the rows that differ, adds the missing ones, marks a field row that the head does not have with the revision that took it away (`retired_in`), and never deletes. A publish calls it in the transaction of the revision, and every start calls it on the head before anything reads the tables.
+
+| At a start or a publish | What happens |
+| --- | --- |
+| The tables are as the head | Nothing is written. For 5,000 points the comparison took 8 ms in a trial |
+| They are empty, and the head has points | Every row is written |
+| A row is missing, differs, or is marked as retired although the head has it | It is written as the head has it. What the node itself wrote in it, such as “missing at the device”, stays, unless the device or the address in it changed: then the mark is taken off, because nobody has looked there yet |
+| A field row that the head does not have | Retired, never deleted. A publish writes its own number into `retired_in`, and a start that of the head, because it knows no other |
+| A row of another source kind | Not looked at. A publish that brings its id as a field point is refused. A start that finds its id among the field points of the head is refused as for a damaged table, and names the id |
+| The head itself cannot be read | The start is refused before the tables are looked at, and nothing is written |
+| The process ends in the middle | Tables and head are as they were before |
+| A table cannot be read | The start is refused, as for any damaged table of the store |
+
+There is no digest beside the tables that says they are right: in 3,000 random histories a start that trusted one kept every row that somebody had altered. The lifecycle of a point is worked out from the columns of its row and is no column of its own (“What a point is”).
+
 ### What a point is
 
 - **Stable id.** Assigned at import and never reused; enabling is a flag, so proposed facts and matched BMS records can name a point that is not collected. Every point also has a source kind: field (from a device, the subject of this note), published (written by one named node service, with no command levels, AIO-194) or node-held (writable through command authority’s ledger only, AIO-165). All three share one pt\_ id space, one quality set and one history; only field points have a device and a protocol address. Everything else refers to it: bindings, history, alarms, grants, claims and the semantic model.
 - **Kind.** Number, boolean, multistate or text. Fixed at enable, checked on every sample.
 - **Unit.** One entry from a closed list, or none. Absolute and difference temperatures are different units. A sample is held in the point’s own unit; conversion happens at each binding, from the same closed list.
+- **What the device says about its unit** is judged with each reading of a number, by “When a number is taken” below.
 - **Direction.** Input, output or setpoint. This is a description for people and for binding checks. The right to command a point is command authority’s allow list, not this column.
-- **Lifecycle.** Candidate, enabled, disabled, missing or retired. Retired points keep their id and their history.
+- **Lifecycle** (design lead, 2026-12-27). A point is in one of five states, and each is read from its row: **retired** when `retired_in` has a number; otherwise **planned** when its declared record says that no scan has found it yet, from v0.7.1 on ([driver-model.md](driver-model.md), “Planned devices and points”); otherwise **disabled** when it is not enabled; otherwise **missing** when it has the mark “missing at the device”; otherwise **enabled**. A candidate is no state of a point: it is a row of a discovery record, and gets its point id when a person accepts it and it is imported. Retired points keep their id and their history.
 
 The semantic model (AIO-9) is an overlay on this table. Equipment has points by reference to the point id. A point can exist, be collected and be trended with no equipment attached, and moving a value never needs the model.
+
+### How a changed set of points is taken live
+
+The points that the driver watches and those in the latest-value table change together, all or none (design lead, 2026-12-27, AIO-711; AIO-1317 connects it to a publish). The order matters, because the device can speak, fall silent or come back between any two steps:
+
+1. The driver lets go of the points that are gone, disabled or read in another way, which means another object, property, kind, unit, scale or device, or a person's statement about the unit that is added or taken away. Nothing more comes for them, also not what was on its way.
+2. The time is taken. Then the driver watches the points that are new, enabled or read in another way. When it refuses one, it watches the old ones again, and the table was not touched. If it cannot do that either, the points that it lost read down, and the driver part ends and is built again from the set that the table has.
+3. The table's set is replaced whole, under the lock of its writer. A new point counts from the time of step 2 and not from that of the change. The driver says that a device is lost at the moment when it begins to watch, so a table that begins later would take that word for an old one, and the point would read “never read” while its device is down.
+4. The stream of step 2 is read.
+
+| What changes | What becomes of the value |
+| --- | --- |
+| Nothing, or only the name | It stays, and no read is missed |
+| The range | It is judged again: outside the new range it is bad at once. A bad one stays bad until the next reading |
+| The poll class or the stale-after | It stays, and no read is missed: the driver takes the new class over in step 2 without letting go of the point. Each poll class has a hub of its own, so the new hub watches it before the old one lets go. How long the value still counts as good is judged once at the change (AIO-713). One that is stale stays stale until the next reading |
+| Object, property, kind, unit, scale or device, or a person's statement about the unit (`stated_unit`, AIO-633) that is added or taken away | Never read, or down when the device is lost, until the next reading |
+| The point is disabled | It is gone. The word that the device is lost is kept |
+| The point is enabled again, or new | Never read, or down |
+| The point is retired | The table no longer knows it, and a rule that reads it holds with “no such point” |
+
+**Claims on a point that the change takes away** (design lead, 2026-12-27; AIO-1317, v0.4). A claim is at a place: a device, an object and a level. The node ends every claim whose own point is no longer enabled at that place, also when another point has the place now: the point was disabled or retired, or has another object or device. A start does the same, so a crash between the publish and the release leaves no claim behind. A claim on a point that leaves the allow list is released at once, also when the driver refuses the set. Every other one ends once step 3 is done, because a set that the driver refuses leaves the point where it is. A claim on a device that the site no longer has stays open until the site has the device again, because the node has no way to it (AIO-589). The release goes to the old place, which the claim holds itself, and needs no watch there. Until it has ended, a new command to that point or to that place is refused with a typed error that names the claim. An allow list entry cannot name a point that is not enabled, so a publish that disables one takes its entry out as well or is refused.
+
+A device or a network that is added, moved or taken away needs a start of the node until AIO-1318 (v0.5.1). A publish that changes one while the node runs is refused with that reason.
 
 ### Settings come down in layers
 
@@ -215,6 +254,7 @@ For every enabled point the point table holds the latest sample:
 | value | Typed by the point’s kind, in the point’s unit |
 | quality | ok, stale, bad, down, disabled or never read. “Fault” is kept for fault rules and cases (AIO-16) |
 | flags | What the device says about the value: in alarm, fault, overridden, out of service |
+| unit stated, not read | The node’s own mark and none of the flags: the device does not say its unit, and a person has stated it (“When a number is taken”; AIO-633) |
 | source time | The node’s receive time, with the start counter and a sequence number. It is the time at which the answer arrived, which the driver reads from the clock port, so a sample that waits in a queue is as old as it is. The device’s own time, where the protocol gives one, is kept for logs only |
 | age | From the node’s monotonic clock, so a clock change cannot make an old value look fresh |
 | via | First read, notification, poll, check read, or read-back after a command. The last is what the driver read after a write, and it says nothing about how often the point is collected; the panel, history and the audit show it in those words (design lead, 2026-12-22, AIO-920) |
@@ -304,7 +344,17 @@ Haystack points are collected through a server watch, polled by the driver at th
 
 ### Staleness
 
-Every point has a stale-after time, derived from how it is really collected: three missed refreshes for a polled point, one missed check read for a subscribed one. When it passes without a sample the quality becomes stale. A binding may ask for a stricter maximum age than the point’s own, never a looser one. If no class or subscription can meet the freshness a binding asks for, the binding is refused when it is made, not at run time. A polled input of a fault rule needs a poll period of at most a third of the shortest delay behind it and a stale-after shorter than that delay; the fault detection note has the rule.
+Every point has a stale-after time, derived from how it is really collected: three refreshes for a polled point; for a subscribed one, two check periods and one request timeout, so one missed check read is not enough. It is never less than two refreshes and one request timeout, because a shorter one would not outlast one missed read; for a polled point that only counts for a class faster than 3 s. The derived value comes from the configured period, not from one that a slow device has stretched, so a point that is read too seldom is seen. A person may set a stricter one, down to the same least value (13 s for the class of 5 s and a timeout of 3 s), and a longer one only with a reason and their name (design lead, 2026-12-27, AIO-713). The derived value follows the way in which the point is collected now. What a person sets is held to the least value of the slowest way in which the point may be collected, so a point that asks for a subscription and is polled meanwhile never falls below it. When a slower class would leave a stricter value below the least one, the publish or the node file is refused and names the point. When it passes without a sample the quality becomes stale. A binding may ask for a stricter maximum age than the point’s own, never a looser one. If no class or subscription can meet the freshness a binding asks for, the binding is refused when it is made, not at run time. A polled input of a fault rule needs a poll period of at most a third of the shortest delay behind it and a stale-after shorter than that delay; the fault detection note has the rule.
+
+**A change of the refresh while a value is there** (design lead, 2026-12-27, AIO-713). The point table keeps two moments: until when the reading that is there counts, good or bad, after which it is stale; and until when the last good value counted, which tells how long a silence was ([runtime-host.md](runtime-host.md), “Late and missed frames”). A good reading sets both and a bad one only the first. A change moves each of them once, as below. Every reading after it uses the new stale-after.
+
+| At the change | It counts until |
+| --- | --- |
+| The value is stale already | It stays stale until the next reading. A slower class never wakes an old value |
+| The new stale-after is longer | The arrival of the reading and the new stale-after |
+| The new one is shorter | The change and the new stale-after, but never later than before the change |
+
+The third row gives the faster collection time to bring its first reading. Counted from the arrival instead, a change from 30 s to 5 s made the value stale in 63 of 100 cases of a small model although every read was answered.
 
 ### Request budgets
 
@@ -326,7 +376,40 @@ Values flow up from drivers through the point service to every consumer. Writes 
 
 1. The driver receives a notification or a poll answer and turns it into a plain sample: point id, value, status, the read time from the clock port, the device’s own time where there is one, and how it came. The driver contract owns this type. A driver never sees the point table’s types (decided 2026-12-19, AIO-68).
 2. The point service converts the sample, checks kind and range, sets the quality, and replaces the point’s entry in the latest-value table. A sample read before the one that is there is refused, so what is known of a point never goes back in time.
-3. The same sample goes onto the sample stream, a bounded broadcast that history, alarms, the fault service and the API’s event stream read. A slow reader loses samples and is told how many; it never slows a driver. Every reader that judges state from the stream (alarms, demand monitoring, the fault service) re-reads the latest-value table when told of a loss and records the gap; history marks the gap.
+3. Then, still under the lock of the table’s writer, the change goes onto the sample stream, a bounded broadcast that history, alarms, the fault service and the API’s event stream read. Every change of what a reader of the table would see makes an entry (design lead, 2026-12-27, AIO-634): a reading that is taken in, good or bad; a point that goes down, alone or with its device; a down mark that ends, also by an answer that is not taken in; a point that is enabled, disabled, added, changed or retired; a stale-after that changes; and a loss of time that makes a value stale. The entry has the whole new state of the point, with the moment until which it counts, and says whether it brings a new reading. Only the passing of time makes none, because that moment tells it. A slow reader loses samples and is told how many; it never slows a driver. Every reader that judges state from the stream (alarms, demand monitoring, the fault service) re-reads the latest-value table when told of a loss and records the gap; history marks the gap.
+
+**How a reader that judges or shows a state catches up** (design lead, 2026-12-27, AIO-634), at its first start and after a loss alike:
+
+1. It takes the end of the stream as its place.
+2. It reads the latest-value table.
+3. It goes on from its place, and passes over an entry whose number is not higher than the one that the table gave for that point. It takes up a point that the table did not have only with the entry that adds it; otherwise an older entry would show a retired point again.
+
+Every change has a number, taken under the writer’s lock, and the table keeps the number of each point’s last change. The order matters. A reader that reads the table first and then takes its place misses what changed in between for good, and one that leaves out the last rule goes back to an older value for a moment. The writer’s order matters too, because readers take no lock: with the stream written before the table, a reader can take its place behind a change, read the table before it has that change, and miss it for good. In a program with two readers and every kind of change, 11 of 3,000 runs ended with a wrong picture in that order, and none with the table first. With an entry only for some of the changes, about a quarter did.
+
+History needs each reading and not the picture. So it does not go to the end of the stream: it goes on with the oldest entry that is still there ([histories.md](histories.md), “The path from driver to store”). It is told how many entries are gone and not whose, so it marks the gap on every series that it records. Before it goes on, it takes the state from the table of each point whose last change is older than that oldest entry. The others come with the entries that are left. Without this, the last recorded state of a point was wrong in 593 of 3,490 runs with a loss, and with the state of every point taken at once nearly every run had its samples out of order; this way none had either. An entry that brings no new reading is no second sample for it. The stream holds 8,192 entries, more than one read of all 5,000 points of the edge class. It is in memory only. A place names the start of the node, so one from an earlier start is told that it lost an unknown number of entries.
+
+### When a number is taken
+
+A point that declares a unit takes a number only when the unit of that number is known (design lead, 2026-12-27, AIO-631 and AIO-633). The value is kept in the point’s own unit, so there are two ways to know: the device says it, or a person has stated on the point that this device gives the value in the point’s unit.
+
+| What the device says about the unit | Nobody stated it | Stated on the point |
+| --- | --- | --- |
+| The point’s unit | ok | ok, without the mark |
+| The plain unit, such as °C, for a point that is a difference. Devices use it for setpoint adjustments | ok | ok, without the mark |
+| The unit of a difference, for a point that is none | bad | bad |
+| Another unit, or a code that the register does not have | bad | bad: the device contradicts the statement |
+| The object has no such property, or the driver does not ask for one here | bad | ok, with the mark “unit stated, not read” |
+| The protocol knows no units, so the unit comes from the accepted register map. BACnet never gives this answer | ok | ok, without the mark |
+| Its answer about the unit was another refusal, passed over it, could not be decoded or was no unit | bad | bad |
+
+Each reading is judged alone, because a device can be replaced or updated between two reads. So a device that begins to name its unit takes the mark away, and one that names another unit takes the value away. A value that is no number, and a point that declares no unit, need none of this; a statement on a point without a unit is refused. The statement belongs to the point and not to a binding: two bindings could state different things about one device.
+
+**What a statement is about, and when it ends** (design lead, 2026-12-27, AIO-633). It is about the unit and the scale of the point, its device, its object and its property. It never holds for others:
+
+- **In the node file it is the key of the unit itself:** `stated_unit` stands in place of `unit`, and a point with both is refused. So nobody can change the unit and leave the statement behind. The author of the file vouches for the whole entry, also when the object or the device in it changes. Who stated it, and when, is told by the revision that set the field.
+- **In a draft (from v0.5.1)** a change of one of these five takes the statement out, unless the draft states it again. The plan says which.
+- **Another device at the address** has to be confirmed by a person, who then answers for the statements about it too. A replaced device is confirmed by the publish of its new instance, which is a change of the device. The call that confirms a changed device names the points with a statement, and each is stated again or ends: the call publishes a revision that takes out those not stated again. One from the node file cannot be ended by a call, so confirming states it again (AIO-454).
+- **The value that is there goes with each such change.** The point reads never read, or down while its device is lost, until the next reading (AIO-711).
 
 ### The boundary with the runtime host
 
@@ -344,9 +427,30 @@ This boundary is agreed with the runtime host note (AIO-7) and both notes carry 
 | Addresses | A binding names a point id. Re-addressing a point keeps its bindings, and somebody has to look at them again, because another object can be another thing. A suspended binding reads as not ok, so the instance holds |
 | Start | After node start every point is never read until a sample arrives, or is down once its device is found not to answer. An instance stays warming until each required input has been ok once, and is reported as unable to start after a time limit |
 | Outputs | The host sends outputs to command authority as leased claims, to the divergence recorder in shadow, or to the fault service. Read backs return as ordinary points |
-| Host values | The host publishes deployment outputs, instance state and host-provided inputs as published points (AIO-194) in the same table: one named publisher, no command levels, quality set by the publisher |
+| Host values | The host publishes deployment outputs, instance state and host-provided inputs as published points (AIO-194) in the same table: one named publisher, no command levels, quality from “Published points” |
 
 Frame periods come from a closed set of 1, 2, 5, 10, 15, 30 and 60 s, plus 150, 180 and 300 s for fault rules only (AIO-7 amendment). Nothing runs under 1 s in the first release, so the 1 s polling floor is enough.
+
+### Published points
+
+A published point has no device. One service of the node writes it (AIO-194 and AIO-1301; the rules here: design lead, 2026-12-27).
+
+- **A handle for each run of the service.** The handle holds the pass of that run ([supervision-recovery.md](supervision-recovery.md)). The point table looks at the pass while it holds the lock under which it writes, and the supervisor closes the pass of the old run before it starts the new one. In v0.2 only the API has such a pass; AIO-1301 gives one to each run of a service. So a run that was given up and still goes on never puts a value over one of its successor. A look before the lock would let it.
+- **What it gives:** a value, or bad with a reason. Stale, never read and disabled come from the point table, and a bad finding becomes stale like a good one. It also gives the time at which it found the value, by the boot clock, never a later one than now nor an earlier one than its last. A service that repeats an old finding with the time of now would hide that its source hangs.
+- **How long it is good:** the service declares an age for each point and publishes at least every third of it, also when nothing changed.
+- **Its id** is kept for the pair of publisher and key, so it stays over every start and every version of the service. A point that a service no longer publishes is retired, and its id is never given to another. When its key comes back, it has its old id.
+
+| What happened to the service | What a reader sees |
+| --- | --- |
+| It has not published yet in this start of the node | never read |
+| It runs and publishes in time | ok, or bad with its reason |
+| It runs, but its source hangs or it says nothing | The last finding, until its declared age has passed since it was found, and stale from then on |
+| It ended, crashed, was given up or is parked | The same |
+| A new run has started and has published nothing yet | The same, with the last finding of the old run |
+| A new run of it publishes | The value of the new run |
+| The node started again | never read until the service publishes; the values are in memory only |
+
+A write from anybody else is refused: another service, the command path, and the API.
 
 ### Units
 
@@ -372,7 +476,7 @@ The engine and library review of 2026-12-19 sets what the binder can do today, a
 - **Digests move.** Confirming a mapping in the library changes bundle bytes, so registry hashes and subject digests change while content ids do not. A binding refers to the program revision by its program key, the SHA-256 of its CXF source (AIO-17), with the content id as an attribute, and a manual binding is offered for replacement, never silently replaced, when the binder later decides that input.
 - **Leverage crates.** `oce-bind` and its siblings sit outside the engine’s 1.0 freeze. The node pins one engine commit for the whole set and treats a binder upgrade like any engine upgrade.
 
-When a point’s kind or unit changes on the device, or its device is replaced, every binding to it is suspended and listed for review. A site model change that affects which point an input should use marks the binding for rebinding; it does not silently move it. Suspension and “needs rebinding” are runtime state on the deployment, never edits to the binding. A binding revision is a minted bn\_ id, immutable, holding the whole input map with each hand choice and who made it; the binder request digest is an attribute (AIO-17, AIO-31). Rebinding makes a new binding revision.
+When a point’s kind or unit changes on the device, or its device is replaced, every binding to it is suspended and listed for review. What that means for an input depends on the cause. For a point with another kind or unit, the input takes no value that does not fit, and a fault rule runs on. For a replaced or changed device, the input is not ok whatever value the point has, and a rule runs on and says that it cannot answer; how that ends is in “Replaced and moved devices”. A published change that affects which point an input should use is another case. It marks the binding for rebinding and does not silently move it, and a fault rule runs on with its results flagged (owner, 2026-12-19; [site-model.md](site-model.md), “How a change reaches running control”). Suspension and “needs rebinding” are runtime state on the deployment, never edits to the binding. A binding revision is a minted bn\_ id, immutable, holding the whole input map with each hand choice and who made it; the binder request digest is an attribute (AIO-17, AIO-31). Rebinding makes a new binding revision.
 
 ## The write path into command authority
 
