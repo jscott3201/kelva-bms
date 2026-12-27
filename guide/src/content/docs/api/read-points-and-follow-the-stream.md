@@ -8,7 +8,7 @@ change. Every operation on this page reads, and none sends anything to a device.
 [Command a point and release it](/api/command-a-point/).
 
 :::caution[For the simulator only]
-There is no sign-in yet, so version 0.1 of the API is for the simulated building and not for a real
+There is no sign-in yet, so this version of the API is for the simulated building and not for a real
 one. It listens on loopback, which only programs on the same machine can reach.
 :::
 

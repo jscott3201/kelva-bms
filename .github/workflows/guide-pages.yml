@@ -4,11 +4,8 @@ name: Publish the guide
 #
 #   gh workflow run guide-pages.yml --ref main
 #
-# - The guide says what the node does now, so from v0.2.0 on it is published from main, by hand, after the
-#   release is tagged (docs/release.md, step 6). Until then main holds the guide of v0.1, and
-#   development's is the one that matches what a visitor clones. So a merge into development that changes
-#   it starts a run, and --ref development does by hand. The pull request that prepares v0.2.0 takes the
-#   push out. scripts/guide-source.sh refuses anything else, however the run started.
+# - The guide says what the latest version does, so it is published from main, by hand, after the release is
+#   tagged (docs/release.md, step 6). scripts/guide-source.sh refuses anything else.
 # - A run publishes the newest commit of its branch, not the one it was started for: GitHub promises no
 #   order for runs that wait, and a run that is run again keeps its old commit. The exception is the deploy
 #   job run again by itself, whether it failed or not: that takes the pages its own run built. Start a new
@@ -22,18 +19,6 @@ name: Publish the guide
 # - The deploy job checks nothing out and runs no code of this repository. It alone may write to Pages.
 run-name: Publish the guide from ${{ github.ref_name }}, started at ${{ github.sha }}
 on:
-  push:
-    branches: [development]
-    # What the published pages are built from, and what decides whether they are. The API reference
-    # is written from the OpenAPI document of kelva-api. The build reads nothing else of this repository.
-    # When a page takes something from web/, that joins the list.
-    paths:
-      - guide/**
-      - crates/kelva-api/openapi.json
-      - .node-version
-      - .agents/gate.sh
-      - scripts/guide-source.sh
-      - .github/workflows/guide-pages.yml
   workflow_dispatch:
 
 permissions:
@@ -50,8 +35,7 @@ concurrency:
 
 jobs:
   build:
-    # A fork that follows development gets the same pushes, and publishes nothing. Without a build there is
-    # no deploy.
+    # A fork publishes nothing. Without a build there is no deploy.
     if: ${{ !github.event.repository.fork }}
     timeout-minutes: 10
     runs-on: ubuntu-latest

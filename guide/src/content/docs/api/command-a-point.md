@@ -7,7 +7,7 @@ You can write one value to one point over the node's API. The node sends it to t
 and tells you what came of it. The value goes away by itself after 4 hours, or when you release it.
 
 :::caution[For the simulator only]
-There is no sign-in yet, so version 0.1 of the API is for the simulated building and not for a real
+There is no sign-in yet, so this version of the API is for the simulated building and not for a real
 one. Any program on the same machine can command a point. You give a name with each command, and
 **nobody checks it**.
 

@@ -2,15 +2,15 @@
 
 A release takes `development` as it stands into `main` (v0.12 will not, see "Candidates", and neither will
 a patch of v0.5.2, see "A patch of v0.5.2"), with its changelog section assembled from the
-fragments, and the owner tags the commit that the merge leaves on `main`. Afterwards `main` goes back
+fragments, and the lead tags the commit that the merge leaves on `main`. Afterwards `main` goes back
 into `development`, so that the next release can merge. The release workflow that builds, signs and
 publishes from a tag is designed in [`releases-and-channels.md`](design/releases-and-channels.md) and
 not built yet: until it is, a release is its tag and its section in [`CHANGELOG.md`](../CHANGELOG.md). v0.5.2
 adds one Debian package for each architecture with its published SHA-256, and no signature. Who builds and
 publishes them, and at which step, is not written yet: AIO-1162 writes it here before that tag.
 
-The lead prepares the release and merges its pull requests; the owner chooses when to release and
-creates the tag. The commands here are git, `gh` and [`scripts/changelog.py`](../scripts/changelog.py),
+The owner chooses when to release. The lead prepares the release, merges its pull requests and creates the
+tag (owner, 2026-12-26). The commands here are git, `gh` and [`scripts/changelog.py`](../scripts/changelog.py),
 whose header lists everything it refuses. The build, lint and test commands are the gate's: run
 `bash .agents/gate.sh` and read the script, never a copy of it.
 
@@ -62,8 +62,9 @@ branches in a checkout that others use:
    `## [Unreleased]`. A write that fails leaves `CHANGELOG.md` as it was, and a fragment it could not
    delete afterwards is named.
 4. **Write the highlights.** A short paragraph right under the new heading, before its first `###`,
-   says what the release is for and who it is for, as `## [0.1]` does. It ends with one line that
-   points to the roadmap and to the design notes. Apart from a late change's bullet (below), it is the
+   says what the release is for and who it is for. A short summary follows: what the node can do now, and
+   what it can't do yet, above all to which equipment it writes (owner, 2026-12-27). The lead checks each
+   sentence of it against the code. One line points to the roadmap and to the design notes. Apart from a late change's bullet (below), it is the
    only text written by hand: every entry comes from a fragment.
 5. **Correct what the release makes untrue.** `README.md`, `SECURITY.md`, the guide's first page and the
    banner on every page of the guide (`guide/src/content.config.ts`) say that nothing is released yet, and
@@ -75,8 +76,7 @@ branches in a checkout that others use:
    install page say that the node only reads, that no real building has run it and no outside party has tested
    it, how to check the SHA-256, and that the building stays on v0.5.2 and its patches until v0.12, which takes
    over everything it has. Until v0.5.2
-   the banner names the version that the guide describes, from v0.2.0 on. For v0.2.0, do "Once" in
-   step 6 as well. For v0.12, `README.md`, `SECURITY.md`, the guide's first page and its install page, and
+   the banner names the version that the guide describes. For v0.12, `README.md`, `SECURITY.md`, the guide's first page and its install page, and
    the release notes say that no real building has run the version, whether an outside penetration test
    was made, which rows of [the performance budget](design/performance-budget.md) are still open, and what
    the 30 day run left out. Whether "Kelva is not ready for a building" stays in `README.md` and
@@ -142,8 +142,9 @@ settled yet (AIO-1014).
 
 ## 4. Tag the merge commit
 
-Only the owner creates the tag. One tag ruleset lets only a repository administrator create a `v*`
-tag, and another keeps every `v*` tag from being moved or deleted, by anyone. Before tagging, check:
+The lead shows the owner the counts and the changelog's section, and creates the tag. One tag ruleset lets only a
+repository administrator create a `v*` tag, and another keeps every `v*` tag from being moved or deleted, by
+anyone. Before tagging, check:
 
 - In a checkout of the merge commit, with the version the tag will name,
   `python3 scripts/changelog.py check --no-fragments --version X.Y.Z` passes. Then the tag,
@@ -196,25 +197,12 @@ release does: `gh workflow run guide-pages.yml --ref main`. The site is
 The lead starts it. The workflow refuses a commit of `main` that no release tag names, and a repository
 that is not named `kelva-bms` ([`scripts/guide-source.sh`](../scripts/guide-source.sh)).
 
-**Until v0.2.0** the guide is published from `development`, because `main` holds the guide of v0.1. A merge
-that changes `guide/`, or something else that the pages are built from, starts the workflow by itself, and
-no pull request waits for it (owner, 2026-12-23, which replaces the plan of 2026-12-21 to start with the tag
-of v0.5). A run that fails leaves the pages that are live. Start a new one, `gh workflow run guide-pages.yml
---ref development`, and never run a `deploy` job again by itself, whether it failed or not: it publishes the
-pages that its own run built, which may be older than the live ones.
+A run that fails leaves the pages that are live. Start a new one with the same command, and never run a `deploy`
+job again by itself, whether it failed or not: it publishes the pages that its own run built, which may be older
+than the live ones.
 
-The settings behind it were made on 2026-12-23, before the repository opened: Settings, Pages, Source is
-"GitHub Actions", and the environment `github-pages` lets only `development` deploy. GitHub does not
-redirect a Pages site when a repository is renamed.
-
-**Once, before the release pull request of v0.2.0 opens:**
-
-- The pull request that prepares the release takes the start by a push out of the workflow, and
-  `development` out of `scripts/guide-source.sh` with its self-test cases. It corrects the sentences about
-  both here, in the workflow, at the head of that script, in `guide/README.md`, in
-  [`testing.md`](testing.md) and in `AGENTS.md`.
-- The owner changes the environment `github-pages`, so that `main` may deploy to it and `development`
-  may not. Without this, step 6 cannot publish.
+The settings behind it: in Settings, Pages, Source is "GitHub Actions", and the environment `github-pages` lets
+only `main` deploy. GitHub does not redirect a Pages site when a repository is renamed.
 
 ## A patch of v0.5.2
 

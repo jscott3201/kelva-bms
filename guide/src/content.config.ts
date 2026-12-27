@@ -8,7 +8,7 @@ import { docsSchema } from '@astrojs/starlight/schema';
 const banner = z
   .object({ content: z.string() })
   .default({
-    content: 'Nothing is released yet. This guide describes a development build, for a simulated device only.',
+    content: 'There is no release to install yet. This guide describes version 0.2.0, for a simulated device only.',
   });
 
 export const collections = {
