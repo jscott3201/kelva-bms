@@ -114,7 +114,8 @@ lead moves the rules in when the release opens.
 - After a start, from v0.6 (AIO-1284), nothing is decided or sent for a point with an open claim before a look asked
   for after the driver's time for a late request. A claim whose value the device shows stands. One it shows nothing of
   is lost if a person, an agent or a request made it. A standing one is in doubt: sent only when its source asks,
-  also for the same value, or as the safe value at the end of the grace. See "What a start does with each claim".
+  also for the same value, or as the safe value at the end of the grace. A claim that was accepted and not sent yet stands
+  and is sent after the look: the disk says "not sent yet" until just before the send. See "What a start does with each claim".
 
 ## Who may write what
 

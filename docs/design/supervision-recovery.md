@@ -703,6 +703,10 @@ rules hold for it:
 - **It is the sweep of the restricted start:** one network at a time, a hosted BACnet/SC hub brought up for its own network, and
   the same marks for a claim whose release panicked and for a network that hung. What a device did not take, the next start
   tries again.
+- **It waits for the look that counts, and for the minimum interval** of each binary or multistate virtual point that it has to
+  release (AIO-1284). That interval counts from each start, so a start that ended sooner would never release such a point, however
+  often it is tried again. It says what it waits for and asks systemd for the time. A claim that was not sent yet ends, and nothing of
+  it is sent.
 - **It needs neither the file nor the head.** What the driver needs to reach the device stands in the store with each open claim, as it
   was at the last write: the network with its settings, the address and the place on the device. When the file cannot even say where
   the store is, a start by the service unit takes the store that the lock of the box names (“One node for a box”), and the place that the unit gives for this one case, `/var/lib/kelva/store/`, only when there is no name. It never makes a
