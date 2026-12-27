@@ -21,7 +21,7 @@ settled where the tables below point, and those notes win where this one summari
 - **Commissioning a device is three things**: point checkout (test write and physical effect, and
   sensors against an instrument), the device actions of command authority (time sync, reinitialize,
   the node's alarm recipient entry and the rest, each off by default per network or device), and
-  from v0.7 Diagnose the toolbox's engineering mode
+  from v0.7 Diagnose the toolbox's write mode
   ([remote-administration.md](remote-administration.md)). Every one that writes is an audited
   command authority act; the node writes no control program of its own into a controller.
 - **Rules first, agents second, people accept.** Device profiles and naming rules propose classes
@@ -30,7 +30,7 @@ settled where the tables below point, and those notes win where this one summari
 
 ## The stages
 
-Stages 0 to 5 send no writes to a device. From stage 6 a person's device actions and engineering mode
+Stages 0 to 5 send no writes to a device. From stage 6 a person's device actions and write mode
 acts may write, each through command authority and none before v0.7, and automation commands a point
 only after its checkout at stage 8. Stages overlap in time on a real job, and every device re-enters stage 12 for its life.
 
@@ -79,7 +79,7 @@ to them:
    policy, and says that collection and history start when the draft is published.
 4. Until network settings become editable in v0.7 Diagnose, each network's page under Drivers shows them
    read-only with where each one is set. A point with no accepted owner has no generated page: it
-   shows on its device page and on Unplaced, a page of the Drivers tab beside the list of drivers
+   shows on its device page and on Unplaced, a page of Drivers beside the list of drivers
    that lists every enabled point on the site with no accepted owner, until it is described. A point
    with an accepted class must have an accepted owner or it blocks a publish; a point with neither
    never blocks ([site-model.md](site-model.md), "Drafts and revisions").
@@ -195,14 +195,14 @@ controllers to a running site; a first import of hundreds of devices stays on th
 Decided (owner, 2026-12-21, question 1): a person can classify points in v0.5.1 Faults. Two pieces move
 there: a proposer that turns device profiles and naming rules into proposed facts, each with its
 reason in words, and a classification review by equipment that accepts or rejects proposed facts one
-at a time into a draft. The review lives on the Model tab, which arrives at v0.5.1 with the review
+at a time into a draft. The review lives on the Model page, which arrives at v0.5.1 with the review
 and naming rules as checked text ([operator-workspace.md](operator-workspace.md)). Template apply, bulk accept by template and
 the exception list stay in v0.7.1 Commission. Before this, nothing proposed a class until then, and the
 v0.5.1 closing test (AIO-490), which walks a scan, review and enable, and a fault family raising a
 case, through the API and workspace, held only on a
 seeded site model.
 
-At v0.5.1 a naming rule enters a site as schema-checked text on the Model tab, or through the API
+At v0.5.1 a naming rule enters a site as schema-checked text on the Model page, or through the API
 operation behind it, into a draft; it is kept in the site configuration's `model` section with the
 templates in use ([configuration-identity.md](configuration-identity.md)). `kelva site apply` carries
 it from v0.7.1, and file packs carry rules to the next site from v0.17. A device profile enters the same way, on the
@@ -256,7 +256,7 @@ the catalog ([api-agent-interface.md](api-agent-interface.md), "First tool set")
    not fit ([site-model.md](site-model.md), "Site types").
 
 Rule trial and template fit return point and device names read from the field, so those names come in
-the untrusted text envelope. The operations behind tools 1 to 4 arrive with the Model tab in v0.5.1
+the untrusted text envelope. The operations behind tools 1 to 4 arrive with the Model page in v0.5.1
 Faults, for people in the workspace and the `kelva` tool with AI off; the MCP tools and the prompt
 arrive at v0.11 Agents, the agents' door to the same operations. The
 Commissioning mapper role, after the first release, has a ceiling of level 2: under it the agent uses
@@ -287,7 +287,7 @@ points, and no person is timed.
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
 | 1 | Classify points before Commission, or wait for it? | Before it, with the first review pages (now v0.5.1 Faults): profile and naming-rule proposer, review by equipment; templates and bulk accept in Commission (now v0.7.1) | Decided as recommended (owner, 2026-12-21) |
-| 2 | May engineering mode add the node to a controller's alarm recipient list? | Yes, one guided act per device from v0.7 Diagnose, refused at a BMS site unless enabled per device | Decided as recommended (owner, 2026-12-21). Confirmed by the owner the same day as a device action like the others: its own right, off until an Administrator enables it per network or device at every site, and per device only at a site with a BMS |
+| 2 | May write mode add the node to a controller's alarm recipient list? | Yes, one guided act per device from v0.7 Diagnose, refused at a BMS site unless enabled per device | Decided as recommended (owner, 2026-12-21). Confirmed by the owner the same day as a device action like the others: its own right, off until an Administrator enables it per network or device at every site, and per device only at a site with a BMS |
 | 3 | A guided "Add a device" flow for small jobs? | Yes, at v0.7.1, writing the same records as the tab pages | Decided as recommended (owner, 2026-12-21) |
 
 ## Sources

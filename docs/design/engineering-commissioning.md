@@ -102,7 +102,7 @@ The board is the job’s main screen: one row per piece of equipment, one column
 
 A cell is one of: not started, in progress with a count, done, waived (named, with a review date) or blocked with its reason. From v0.10.1 the Test cell may also read “not in the sample”, and a done cell counts the tests put off. A Hand over cell of a piece that is signed off says how many findings were opened since. A blocked cell links to the record that blocks it.
 
-The board has one row per piece of equipment, so a device whose points are on no equipment yet shows instead in the onboarding strip of its device page ([device-onboarding.md](device-onboarding.md)). The board is the Engineering workspace's landing page from v0.7.1 Commission. Before it lands, from v0.5.1 Faults, Engineering lands on Drivers ([operator-workspace.md](operator-workspace.md), "The shell").
+The board has one row per piece of equipment, so a device whose points are on no equipment yet shows instead in the onboarding strip of its device page ([device-onboarding.md](device-onboarding.md)). The board is under Checkout in Engineering mode, from v0.7.1 Commission. Engineering opens on Open work, which shows the count of the worklist below and links to it ([operator-workspace.md](operator-workspace.md), "Where each page lives").
 
 Beside the board, a **worklist** sorts the next actions by what they unlock, in the way the site model note’s applicability view sorts missing facts by the number of rules they unlock. “Accept the class of 12 points on VAV-2-15” is above “name a waiver”. Open findings are items on it, those that stop a sign-off first.
 

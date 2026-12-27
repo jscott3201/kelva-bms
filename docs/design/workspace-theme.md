@@ -62,7 +62,8 @@ These were checked in review and stay true in the build.
    forced-colour modes keep every border.
 4. **Phones are the same workspace.** Below 640px the narrow rules apply, and touch targets are
    44px.
-5. **Calm by default.** Every page opens in the Simple view: badges only for exceptions, one mark
+5. **Calm by default.** A page opens in the Simple view in Building mode and in the Detailed view in
+   Engineering, and a person may choose per page. Simple shows badges only for exceptions, one mark
    per alarm, acknowledged alarms folded. The Detailed view shows the rest; the "why" panel and
    Detailed always show who is in control.
 6. **Chart colours belong to the thing.** Series take `chart-1` to `chart-5` in a fixed order by
@@ -104,7 +105,7 @@ Proposals section stays, for proposals between people.
   not-live rule, and 23- and 25-hour days.
 - **Labels on the trend**: in the equipment picture "No data" and "Override" sit over the line;
   they need a place that keeps the line readable.
-- **The workspace switch** in the header (AIO-773, owner decision of 2026-12-20): its place beside the person menu and the narrow layout. The tabs of each workspace are set in [operator-workspace.md](operator-workspace.md), "Section tabs", and `WORKSPACES` follows them. Two pictures predate them and are superseded by the note: `integrator-home.png` shows the old Engineering tabs, and `owner-summary.png` shows Summary, Issues, Energy, Reports and Audit tabs with an "Issues being handled" list and a "Who changed what" card, which the one-home-per-page rule leaves out.
+- **The two modes** (AIO-773, owner decision of 2026-12-27): the mode switch in the header, beside the site name, with its short label and its place on a phone; the rail of each mode, which are the building with the lists in Building and the tree in Engineering; the line with the path and the views; the strip of watched values. What each holds is in [operator-workspace.md](operator-workspace.md), "The shell" and "Where each page lives", and `MODES` follows it. Every picture in this folder that shows a frame predates the modes and still draws tabs along the top: the frame of the note wins, and the page inside the frame still holds. `owner-summary.png` also shows an "Issues being handled" list and a "Who changed what" card, which the one-home-per-page rule leaves out.
 - **The logo** (owner decision of 2026-12-22): the pictures and `AppHeader` in `reference/` show the name in capitals, "KELVA". The build shows the logo in its place, with the blocks and the name in the text colour around it (`foreground` in the header) and the chevron in `primary`, so it follows the three themes. `Logo` in `web/src/` draws it.
 - **The one-list Now page** (AIO-231): `now.png` still shows a separate attention table and an overrides card. The note's order wins: stop switch state, one "needs you" list, then "since you were last here".
 - **The "who is in control" badge** in its new words: a field schedule (observed or managed), "Outside" with no number over a virtual array, "Default" marked following on a shared point, and "Left at" a value. `ControlBadge` has them; no picture shows them yet.

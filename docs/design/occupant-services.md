@@ -29,7 +29,7 @@ missing, and this note adds them:
 | An after-hours request creates none: nobody complains, and it has a use record of its own | Design lead, 2026-12-21, AIO-994 |
 | The occupant reference never enters the audit trail | Owner, 2026-12-21, AIO-270 |
 | An occupant who reports a problem picks from a list and adds no words of their own | Owner, 2026-12-21, AIO-961 |
-| Requests and comfort calls share one tab in Operations, "Occupants" | Owner, 2026-12-21, AIO-962 |
+| Requests and comfort calls share one list in Building mode, "Occupants" | Owner, 2026-12-21, AIO-962 |
 | No agent submits, cancels or ends an occupant request of any type | Design lead, 2026-12-21, AIO-159 |
 
 ## Events
@@ -301,7 +301,7 @@ starts. Each has one action: "Keep or end", "Ask again" and "Review the list".
 ### Request types
 
 Types and their accepted lists are part of the published site revision, so they are edited in a draft.
-Their page is **Occupant requests** in Administration, Settings, beside the limits they stay within. It
+Their page is **Occupant requests** in Settings, beside the limits they stay within. It
 shows each type, the spaces it reaches, the points of each space with their air paths, and the spaces
 that are not offered, each with its reason. An Engineer edits the draft. Accepting a list and
 publishing need Administer access with a fresh sign-in, and the page says who can do it to anybody who
@@ -402,7 +402,7 @@ through the site link", like the other types. The space read is a read, under th
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
 | 1 | May occupants add their own words to a report? | No, they pick a kind | As recommended, 2026-12-21, AIO-961 |
-| 2 | Where do requests and comfort calls sit in the workspace? | A tab of their own in Operations, "Occupants" | As recommended, 2026-12-21, AIO-962 |
+| 2 | Where do requests and comfort calls sit in the workspace? | A list of their own in Building mode, "Occupants" | As recommended, 2026-12-21, AIO-962 |
 
 ## Tests
 

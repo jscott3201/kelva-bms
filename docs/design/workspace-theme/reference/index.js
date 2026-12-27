@@ -8,5 +8,5 @@ export { Select, Switch, Checkbox, FieldRow, DropdownMenu, CommandMenu, DraftBar
 export { AppShell, PlaceRail, Rollup, SinceSummary, SchematicStrip, AlarmDetail, SECTIONS, SINCE_SECTIONS } from './shell.jsx';
 export { WhyPanel, OverrideDialog, OVERRIDE_REASONS, LiveAnnouncer, PlanOutcome, StaleTrace, TRACE_STEPS } from './why.jsx';
 export { ViewProvider, ViewSwitch, useView, useNarrow, BREAKPOINTS, NORMAL_LEVELS } from './view.jsx';
-export { WORKSPACES } from './shell.jsx';
+export { MODES, FIRST_PAGES } from './shell.jsx';
 export { RuleAnswer, CoverageTag, TrialProgress, ImpactLine, CommissioningBanner, CheckoutRow, AttestForm, ATTEST_REASONS, WitnessStrip, OverrideRow, ScheduleTimeline, ChainCheck, AuditEntry, ModeTag, PromotionChecklist, SequenceText, BlockPalette, TestRun, ImportPreview, AgentCard, AUTONOMY, AlarmActionDialog, MaintenanceBanner, ComfortCall, PersonRow, DeviceCounters, ReadingRound } from './parts.jsx';

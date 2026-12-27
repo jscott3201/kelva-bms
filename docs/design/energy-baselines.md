@@ -469,7 +469,7 @@ without AI.
 | Question | What did a lasting change save? | What did a demand event reduce, for a few hours? | How far is this equipment from how it once ran? |
 | Method | Regression on temperature, from days or bills | The mean of the 10 earlier eligible weekdays, adjusted on the day ([demand-response.md](demand-response.md), AIO-170) | The baseline comparison of eight fault rules ([fault-detection.md](fault-detection.md)) |
 | Measured in | kWh or fuel over months | kW over an event | The rule's own figure |
-| Where shown | Site summary, Energy, Savings | The event report | The fault case |
+| Where shown | Energy, Savings | The event report | The fault case |
 
 No screen, report or operation says "baseline" alone. Days with a demand event stay in a weather
 baseline, since events are normal operation, and the study counts them.
@@ -480,7 +480,7 @@ equipment", never added.
 
 ## What people and agents see
 
-- **Savings**, a part of the Energy tab of Site summary. A list of studies with the statement in
+- **Savings**, a part of the Energy page in Building mode. A list of studies with the statement in
   words, then one study: measured against predicted by month, the running total with its range,
   energy against temperature with both lines, adjustments, and "how this was worked out". When r is
   above 0.6 the page says beside the range: "this building's errors run on for days, so the true range

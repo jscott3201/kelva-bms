@@ -29,14 +29,15 @@ decision, the note wins: tell the lead so this file is corrected.
   a link back to the run, no act, whatever place is selected, and never a run they are not in (AIO-254).
 - A section or count whose service the node does not run yet says "not available", never "none" or 0;
   the shelved, suppressed and out of service counts read so until v0.7.1 (AIO-97, AIO-939).
-- Workspaces (Operations, Engineering, Administration, Site summary) are chosen with a switch in the
-  header; each has its own fixed section tabs, and the header's safety parts, the left rail's slot
-  and the side panel are shared (AIO-773).
-- One left rail, set by the section: the place tree in Operations and Site summary, the section's
-  own tree in Drivers, Model, Sequences and Settings (the settings groups). Never a second navigation
-  column beside it; where the rail holds another tree, place is a filter chip in the page head. The
-  rail collapses to a 56 pixel icon strip, kept per person and workspace, and starts collapsed below
-  1100 pixels (AIO-612).
+- Two modes, Building (the people who run the place) and Engineering (those who build and tune the system,
+  administration included), chosen with a switch in the header (owner, 2026-12-27, AIO-773). The header's safety
+  parts, search, the side panel, every address and every right are the same in both. A mode is not a permission,
+  and an address never names it. Switching keeps the open thing. Rights that reach one mode: no switch.
+- One left rail, never a second navigation column beside it. Building: the first page, the building by floor
+  with the systems toggle, the lists. Engineering: one tree arranged by building, network or logic, with a filter
+  and pins; the pages about the whole site are views of its first row. The line above the page holds the path and
+  the views. The rail collapses to a 56 pixel icon strip, kept per person and mode, and starts collapsed below
+  1100 pixels (AIO-612). `operator-workspace.md`, "Where each page lives", places every page.
 - Site summary reads top to bottom: status sentence, "needs you", tiles, fixed and verified, times per
   company (AIO-240). The sentence comes from the note's table, worst row first; it never says
   "normally" with a stop switch tripped, a Critical alarm active, a restricted start, a failed backup
@@ -46,37 +47,34 @@ decision, the note wins: tell the lead so this file is corrected.
   places and companies in the read; the page never hides a row itself.
 - The side panel is one slot. From 1280 pixels it sits beside the main area; below that it lies over
   part of it and may cover page content and the page's own controls. It never covers the header, the
-  status band, the section tabs, an open command or confirmation dialog, or the attention list, which
+  status band, the path and views, an open command or confirmation dialog, or the attention list, which
   keeps the panel beside it. Closing it uncovers the page; focus never rests on a covered control.
 - Site, node state, attention counter, stop switches and the status band never fold. Site time folds
-  below 1280 pixels, but shows in the header at every width while the page is not live; search to an icon below 1180, name to initials and logo to its mark below 1100 (phone: in the menu). Tabs that do not
+  below 1280 pixels, but shows in the header at every width while the page is not live; search to an icon below 1180, name to initials and logo to its mark below 1100 (phone: in the menu). Views that do not
   fit go into "More"; names are never cut short. A page head is one row (`operator-workspace.md`,
   "The shell").
-- Landing pages: Operations on Now; Engineering on Drivers from v0.5.1, on the readiness board from
-  v0.7.1; Administration on the stop switch reset page from v0.6, on People and roles from v0.8.1;
-  Site summary on the summary. The order is the person's own landing choice (a preference, any tab they
-  may still use), the role's own landing tabs, the workspace's landing tab, the first tab. Role landings
-  are for a person whose only role beside Viewer is that one: a Security administrator lands on Sessions and access windows from v0.8.1 and on
-  Security from v0.11.2 (read-only, no act of its own), an Auditor on Audit, an Analyst on Cases
-  (the form that gives the role for energy sets the person's own choice to Energy); an Owner signs in to Site summary. Updates and backups is its own Administration tab, not part of the
-  node page (`operator-workspace.md`, "The shell").
-- Energy is Site summary's second tab (v0.11.1): Overview, Meters, Emissions and a page per meter. People
+- Landing pages: the person's own choice (any page they may still use), the role's own first pages (only for a
+  person whose one role beside Viewer is that role), then the mode's: Now in Building; in Engineering Drivers from
+  v0.5.1 and Open work from v0.7.1. The role table is in `operator-workspace.md`, "Which page a person lands on".
+- Open work (v0.7.1) lists what waits for an engineer, from records that other pages own. It settles and
+  acknowledges nothing.
+- Energy is a page of Building (v0.11.1): Overview, Meters, Emissions and a page per meter. People
   whose work is energy land there. The meter tree is a table in the page. Its list holds energy
   decisions, never alarms. Under 95% measured (a guess), show the measured part and no comparison
   (`metering-energy-emissions.md`, "The energy pages").
-- Engineering's Drivers tab replaces Import: a tree of compiled-in drivers, networks and devices;
+- Drivers, Engineering's Network tree, replaces Import: a tree of compiled-in drivers, networks and devices;
   pages built from each driver's manifest; discover, review and enable inside each network; a simple
-  and a detailed view per page, a personal preference, with the same records, acts and rights.
+  view (the default in Building) and a detailed one (in Engineering) per page, a personal preference, with the same records, acts and rights.
   Settings edits and enabling points are draft changes that publish; point writes go through
   command authority; a device action through command authority under its own right, inside
-  engineering mode only where `remote-administration.md` lists it (`operator-workspace.md`, "Drivers").
+  write mode only where `remote-administration.md` lists it (`operator-workspace.md`, "Drivers").
 - Drivers pages follow the onboarding rules: the scan page says it sends no writes, with its budget, expected time and a stop;
   profile matches show as a count with exceptions one at a time; enable shows poll load, history
   growth and each point's recording policy; the publish plan shows each changed network's request
   rate against its budget, warns from 85 % and shows the refusal above 100 % (AIO-869); network settings read-only until v0.7 Diagnose. A
   point with no accepted owner shows on its device page and in Drivers > Unplaced, a page beside the
   driver list. The device
-  page carries the computed onboarding strip from v0.5.1; the Model tab arrives at v0.5.1 with
+  page carries the computed onboarding strip from v0.5.1; the Model page arrives at v0.5.1 with
   classification review by equipment and naming rules as checked text, gains the allow list editor, slot survey and level table at v0.6 and
   template apply and bulk accept at v0.7.1; the guided "Add a device" flow (v0.7.1) stores no state of its own
   (`device-onboarding.md`).
@@ -111,7 +109,7 @@ decision, the note wins: tell the lead so this file is corrected.
   `/help/`, to its guide page or the nearest guide section (AIO-612).
 - Units, locale and clock format are personal settings on the node. Layout choices (rail, simple or
   detailed, theme) stay in the browser under the person's id until v0.8.1, then on the node (AIO-484).
-- Occupants (v0.5.2) is an Operations tab after Schedules. It holds Comfort calls, and gains a Requests list at v0.16. Ending
+- Occupants (v0.5.2) is a list of Building. It holds Comfort calls, and gains a Requests list at v0.16. Ending
   a request shows the node's plan first, which says whether the air keeps running for others. The
   occupant reference and caller text show only with the right to them. Request types are edited on
   their own page in Settings (`occupant-services.md`).
@@ -139,6 +137,6 @@ decision, the note wins: tell the lead so this file is corrected.
 - Build a part to its props in `docs/design/workspace-theme/components.d.ts` and its look in
   `reference/` and `prototypes/`. Where a picture and a note disagree, the note wins.
 - Colour is never the only signal: priorities have shapes, states have words. Pages open in
-  the Simple view.
+  the Simple view in Building and the Detailed view in Engineering.
 - Red is for stopping, failing and deleting. Release is a plain button: lowering authority is
   the safe direction, never held back.

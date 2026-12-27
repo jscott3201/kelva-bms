@@ -29,7 +29,7 @@ layers restate the parts of the others that bind them.
 | [Threat model and security test plan](threat-model.md) | AIO-409 | Who attacks the node and how, the findings (F), the test suites (S), and the security gate each milestone must pass |
 | [Performance budget per hardware class](performance-budget.md) | AIO-393 | What the node must carry on three classes of hardware (memory, flash writes, timing) and what the bench proves before each milestone tag |
 | [Units, locale and time](units-locale-time.md) | AIO-408 | Values kept in the point's own unit and times as UTC instants, converted only where a person or a caller reads them; the clocks and lost time |
-| [Remote administration](remote-administration.md) | AIO-560 | How the node tells remote from local: origin remote for every road from outside (a remote interface, declared remote ranges, the site link), decided per request; the remote flag, access windows and the remote ceiling with its fixed floors; identity providers marked by party; passkeys; the toolbox engineering mode and BACnet routing sessions |
+| [Remote administration](remote-administration.md) | AIO-560 | How the node tells remote from local: origin remote for every road from outside (a remote interface, declared remote ranges, the site link), decided per request; the remote flag, access windows and the remote ceiling with its fixed floors; identity providers marked by party; passkeys; the toolbox write mode and BACnet routing sessions |
 
 ## Platform: `kelva-base`, `kelva-node`, `kelva-cli`
 

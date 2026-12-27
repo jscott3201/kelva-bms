@@ -591,7 +591,7 @@ Before the site link ships, a tenant app reaches the node over the site’s own 
 
 Submitting, cancelling or ending an occupant request, of any kind, is never an agent operation (design lead, 2026-12-21). The node refuses it to an agent, and to any token marked as an agent’s, even when the grant names the request type, and offers no proposal for it. Otherwise an agent could place a Request claim that Stop agents does not release. A tenant app stays an application whatever software it runs inside: its requests keep their bounds, and Stop automation ends them.
 
-With no tenant app, an operator submits the same request on an occupant’s behalf, through the same operations or on the workspace’s Occupants tab ([occupant-services.md](occupant-services.md), “The staff page”). With AI on, a conversational intake belongs to the tenant app and ends in the same operations.
+With no tenant app, an operator submits the same request on an occupant’s behalf, through the same operations or on the workspace’s Occupants page ([occupant-services.md](occupant-services.md), “The staff page”). With AI on, a conversational intake belongs to the tenant app and ends in the same operations.
 
 ## The extension model
 

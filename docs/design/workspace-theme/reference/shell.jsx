@@ -5,21 +5,33 @@ import { PointDisplay } from './point.jsx';
 import { AppHeader } from './ops.jsx';
 import { ViewProvider, ViewSwitch, useView, useNarrow } from './view.jsx';
 
-// ---------- Shell: header, band, left rail (one tree, set by the section), main with fixed sections, one side panel ----------
-export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 'Trends', 'Reports', 'Proposals'];
-// Each workspace's tabs and landing page, as operator-workspace.md "Section tabs" sets them. A page itself looks the same to every role.
-// Landing: the person's own landing choice, then the first tab of `landingByRole` for the role, then `landing`, then the first tab in order; each only once it has arrived and the person can use it.
-// `landingByRole` and `SIGN_IN_WORKSPACE` are for a person whose only role, beside Viewer, is the one named.
-export const WORKSPACES = {
-  operations: { label: 'Operations', sections: SECTIONS, landing: 'Now', landingByRole: { Analyst: ['Cases'] } },
-  engineering: { label: 'Engineering', sections: ['Readiness', 'Drivers', 'Model', 'Drafts', 'Diagnostics', 'Sequences', 'Tests', 'Handover'], landing: 'Readiness' },
-  administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Security', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles',
-    landingByRole: { 'Security administrator': ['Security', 'Sessions and access windows'], Auditor: ['Audit'] } },
-  summary: { label: 'Site summary', sections: ['Summary', 'Energy'], landing: 'Summary' },
+// ---------- Shell: header, band, left rail, main, one side panel ----------
+// The pages of each mode, as operator-workspace.md "Where each page lives" sets them. A page itself looks the same to every role.
+export const MODES = {
+  building: { label: 'Building', landing: ['Now'], groups: [
+    { label: 'Look after', pages: ['Now', 'Attention', 'Cases', 'Occupants', 'Overrides', 'Schedules', 'My visit'] },
+    { label: 'Look back', pages: ['Trends', 'Site summary', 'Energy', 'Reports'] },
+    { label: 'Proposed', pages: ['Proposals', 'Agents'] },
+  ] },
+  engineering: { label: 'Engineering', landing: ['Open work', 'Drivers'], groups: [
+    { label: 'Open work', pages: ['Open work'] },
+    { label: 'Checkout', pages: ['Readiness', 'Tests', 'Handover'] },
+    { label: 'Model', pages: ['Model'] },
+    { label: 'Site node', pages: ['Node', 'Settings', 'Diagnostics', 'Stop switches', 'Security', 'Updates and backups', 'Certificates'] },
+    { label: 'People', pages: ['People and roles', 'Sessions and access windows'] },
+    { label: 'Changes', pages: ['Drafts', 'Audit'] },
+    { label: 'Network', pages: ['Drivers'] },
+    { label: 'Logic', pages: ['Sequences', 'Fault rules'] },
+  ] },
 };
-// The workspace a role signs in to once it has arrived, where the person has made no landing choice; everyone else signs in to Operations.
-// The form that gives the Analyst role for energy sets the person's landing choice to Energy in 'summary' (v0.12); it is not in this table.
-export const SIGN_IN_WORKSPACE = { 'Security administrator': 'administration', Auditor: 'administration', Owner: 'summary' };
+// The first pages of a role, for a person whose only role beside Viewer is the one named and who has made no landing choice; everyone else signs in to Now.
+// The form that gives the Analyst role for energy sets the person's own landing choice to Energy; it is not in this table.
+export const FIRST_PAGES = {
+  Technician: ['My visit', 'Now'], Owner: ['Site summary', 'Now'], Engineer: ['Open work', 'Drivers'], Analyst: ['Open work', 'Cases'],
+  'Security administrator': ['Security', 'Sessions and access windows', 'Now'], Auditor: ['Audit', 'Now'],
+};
+// The tabs of the frame that the pictures show, from before the modes. The built frame has no tabs: the rail lists the pages.
+export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 'Trends', 'Reports', 'Proposals'];
 export const AI_SECTIONS = ['Agents'];
 
 export function PlaceRail({ items = [], current, view = 'places' }) {
@@ -44,11 +56,11 @@ export function PlaceRail({ items = [], current, view = 'places' }) {
   );
 }
 
-export function AppShell({ header, band, rail, scope, section = 'Now', ai = false, children, panel, panelTitle, onClosePanel, prototype, narrow: narrowProp, view = 'simple', workspaceView = 'simple', showViewSwitch = true, sections: sectionsProp, workspace }) {
+export function AppShell({ header, band, rail, scope, section = 'Now', ai = false, children, panel, panelTitle, onClosePanel, prototype, narrow: narrowProp, view = 'simple', workspaceView = 'simple', showViewSwitch = true, sections: sectionsProp }) {
   const autoNarrow = useNarrow();
   const narrow = narrowProp === undefined ? autoNarrow : narrowProp;
-  const base = sectionsProp || (workspace ? WORKSPACES[workspace].sections : SECTIONS);
-  const sections = ai && !sectionsProp && (!workspace || workspace === 'operations') ? base.concat(AI_SECTIONS) : base;
+  const base = sectionsProp || SECTIONS;
+  const sections = ai && !sectionsProp ? base.concat(AI_SECTIONS) : base;
   return (
     <ViewProvider view={view}><div className={cx('kv-shell', narrow && 'kv-shell--narrow')}>
       {prototype ? <div className="kv-proto" role="note"><Badge tone="warn">Early prototype</Badge><span>{prototype}</span></div> : null}
