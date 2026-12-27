@@ -90,7 +90,7 @@ Values from devices and outside systems enter through one intake; services read 
 | BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.6; later | Designed (AIO-191, AIO-173, AIO-19) |
 | Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.17 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
-| Logs and node health | The node's log store, with warnings and worse in the system journal; health as published points | Read from the log store by cursor; point table; log destinations push as a scoped exception ([logging.md](logging.md)) | v0.3 store; v0.9 destinations | Designed (AIO-266, AIO-796) |
+| Logs and node health | The node's log store, with warnings and worse in the system journal; health as published points | Read from the log store by cursor; point table; log destinations push as a scoped exception ([logging.md](logging.md)) | v0.3.1 store; v0.9 destinations | Designed (AIO-1303, AIO-796) |
 | Samples to another system | A live feed to an MQTT broker or a data platform | Pull: `kelva feed`, a process outside the node, reads the stream by cursor and publishes; a complete copy reads sealed history files | After the first release | Designed (AIO-320) |
 
 Nothing leaves the node unless a person configured it: no telemetry, and the update check is off by default (AIO-177).
@@ -120,7 +120,7 @@ A driver is a protocol brain that the node lends I/O, time and a request budget 
 
 ### One intake
 
-Every value reaches the latest-value table through one intake in kelva-points, whatever its source. The intake checks kind, declared range and finite values, sets quality, stamps the start counter and a sequence number beside the receive time the sample brings, replaces the latest entry and puts the sample on the sample stream (AIO-8). Field drivers, read backs and API-fed networks all use it. Published and node-held points keep their own writers (AIO-194, AIO-165) but land in the same table with the same sample shape.
+Every value reaches the latest-value table through one intake in kelva-points, whatever its source. The intake checks kind, declared range and finite values, sets quality, stamps the start counter and a sequence number beside the receive time the sample brings, replaces the latest entry and then puts the change on the sample stream (AIO-8). Field drivers, read backs and API-fed networks all use it. Published and node-held points keep their own writers (AIO-194, AIO-165) but land in the same table with the same sample shape.
 
 ### API-fed networks
 

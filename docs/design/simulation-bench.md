@@ -106,15 +106,23 @@ way gives an FMU for Arm.
   the controller's own becomes a model override; when every such slot is relinquished, the
   model's control takes over again, or the bench's own loops in a run that uses them. A baseline run
   is a run with no writes.
-- Sensor faults (bias, drift, frozen value, noise, dropout) and actuator faults (stuck or floored
-  positions) are injected in the adapter, so one format of fault script serves both plants. The
-  fidelity plant runs those that its FMU can take (the section above). Faults inside the equipment,
+- One format of fault script serves both plants. The gate plant takes every fault through its override
+  inputs, those of a sensor too, because its loops act on the readings: a fault put on the served value
+  alone would leave the plant undisturbed. A reading that a dropout takes away is missing in the plant
+  too, and the adapter then gives no answer for the point, or its last value with the fault flag. Only a
+  wholly silent device is the adapter's alone. The fidelity plant runs those that its FMU can take (the
+  section above), and its sensor faults are put on in the adapter (design lead, 2026-12-27). Faults inside
+  the equipment,
   such as a fouled coil, have no plant yet: the gate plant does not model them, the ready built FMU
   has no input for them, and nothing proves them. Its parameters are fixed for a run, so at most a
   fault that lasts the whole run could be set before the start; AIO-222 checks whether one can.
-- Serving the gate plant as devices, and the fault script that switches faults on and off at
-  simulated times, is AIO-495. A fault script names faults and times only, never a rule or an
+- Serving the gate plant as devices is AIO-495, and the fault script that switches faults on and off at
+  simulated times is AIO-1302. A fault script names faults and times only, never a rule or an
   expected result.
+- The plant steps with the clock, whatever its devices do. A device that starts late, comes back after a
+  stop or is replaced under another instance number serves the values of the step that is current then,
+  and the others do not notice. What is served is a BACnet REAL, so it equals the plant's value rounded
+  to 32 bits.
 - The BMS stand-in is three pieces: the export device (AIO-150, v0.7), the scripted writer
   (AIO-496, v0.6) and a recorded Haystack grid (AIO-497, v0.12). They, the schedule controller
   (AIO-86) and the billing meter (AIO-168) sit on the same segment and the same clock.
@@ -146,8 +154,10 @@ fault, fixed in the plant. Three day types (winter, shoulder, summer) set outdoo
 
 The plant gives the same bytes on x86-64 and Arm. Addition, subtraction, multiplication, division
 and square root give the same bits on both; `exp`, `sin`, `powf` and the like come from the
-system's maths library and may not. So the plant uses the plain operations only, or one pinned
-pure Rust maths library for the others. Its determinism test compares a run with a digest kept in
+system's maths library and may not. So the plant uses the plain operations only. It needs no others
+(design lead, 2026-12-27): a lag is stepped as `x += dt / (tau + dt) * (u - x)`, which is stable at
+every step, noise is the sum of twelve even draws less six, and the weather of a type of day is a table
+by the hour with straight lines between. Its determinism test compares a run with a digest kept in
 the repository, because the pull request gate does not run on Arm.
 
 Besides the usual points, the plant exposes the active zone setpoints, each zone's heating and
@@ -213,7 +223,8 @@ from the start, which the fixed rule must report after its warm-up span.
   and for days in the milestone runs of [performance-budget.md](performance-budget.md), up to the
   30 days of v0.12.
 - rusty-bacnet's `LoopbackTransport` links two endpoints; the multi-device segment is a small hub
-  on its public `TransportPort` trait, written in the bench.
+  on its public `TransportPort` trait, written in the bench. It does not exist yet: the bench of v0.2
+  joins one device to the node. AIO-587 needs it first, for its test with three devices.
 
 ## The operator's day
 

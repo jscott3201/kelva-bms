@@ -25,8 +25,8 @@ wins: tell the lead so this file is corrected.
   registers or bits: refuse a block write that touches one off the allow list; packed bits by mask
   write. The priority array itself lives in `kelva-points`, never in a driver (AIO-780).
 - Drivers push samples to the latest-value table; the runtime pulls at frame start and never calls
-  a driver. The binding sets stale-after, may only tighten max age, and is refused when the driver
-  cannot meet the freshness it asks for.
+  a driver. The way a point is collected gives its stale-after; a binding may only tighten it,
+  and is refused when the driver cannot meet the freshness it asks for.
 - Conversion and units happen at the binding in `kelva-points`, never in a driver.
 - Import is scan, record, review, enable. Only enabled points are collected. Device profiles are
   schema-checked text and required for Modbus. A person with Capture starts a scan; an agent only

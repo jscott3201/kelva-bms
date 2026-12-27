@@ -36,7 +36,7 @@ The toolbox adds no new principle; it puts accepted decisions to work for the pe
 | API and agent interface (AIO-18) | One typed operation catalog generates routes, MCP tools, the TypeScript client and the rights description; MCP is mounted in the node only with AI on; bacnet-mcp stays an off-node engineering tool; device text comes back in an untrusted envelope |
 | Running beside an existing BMS (AIO-19) | The BMS is a second source; no recipient-list edits outside the alarm recipient entry device action, enabled per device; paced priority array survey; a table that shares a slot with another writer is refused |
 | Operator workspace (AIO-175) | The “why” panel on every point, place-organised pages, the report view, WCAG 2.2 AA |
-| Node lifecycle and security (AIO-177) | Interface roles; no metrics port; logs to the node's log store, warnings also to the system journal ([logging.md](logging.md)); a sandboxed systemd unit; the support bundle (AIO-275); node health points (AIO-266) |
+| Node lifecycle and security (AIO-177) | Interface roles; no metrics port; logs to the node's log store, warnings also to the system journal ([logging.md](logging.md)); a sandboxed systemd unit; the support bundle (AIO-275); node health points (AIO-1303) |
 | Data flow review | One audit journal at the bottom of the crate order; quality kept apart from device flags |
 | AI-optional note | Every tool works with AI off; agents reach the node only through the API with the same checks as people |
 
@@ -110,7 +110,7 @@ AIO-8’s three levels, with one counter shape that every driver fills, so the w
 | Device | The same request counts and round trips; last good exchange; points subscribed, polled and unreachable; subscriptions held against the device’s budget; COV support as learned; identity facts (vendor, model, firmware, database revision); restarts, moves and replacements seen |
 | Point | Collection state and its reason; how the last sample came (first read, notification, poll, check read, read-back after a command); age against stale-after; the id of the last exchange that concerned it; the last error |
 
-A site can promote any network or device counter to a node health point (AIO-266) to trend or alarm it like any other point. Nothing is promoted by default.
+A site can promote any network or device counter to a node health point (AIO-1303, once the site settings can name it) to trend or alarm it like any other point. Nothing is promoted by default.
 
 ### Exchange log
 

@@ -19,11 +19,13 @@ wins: tell the lead so this file is corrected.
   controller's loops act on sensor readings. It never serves a value its balances did not compute,
   never reads node state, and never holds a threshold from a fault rule.
 - Same seed and inputs, same bytes: no wall clock, no unseeded randomness, on x86-64 and Arm alike.
-  The plant uses addition, subtraction, multiplication, division and square root only, or one
-  pinned pure Rust maths library for `exp`, `sin`, `powf` and the like, never the system's. The
+  The plant uses addition, subtraction, multiplication, division and square root only. The
   determinism test compares with a digest kept in the repository.
-- A fault is applied only through the plant's override inputs or, for a sensor, in the adapter, from a
-  fault script that names faults and simulated times, never a rule or an expected result.
+- A fault comes from a fault script that names faults and simulated times, never a rule or an expected
+  result. On the gate plant it is applied through the override inputs, a sensor's too. A reading
+  that drops out is missing in the plant as well; only a wholly silent device is the
+  adapter's. On the fidelity plant a sensor fault is the adapter's.
+- The plant steps with the clock whatever its devices do. A device that comes back serves the current step.
 - What a run must open lives in the reviewed expected-results file, with the least share of
   frames each quiet rule must have evaluated with its gate open. A run that misses a case, opens
   an extra one, meets an unlisted refusal or has a quiet rule that evaluated too few frames is a

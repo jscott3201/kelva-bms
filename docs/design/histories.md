@@ -75,7 +75,7 @@ A reader must be able to tell “the value did not change” from “the node di
 
 1. **Status marks.** When a point’s quality leaves ok, the recorder writes a sample with the new status and no value. The stretch until the next ok sample is a known gap with a reason.
 2. **Heartbeat.** A series recorded on change still writes its current value at least once per heartbeat period (default 15 minutes). A reader may hold a value forward for at most one heartbeat plus a margin. Beyond that the value is unknown.
-3. **Node marks.** At start, the recorder writes a gap mark on every series from the last committed time to the start time. Where the start time is the earlier of the two, as after a reboot with a clock chip that fell behind, the mark stands at the last committed time and says that its length is unknown; it never runs backwards. If the recorder itself drops samples under load, it writes an overflow mark on the affected series with a count.
+3. **Node marks.** At start, the recorder writes a gap mark on every series from the last committed time to the start time. Where the start time is the earlier of the two, as after a reboot with a clock chip that fell behind, the mark stands at the last committed time and says that its length is unknown; it never runs backwards. If the recorder itself drops samples under load, it writes an overflow mark with a count on every series that it records, because it is not told whose samples are gone.
 
 Nothing is interpolated or filled in storage. Filling is a choice a reader makes at read time, and the read says so in its result.
 
@@ -103,12 +103,12 @@ A point bound as an input to any deployment, shadow or active, is recorded with 
 ### The path from driver to store
 
 1. A driver pushes a sample to the latest-value table in `kelva-points` (AIO-8).
-2. The same push goes to the sample stream. The recorder holds one bounded queue on that stream.
+2. The same push then goes to the sample stream. The recorder holds one bounded queue on that stream.
 3. The recorder applies the series policy and hands accepted samples to one writer thread.
 4. The writer commits a batch to the hot store every 10 seconds on the edge and industrial PC classes and every 2 seconds on a server, or sooner when the batch is full ([performance budget](performance-budget.md), finding 2).
 5. When the batch is stored, its samples join the copy in memory that reads use. So a read never shows a sample that a power cut could take back.
 
-The queue never blocks the driver. If it fills, the recorder drops the oldest waiting samples, counts them and writes an overflow mark on each affected series. A power cut loses at most the uncommitted batch, and the start-up gap mark covers it. That holds only because every commit is synced (`synchronous = FULL`): with `NORMAL`, SQLite may roll back batches it has already committed.
+The queue never blocks the driver. If it fills, the oldest waiting samples are lost, and the recorder is told how many and not whose. It writes an overflow mark on every series that it records and takes the state of the points whose last change was lost from the latest-value table ([driver-binding.md](driver-binding.md), “The path of a sample”). A power cut loses at most the uncommitted batch, and the start-up gap mark covers it. That holds only because every commit is synced (`synchronous = FULL`): with `NORMAL`, SQLite may roll back batches it has already committed.
 
 ### Clocks
 
@@ -480,7 +480,7 @@ The engine side is fixed and not touched: `oce-replay` takes frames as rows by i
 3. **Which value.** For each input at each frame, the latest sample at or before the frame time. This is what the live host sees when it samples the latest-value table at frame start.
 4. **Qualification.** The same input gate as the live host (AIO-7), byte for byte: quality must be ok, the device fault flag holds the input unless the binding passes it, out of service holds it only where the binding says so, and other flags never do, as in the live gate; the value must be inside the binding’s range, and the unit conversion of the epoch in force is applied. A status mark, a gap mark or an expired hold makes the input missing for that frame.
 5. **Missing inputs.** A missing input is handed to replay as missing, never as an invented value. Replay’s policy is set from the binding’s reaction: hold refuses the frame, last-good or fallback substitute only on a sequence, where the binding names them. A fault rule’s binding takes hold only. Every refusal and substitution lands in the replay trace, which the engine already writes.
-6. **Frame continuity.** Replay computes the continuity input with the same trackers as the live node, the instance’s cadence tracker and a gap check for each input that has one, fed by the recorded rows and the gap marks, so a replayed flag matches the live one. Gap marks stay as they are and are never turned into substituted rows, which would hide the gap (decided by the owner, 2026-12-19; the engine decided #1272 the same way on 2026-12-20). The breaks that the live node reported to a tracker, each with its cause, its fresh starts and its restores are in the journal with their times, and replay reads them from there: samples and gap marks alone do not show a clock step, so without them a replayed flag cannot match the live one. An imported change-of-value log without a heartbeat has unknown continuity, and no gaps are derived for it.
+6. **Frame continuity.** Replay computes the continuity input with the same trackers as the live node, the instance’s cadence tracker and the live node’s rule for an input that was silent ([runtime-host.md](runtime-host.md), “Late and missed frames”), fed by the recorded rows and the gap marks, so a replayed flag matches the live one. Gap marks stay as they are and are never turned into substituted rows, which would hide the gap (decided by the owner, 2026-12-19; the engine decided #1272 the same way on 2026-12-20). The breaks that the live node reported to a tracker, each with its cause, its fresh starts and its restores are in the journal with their times, and replay reads them from there: samples and gap marks alone do not show a clock step, so without them a replayed flag cannot match the live one. An imported change-of-value log without a heartbeat has unknown continuity, and no gaps are derived for it.
 
 ### What replay cannot reproduce exactly
 
