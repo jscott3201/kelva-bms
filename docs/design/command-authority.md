@@ -482,6 +482,8 @@ Design lead, 2026-12-27, AIO-1284, from v0.6. A release does not wait for a slow
 
 A claim whose end is on the disk goes on being released.
 
+While the device is followed at another address, row 2 ends nothing: the claim stays open until the device answers at its configured address or a person publishes the new one ([driver-binding.md](driver-binding.md), “Replaced and moved devices”).
+
 | The source of a claim in doubt | What happens |
 | --- | --- |
 | Wants a value, also the same one as before | It is stored and sent |

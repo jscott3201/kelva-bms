@@ -124,7 +124,7 @@ What the node hears without asking: I-Am arrivals with who put each one on the l
 
 ### Health events on the timeline
 
-Transitions are recorded, not just shown: device online, slow, offline, moved, replaced; restart seen; subscription refused or table full; budget pressure on a network; rescan differences. They are written to the audit journal as health events, damped by the rule below, and they form the device’s timeline. That timeline answers Q7 and feeds “since you were last here” (AIO-175).
+Transitions are recorded, not just shown: device online, slow, offline, moved, changed, replaced, back but not confirmed; restart seen; subscription refused or table full; budget pressure on a network; rescan differences. They are written to the audit journal as health events, damped by the rule below, and they form the device’s timeline. That timeline answers Q7 and feeds “since you were last here” (AIO-175).
 
 **The rule that damps them** (design lead, 2026-12-27, AIO-1316): the told state is the worst of the last ten minutes, in the order that [driver-binding.md](driver-binding.md) gives (“Many devices on one BACnet network”). For a network the order is down, degraded, up.
 
@@ -134,7 +134,7 @@ Transitions are recorded, not just shown: device online, slow, offline, moved, r
 | Better | The worst of the last ten minutes, once those have passed without anything as bad as what is told |
 | Not known, because its network is down or nothing was asked yet | Nothing, and the ten minutes begin anew. A failed network is one event and not one for each device |
 
-A network comes up when it was down or starting before. A link that is only opened again because nobody answered is none of this: the network stays up, its devices stay offline, and the first minute does not begin again. Otherwise a network with every device silent would open its link once a minute and never say that they are offline.
+A network comes up when it was down or starting before. A link that is only opened again because nobody answered is none of this: the network stays up, its devices stay offline, those behind a router too, and the first minute does not begin again. Otherwise a network with every device silent would open its link once a minute and never say that they are offline.
 
 An event says when the state really began or ended and how often it changed since the event before. What is told is kept over a start, so a device that was offline before and still is writes nothing. Tried from every state that the rule reaches: a device that is offline and online for 30 seconds each all day changes 2,880 times and writes one event.
 

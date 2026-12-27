@@ -51,17 +51,19 @@ wins: tell the lead so this file is corrected.
   client learns routes only on the field port and shares no table with the routing-session router.
   The link is opened again only when the last request to every device went unanswered. Until AIO-768 a moved device
   reads as offline or replaced; then the driver searches for it on its own network, follows after two looks that agree,
-  tells a person, and automation writes wait until the address is published.
+  tells a person, and automation writes wait until the address is published. It goes back after two looks that agree, and
+  automation still waits. A release that finds the slot empty at a followed address does not end the claim.
 - On each network behind a router one confirmed request is out at a time, for all devices there. Offline after 9 s and
   "asked again within the longest wait" hold on the node's own network only, and when few fall silent at once. One order
   and one search at a time for each remote network; the driver adds no confirmed request of its own to a device there
   that is known to be silent, but for the search once another address has answered. A release that is due is an order
   and is still tried.
+- In the hub's answer the state comes before the reason: an unreachable point is "no answer", also with "lease lapsed".
 - A crash, a failed link or an ended receive side marks the points down, `DriverFailed`; only a hang leaves them to go stale.
 - A replaced or changed device suspends its bindings and automation writes until a person confirms. When the known
   device is back, its bindings act again by themselves and automation writes still wait for a person (owner, 2026-12-27);
-  the mark is on the device's row and outlives a start. While another device answers at the address,
-  every point is down and every write is refused, a person's included. A changed one, or the known one
+  the mark is on the device's row and outlives a start. Where two states fit, the stricter rule counts. While
+  another device answers at the address, every point is down and every write is refused, a person's included. A changed one, or the known one
   that is back, is confirmed by a call, a replaced one by publishing its instance.
 - Beside an existing building management system (BMS): talk directly to controllers, use the BMS only for BMS-only
   points, a checked unique device instance (a clash stops serving, not reading; a start beside another node of the site waits), foreign device rather than BBMD, paced requests, scoped
