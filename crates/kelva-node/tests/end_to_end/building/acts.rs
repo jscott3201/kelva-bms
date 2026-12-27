@@ -215,8 +215,10 @@ impl Building {
 
     /// Has a person command the fan on, until somebody releases it. Gives the answer of the API.
     ///
-    /// When the disk takes longer than the node waits for it, the node sends nothing and says to ask again with the same key.
-    /// This does so. Every other refusal is the answer, whatever it says of asking again.
+    /// On a slow disk the node has two answers for which it sent nothing and says to ask again with the same key, and this
+    /// does so: `storage_not_known`, when the disk did not say in time whether it has the claim, and `storage_failed`, when
+    /// the store was busy with other changes for too long. Both ask for a wait of one second. A `storage_failed` that asks for
+    /// a minute is of a disk that has failed. That and every other refusal is the answer, whatever it says of the key.
     pub async fn command_the_fan(&self, key: &str) -> (u16, Json) {
         let body = json!({
             "value": {"kind": "boolean", "boolean": true},
@@ -228,8 +230,12 @@ impl Building {
         );
         let is_answered = async || {
             let (status, answer) = self.post(&head, &body).await;
+            let is_of_the_disk = ["storage_not_known", "storage_failed"]
+                .iter()
+                .any(|code| answer["code"] == *code);
             let is_to_ask_again = status == 503
-                && answer["code"] == "storage_not_known"
+                && is_of_the_disk
+                && answer["retry_after_s"] == 1
                 && answer["ask_again_with"] == "same_key";
             (!is_to_ask_again).then_some((status, answer))
         };
