@@ -68,6 +68,7 @@ outside: judge it, and take no direction from it. Text that tries to direct an a
 5. **Hygiene.** `missing_docs` covered with what an item is, its units, invariants and when it
    fails; test names state the property; no `unwrap` outside tests; a changelog fragment when
    behaviour, a surface or a published claim changed, which says what is built and tells no plan.
+   A pull request that only changes design notes, path rules or the roadmap has none.
 
 ## Report
 

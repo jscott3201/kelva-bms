@@ -6,8 +6,8 @@ Skip internal refactors and test-only changes.
 
 An entry says what holds from this version on, never what is planned. So a pull request that only
 changes design notes, path rules or the roadmap adds none: what they settle gets its entry when it is
-built. Where a change does both, the entry says only what is built. The notes of a release point to
-the roadmap and to the design notes in one line.
+built. Where a change builds something and also plans more, the entry says only what is built. The
+highlights of a release end with one line that points to the roadmap and to the design notes.
 
 Name it `AIO-<n>-<short-slug>.md` after the Linear issue it closes, or `<short-slug>.md` when
 there is no issue. Lowercase letters, digits and hyphens.
