@@ -1,0 +1,18 @@
+partdown 2
+part "Exhaust fan hood" {
+  // The spun hood over the wheel and its motor. The shaft is the Z axis.
+  // why: the real hood is closed. Its near side is cut open, so that the wheel and the motor can be seen.
+  material "6061-T6"
+  color "#d3dade"
+  // The motor cover with its overlapping lid, then the wide band, whose lower edge is rolled.
+  sketch wall_plan on xz { skin = polygon([[0, 652], [156, 652], [172, 640], [172, 612], [165, 612], [165, 466], [214, 456], [290, 436], [352, 398], [400, 318], [413, 308], [413, 292], [399, 292], [346, 388], [286, 426], [212, 446], [156, 456], [156, 644], [0, 644]]) }
+  skin = revolve(wall_plan, axis: y)
+  // Four brackets up to the band, and the wedge that is cut away.
+  sketch bracket_plan on xy(390) { brackets = spin(rect(100, 6, center: [230, 0]), count: 4, step: 45 deg) }
+  brackets = extrude(bracket_plan, 28)
+  sketch wedge_plan on xy(700) { wedge = polygon([[0, 0], [-900, -60], [-900, -900], [180, -900]]) }
+  wedge = cut(wedge_plan, depth: 415)
+  // Plate inside that the posts carry.
+  sketch plate_plan on xy(386) { plate = circle(d: 720) - circle(d: 90) }
+  plate = extrude(plate_plan, 6)
+}

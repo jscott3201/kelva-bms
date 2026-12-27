@@ -1,0 +1,21 @@
+partdown 2
+part "Compressor shaft" {
+  // What turns: the rotor on its shaft, with two weights on opposite sides that balance the scroll. The shaft is the Z axis.
+  material "1018 steel"
+  color "#7d95a8"
+  sketch shaft_plan on xy(74) { shaft = circle(d: 30) }
+  shaft = extrude(shaft_plan, 262)
+  sketch rotor_plan on xy(146) { rotor = circle(d: 98) }
+  rotor = extrude(rotor_plan, 120)
+  // The bars of the rotor lean a little, as real ones do. They are cut as shallow grooves.
+  sketch bar_low on xy(154) { bars = rect(8, 5, center: [49, 0]) }
+  sketch bar_high on xy(258) { bars = turn(rect(8, 5, center: [49, 0]), 16 deg) }
+  bar = cut(loft: [bar_low, bar_high])
+  bars = spin(bar, count: 14, about: z)
+  sketch weight_plan on xy(265) { weight = (circle(d: 94) - circle(d: 34)) & rect(100, 50, center: [0, 25]) }
+  top_weight = extrude(weight_plan, 30)
+  sketch low_weight_plan on xy(117) { weight = (circle(d: 94) - circle(d: 34)) & rect(100, 50, center: [0, -25]) }
+  low_weight = extrude(low_weight_plan, 30)
+  sketch collar_plan on xy(90) { collar = circle(d: 44) }
+  collar = extrude(collar_plan, 16)
+}

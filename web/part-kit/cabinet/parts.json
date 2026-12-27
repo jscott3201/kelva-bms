@@ -1,0 +1,68 @@
+{
+  "cabinet": {
+    "classes": [],
+    "pieces": {
+      "wall_panel": {
+        "tone": "light"
+      },
+      "door_leaf": {
+        "tone": "light"
+      },
+      "door_hinge": {
+        "tone": "dark"
+      },
+      "door_latch": {
+        "tone": "dark"
+      },
+      "door_window": {
+        "tone": "dark"
+      },
+      "frame_post": {
+        "tone": "bare"
+      },
+      "frame_corner": {
+        "tone": "dark"
+      },
+      "base_rail": {
+        "tone": "painted"
+      },
+      "roof_sheet": {
+        "tone": "painted"
+      },
+      "roof_curb": {
+        "tone": "bare"
+      },
+      "rain_hood": {
+        "tone": "light"
+      },
+      "vent_louvre": {
+        "tone": "painted"
+      },
+      "rating_plate": {
+        "tone": "bare"
+      }
+    }
+  },
+  "duct": {
+    "classes": [],
+    "pieces": {
+      "duct": {
+        "tone": "bare"
+      }
+    }
+  },
+  "small_box": {
+    "classes": [],
+    "pieces": {
+      "box_panel": {
+        "tone": "bare"
+      },
+      "box_hanger": {
+        "tone": "painted"
+      },
+      "box_control": {
+        "tone": "dark"
+      }
+    }
+  }
+}

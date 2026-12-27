@@ -3,6 +3,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use kelva_base::supervision::{Heartbeat, Pulse};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use serde_json::json;
 use tokio::io::AsyncReadExt;
@@ -16,8 +17,10 @@ use crate::serve;
 use crate::serve::{ServeError, Server};
 
 /// The API on a port of its own.
-struct Node {
-    address: SocketAddr,
+pub struct Node {
+    pub address: SocketAddr,
+    /// What a supervisor sees of it.
+    pub pulse: Pulse,
     stop: oneshot::Sender<()>,
     served: JoinHandle<Result<(), ServeError>>,
 }
@@ -27,45 +30,51 @@ impl Node {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel();
-        let serving = serve(listener, site.state(), async {
+        let heartbeat = Heartbeat::default();
+        let pulse = heartbeat.pulse();
+        let serving = serve(listener, site.state(), heartbeat, async {
             let _ = stopped.await;
         });
         Self {
             address,
+            pulse,
             stop,
             served: tokio::spawn(serving),
         }
     }
 
-    async fn start_with(site: &Site, limits: Limits) -> Self {
+    pub async fn start_with(site: &Site, limits: Limits) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel();
         let server = Server::new(listener, site.state(), limits, &operations()).unwrap();
-        let serving = server.run(async {
+        let heartbeat = Heartbeat::default();
+        let pulse = heartbeat.pulse();
+        let serving = server.run(heartbeat, async {
             let _ = stopped.await;
         });
         Self {
             address,
+            pulse,
             stop,
             served: tokio::spawn(serving),
         }
     }
 
-    async fn get(&self, path: &str) -> Answer {
+    pub async fn get(&self, path: &str) -> Answer {
         let connection = TcpStream::connect(self.address).await.unwrap();
         let host = self.address;
         let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n");
         exchange(connection, request.as_bytes()).await
     }
 
-    async fn follow(&self) -> Follower<TcpStream> {
+    pub async fn follow(&self) -> Follower<TcpStream> {
         let connection = TcpStream::connect(self.address).await.unwrap();
         Follower::new(connection, &self.address.to_string(), None).await
     }
 
     /// Stops it and waits for the end.
-    async fn stop(self) {
+    pub async fn stop(self) {
         self.stop.send(()).unwrap();
         self.served.await.unwrap().unwrap();
     }
@@ -106,7 +115,7 @@ async fn it_answers_on_the_loopback_address_of_ipv6_too() {
     let site = Site::new();
     let address = listener.local_addr().unwrap();
     let (stop, stopped) = oneshot::channel::<()>();
-    let serving = serve(listener, site.state(), async {
+    let serving = serve(listener, site.state(), Heartbeat::default(), async {
         let _ = stopped.await;
     });
     let served = tokio::spawn(serving);
@@ -121,7 +130,13 @@ async fn it_answers_on_the_loopback_address_of_ipv6_too() {
 async fn one_that_is_stopped_before_it_begins_ends_at_once() {
     let site = Site::new();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let served = serve(listener, site.state(), std::future::ready(())).await;
+    let served = serve(
+        listener,
+        site.state(),
+        Heartbeat::default(),
+        std::future::ready(()),
+    )
+    .await;
     assert!(served.is_ok());
 }
 
@@ -218,7 +233,9 @@ async fn when_nobody_reads_the_points_any_more_serving_ends_with_an_error() {
         ..Limits::default()
     };
     let server = Server::new(listener, site.state(), limits, &operations()).unwrap();
-    let served = server.run(std::future::pending()).await;
+    let served = server
+        .run(Heartbeat::default(), std::future::pending())
+        .await;
     assert!(matches!(served, Err(ServeError::ReaderDied)), "{served:?}");
 }
 
@@ -240,7 +257,10 @@ async fn a_disk_that_hangs_holds_the_stop_up_for_a_while_and_not_for_good() {
             (Some(app.events.hang().await), None)
         };
         let began = std::time::Instant::now();
-        server.run(std::future::ready(())).await.unwrap();
+        server
+            .run(Heartbeat::default(), std::future::ready(()))
+            .await
+            .unwrap();
         // A question to a store may still hold its file, so the node waits for it before it goes on to close.
         assert!(began.elapsed() >= stop_time, "{is_ledger}");
     }

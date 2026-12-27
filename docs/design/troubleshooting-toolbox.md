@@ -4,6 +4,12 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 with all three questions answered. Design only; nothing here is built or tested.
 
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An engineering mode joins the toolbox in v0.7 Diagnose, separate from the read-only tools: writes of any writable property, BBMD and router table edits, and, from v0.7.1 Commission, device backup and restore, object create and delete, and File objects, each a command authority action. Read-only BACnet routing sessions let a technician's own tool read the field through the node, fenced and audited; writes go through engineering mode.
+
+**Amended by the alignment review (owner, 2026-12-20).** The whole toolbox lands in v0.7 Diagnose: probes, surveys, captures, the diagnostics operations and screens, and the device actions. v0.3 Collect keeps only the evidence they read (health counters, passive evidence, the point trace). See “Phasing by milestone”.
+
+**Amended by [operator-workspace.md](operator-workspace.md), "Drivers" (owner, 2026-12-21).** The networks page (health card and evidence map) and the network and device tools open from Engineering's Drivers tab, on each network's and device's page; Diagnostics keeps the cross-network exchange log, captures and the Logs viewer.
+
 ## Summary and recommendation
 
 Build the troubleshooting toolbox into the node, on the drivers it already runs, rather than asking integrators to run a second BACnet tool beside it. The node owns the BACnet port on its field interface, so a second stack on the same box either fails to bind or loses replies, and it would bypass the request limits that keep the node polite beside an existing building management system (BMS). rusty-bacnet already has almost every tool an integrator needs (scoped discovery, router and BBMD surveys, inventory, the watch hub’s per-point “why”, priority arrays, a frame tap with a decoder, pcap export, an SC connection doctor). The node exposes them through the common driver model’s diagnose half, charged to the same request budget as collection.
@@ -25,12 +31,12 @@ The toolbox adds no new principle; it puts accepted decisions to work for the pe
 
 | Source | What it fixes for the toolbox |
 | --- | --- |
-| Driver binding (AIO-8) | Health at three levels; a status page per network, device and point with the collection method and why; paced requests, scoped scans, no configuration writes, no communication control; device actions off at sites with a BMS unless enabled per device; routers only for MS/TP in the first release |
+| Driver binding (AIO-8) | Health at three levels; a status page per network, device and point with the collection method and why; paced requests, scoped scans, no configuration writes or communication control by itself; device actions and engineering writes off at sites with a BMS unless enabled per device; routers only for MS/TP in the first release |
 | Engineering and commissioning (AIO-176) | The engineering workspace is where integrators work; the `kelva` tool is a client of the API; test writes go through checkout and command authority, with a witness on site for remote writes |
 | API and agent interface (AIO-18) | One typed operation catalog generates routes, MCP tools, the TypeScript client and the rights description; MCP is mounted in the node only with AI on; bacnet-mcp stays an off-node engineering tool; device text comes back in an untrusted envelope |
-| Running beside an existing BMS (AIO-19) | The BMS is a second source; no recipient-list edits; paced priority array survey; a table that shares a slot with another writer is refused |
+| Running beside an existing BMS (AIO-19) | The BMS is a second source; no recipient-list edits outside the alarm recipient entry device action, enabled per device; paced priority array survey; a table that shares a slot with another writer is refused |
 | Operator workspace (AIO-175) | The “why” panel on every point, place-organised pages, the report view, WCAG 2.2 AA |
-| Node lifecycle and security (AIO-177) | Interface roles; no metrics port; logs to the journal only; a sandboxed systemd unit; the support bundle (AIO-275); node health points (AIO-266) |
+| Node lifecycle and security (AIO-177) | Interface roles; no metrics port; logs to the node's log store, warnings also to the system journal ([logging.md](logging.md)); a sandboxed systemd unit; the support bundle (AIO-275); node health points (AIO-266) |
 | Data flow review | One audit journal at the bottom of the crate order; quality kept apart from device flags |
 | AI-optional note | Every tool works with AI off; agents reach the node only through the API with the same checks as people |
 
@@ -84,7 +90,7 @@ The diagnose half sits beside collection and command authority on the same reque
 - **The port is taken.** The node binds UDP 47808 on its field interface (AIO-177). The bacnet tool on the same host either fails to bind or, with `--share-port`, shares the port so that each unicast reply reaches only one of the two programs and replies go astray.
 - **The budget is shared.** A field controller often handles one transaction at a time, and at a site with a BMS the BMS is already its client. bacnet-ops keeps one confirmed request outstanding per device across every caller of one client. A second stack would double that without either side knowing.
 - **The record is whole.** A request sent by the toolbox shows in the same exchange log, the same counters and the same capture as collection and commands, so the point trace can see that a diagnostic read, not the device, took the slot.
-- **The rules hold.** The defaults at a site with a BMS (no global Who-Is without a deliberate choice, no communication control, its own subscriber process identifiers) are enforced in one place.
+- **The rules hold.** The defaults at a site with a BMS (no global Who-Is without a deliberate choice, no communication control but a person's device action enabled for that device, its own subscriber process identifiers) are enforced in one place.
 
 What goes through the node is a request on the integrator’s behalf, charged to their own account (bacnet-ops `Account` under `charged`), so their share is visible on the request meter beside collection’s. The diagnose share of a network’s rate is capped, as a default a quarter of the network’s rate, so no toolbox user can starve collection; collection never borrows from it.
 
@@ -102,13 +108,15 @@ AIO-8’s three levels, with one counter shape that every driver fills, so the w
 | --- | --- |
 | Network | Requests sent, answered, timed out, errored, rejected, aborted; round trip median, 95th percentile and maximum; share of the budget used and the 95th percentile wait for a slot, by cause; driver task restarts; foreign-device registration (BBMD, time to live, last result) |
 | Device | The same request counts and round trips; last good exchange; points subscribed, polled and unreachable; subscriptions held against the device’s budget; COV support as learned; identity facts (vendor, model, firmware, database revision); restarts, moves and replacements seen |
-| Point | Collection state and its reason; how the last sample came (first read, notification, poll, check read); age against stale-after; the id of the last exchange that concerned it; the last error |
+| Point | Collection state and its reason; how the last sample came (first read, notification, poll, check read, read-back after a command); age against stale-after; the id of the last exchange that concerned it; the last error |
 
 A site can promote any network or device counter to a node health point (AIO-266) to trend or alarm it like any other point. Nothing is promoted by default.
 
 ### Exchange log
 
 Every request a driver sends and what came back is one record in a bounded ring per network: time, device, cause (collection, command authority, or diagnose with the principal), service or function code, the protocol’s transaction id, sizes, round trip, outcome (answered, error with its class and code, reject, abort, timeout, NAK) and, while a capture runs, the frame number. Guess for the size: 10,000 records a network, with the last 32 per device kept even after the ring rolls, about 2 MB a network. The log is lost at restart; that is acceptable because its purpose is the last hours, and transitions that matter are recorded as health events.
+
+For BACnet the record comes from the stack's request records (RB-3136), installed on the client and read through `bacnet-ops`, which adds the account a call ran under and the time its limits held the request. The driver runs every call under `charged` with one account per cause and principal, and resolves the device inside the charged call, so the Who-Is that finds a device carries the same account. A record with no account is the stack's own, and names which: a subscription renewal, a poll or a check read of the watch hub. Sizes count service data only, so they compare across transports. The closed outcome list for BACnet: answered, sent (unconfirmed), the device's error (class and code), reject or abort, the node's own abort, timeout after retries, not sent, cancelled, or failed with a cause (router refused, wrong answer type, stopped, receive side ended, initiation disabled, link, other). A call the stack refuses before it names a destination (an unknown device, a bad address) makes no stack record, so the driver records it itself with the same cause and principal.
 
 ### Passive evidence
 
@@ -167,7 +175,7 @@ Five families of fault cause most first-day and service calls on a BACnet site. 
 | Fault | Signs the node sees | Confirming tool | What the node does itself |
 | --- | --- | --- | --- |
 | Two devices share an instance | Two addresses claim one instance (`Client::duplicates`), on one network or on two | Duplicate instances view; describe device at each address | Marks the device in conflict; keeps collecting only at the address it confirmed; refuses to bind or command a point on an ambiguous instance |
-| Another device takes the node’s own instance | Answer to the node’s start-up Who-Is for its own instance (AIO-191) | Arrivals view | Refuses to start that network until a person changes one of them |
+| Another device takes the node’s own instance | Answer to the node’s start-up Who-Is for its own instance (AIO-191) | Arrivals view | Serves nothing on that network until a person changes one of them, and keeps reading and commanding. When the device names the node's own site, a node that starts commands nothing until an administrator confirms (AIO-1275) |
 | Two MS/TP stations share a MAC behind a router | A device that alternates identity or answers only some reads; repeated `replaced` and back | Timeline of the device; laptop MS/TP monitor | Suspends bindings as for a replaced device (AIO-8) and names this as a likely cause |
 
 ### MS/TP behind routers
@@ -197,8 +205,8 @@ Each tool is a typed operation that a driver declares, sorted into one of four c
 | --- | --- | --- | --- | --- |
 | Passive | Sends nothing: reads node evidence, decodes octets, opens a capture | None | Yes | Anyone who can see the point or device |
 | Probe | Unicast reads of one device, at most about 20 requests | The person’s account inside the diagnose share | Yes | Operator and above |
-| Survey | Broadcasts, or many devices, or more than about 20 requests | Shows its cost first; at most one a minute per network; runs as a job with progress and cancel | Yes, with a confirmation and the narrowest scope as default; a global Who-Is only by a deliberate choice | Engineer and above |
-| Device management | Changes device state: communication control, reinitialize, time sync, BBMD table writes, object create or delete | Not a toolbox class: offered as command authority actions, off by default, enabled per device (owner question 3) | No | Engineer, through command authority’s Invoke right |
+| Survey | Broadcasts, or many devices, or more than about 20 requests | Shows its cost first; at most one a minute per network; runs as a job with progress and cancel | Yes, with a confirmation and the narrowest scope as default; a global Who-Is only by a deliberate choice | The Capture right: Technician and up |
+| Device management | Changes device state: communication control, reinitialize, time sync, BBMD table writes, object create or delete | Not a toolbox class: offered as command authority actions, off by default, enabled by an Administrator per network or device, per device only at a site with a BMS (owner question 3) | No | Each action's own right, in no role by default; object create or delete needs Engineering write |
 
 Every result says what it cost (requests sent, time waited for the budget) as bacnet-mcp’s results do, and every run is journaled with the person and the scope. Device text comes back in the untrusted envelope AIO-18 defines.
 
@@ -227,11 +235,11 @@ Every result says what it cost (requests sent, time waited for the budget) as ba
 
 | Tool | Class | Built on |
 | --- | --- | --- |
-| Read raw registers or coils, shown in all four word and byte orders with the profile’s scale | Probe | rusty-modbus client |
-| Read Device Identification (FC 43/14) | Probe | rusty-modbus client |
+| Read raw registers or coils, shown in all four word and byte orders with the profile’s scale | Probe | The Modbus driver’s read, decoded by rusty-modbus-registers |
+| Read Device Identification (FC 43/14) | Probe | The Modbus driver’s read |
 | Serial diagnostics counters (FC 08, read-only sub-functions only; never restart or clear counters) | Probe | rusty-modbus codec |
 | Unit-id probe over a stated range, one harmless read each, one at a time | Survey | Node-side, paced; not the CLI sweep, which opens 64 connections at once |
-| Gateway connection state and pool metrics | Passive | rusty-modbus-pool metrics |
+| Gateway connection state | Passive | The shared driver base; the driver uses no pool |
 
 ### Haystack
 
@@ -261,7 +269,7 @@ The node captures its own traffic from the driver’s frame tap, which needs no 
 
 **Export and import.** B/IP frames export as pcap (Ethernet or raw IPv4 link type), which Wireshark reads as BVLC, BACnet and BACnet-APDU. SC frames are plain text inside the node and are not exported, since a pcap of decrypted SC traffic would travel further than the node’s access rules. A pcap taken on a laptop opens in the same viewer, parsed in the browser and not stored unless the person attaches it to a case, so a capture from another vantage point and the node’s own exchange log can be read side by side.
 
-**Modbus and Haystack.** Neither stack has a tap today. Until the Modbus refresh adds one, the exchange log is the record of what was sent. A Haystack capture would carry credentials and session tokens, so Haystack gets the exchange log only.
+**Modbus and Haystack.** Neither stack has a tap today. The Modbus driver sends every frame through the shared driver base, so its tap is made there and not asked of the stack (design lead, 2026-12-23). Until it is built (AIO-867), the exchange log is the record of what was sent. A Haystack capture would carry credentials and session tokens, so Haystack gets the exchange log only.
 
 ## Where it surfaces: workspace, API, MCP, CLI, off-node tools
 
@@ -286,19 +294,19 @@ The catalog gains a `diagnostics` family. For compiled-in drivers each tool is d
 
 The toolbox is a part of the engineering workspace (AIO-176), with one piece in every operator page:
 
-- **Networks page.** A health card per network and a network map drawn only from evidence: the node’s interface, its foreign-device registration, BBMDs, routers, network numbers and devices. A link the node has no evidence for is drawn as unknown, never as healthy. It reuses the graph component the sequence editor uses (React Flow with dagre layout).
-- **Device page, diagnostics tab.** Health, the timeline, the exchange log, the node’s subscriptions, and the tools panel.
+- **Networks page.** A health card per network and a network map drawn only from evidence: the node’s interface, its foreign-device registration, BBMDs, routers, network numbers and devices. A link the node has no evidence for is drawn as unknown, never as healthy. It reuses the shared read-only graph canvas ([graph-views.md](graph-views.md), AIO-877), the component the sequence editor is built on (React Flow with dagre layout).
+- **Device page, diagnostics tab.** Health, the timeline, the exchange log, the node’s subscriptions, the node log filtered to the device (`logs.read`, with the Read logs right; [logging.md](logging.md)), and the tools panel.
 - **Point “why” panel, collection tab.** The point trace, for operators as much as integrators (AIO-175).
 - **Tools panel.** A form built from the tool’s input schema, its expected cost shown before it runs, and its result drawn by a small set of generic renderers (table, tree, log), with hand-made views only where a generic one fails: the priority array, the BBMD consistency matrix and the capture viewer.
 - **Readiness board.** The connect stage of AIO-176’s board reads device health directly: a device is connected when it is online and its enabled points are collecting.
 
 ### The kelva tool
 
-The `kelva` tool (AIO-262) gets a `diag` group generated from the same catalog: `kelva diag trace`, `health`, `exchanges`, `run`, `capture start|stop|export`, with JSON output and stable exit codes. `kelva diag decode` and `kelva diag open-pcap` work offline, on bacnet-ops-core alone. Two terminal screens sit on the same data (decided 2026-12-19, owner). `kelva console`, at v0.2, is a live status screen at the box over the console socket, for when the HTTPS listener itself is the fault: listeners and certificates, services, driver tasks, network health, the last health events, the update window and clock trust (AIO-391). It replaces the small `kelva-node` command this note named before. `kelva diag watch`, at v0.3, is a live view over the `diag` operations (AIO-392). Both only read. The rules for every screen are in the [engineering and commissioning note](engineering-commissioning.md), “The kelva command line tool”.
+The `kelva` tool (AIO-262) gets a `diag` group generated from the same catalog: `kelva diag trace`, `health`, `exchanges`, `run`, `capture start|stop|export`, with JSON output and stable exit codes. `kelva diag decode` and `kelva diag open-pcap` work offline, on bacnet-ops-core alone. Two terminal screens sit on the same data (decided 2026-12-19, owner). `kelva console`, at v0.12 First release (moved by the owner on 2026-12-20), is a live status screen at the box over the console socket, for when the HTTPS listener itself is the fault: listeners and certificates, services, driver tasks, network health, the last health events, the update window and clock trust (AIO-391). It replaces the small `kelva-node` command this note named before. `kelva diag watch`, at v0.7 Diagnose, is a live view over the `diag` operations (AIO-392). Both only read. The rules for every screen are in the [engineering and commissioning note](engineering-commissioning.md), “The kelva command line tool”.
 
 ### MCP, with AI on
 
-Five tools in the node’s MCP route (AIO-160): `kelva_explain_point` (the trace), `kelva_health`, `kelva_exchanges`, `kelva_run_diagnostic` (by tool name, limited to what the agent’s rights allow) and `kelva_capture_summary` (counts by service, outcome and device, not raw frames). One prompt mirrors bacnet-mcp’s `investigate_point`. Agents run passive tools, traces and probes on their own; surveys and captures need a person (owner question 2).
+Four tools in the node’s MCP route (AIO-160; [agent-tools.md](agent-tools.md)): `kelva_explain_point` (the trace), `kelva_health`, `kelva_exchanges` (exchange records, or a capture’s counts by service, outcome and device, never raw frames; it replaces the separate `kelva_capture_summary`, AIO-932) and `kelva_run_diagnostic` (by tool name, limited to what the agent’s rights allow; a probe needs level 3). One prompt mirrors bacnet-mcp’s `investigate_point`. Agents run passive tools, traces and probes on their own; surveys and captures need a person (owner question 2).
 
 ### Off-node tools
 
@@ -314,7 +322,7 @@ The toolbox can look at anything and change nothing. That rule is in the driver 
 - **Collection comes first.** The diagnose share is capped per network (a quarter of the rate as a starting guess). When a network is already short of budget, a survey waits or is refused with the numbers, and a probe takes its turn behind collection.
 - **Defaults at a site with a BMS.** Probes run as anywhere. Surveys ask for confirmation and start at the narrowest scope; a global Who-Is is a deliberate choice; BBMD and router reads use only the read forms (Read-BDT, Read-FDT, Initialize-Routing-Table with zero ports). No tool subscribes: watching an object that is not enabled polls it at most every 5 seconds for at most 15 minutes, under the person’s account, and stops by itself.
 - **Hostile input.** Device text comes back in the untrusted envelope; frames are decoded by a decoder that reports malformed octets and never panics; an imported pcap is capped at 100 MB and parsed in the browser; survey results are bounded (at most 4,096 devices kept a survey) so a flood of answers cannot grow memory.
-- **Rights.** Four rights in AIO-15’s role tables, suggested defaults in brackets: view evidence and traces (anyone who can see the thing), probe (Operator), survey (Engineer), capture (Engineer). Each probe, survey and capture is journaled with the principal, scope and cost; passive views are not.
+- **Rights.** As the rights register of [settings-and-rights.md](settings-and-rights.md) declares them: view evidence (anyone who can see the thing), Diagnose for probes and traces, and Capture for surveys and captures, both Technician and up. Each probe, survey and capture is journaled with the principal, scope and cost; passive views are not.
 - **Remote work.** Every tool is read-only, so remote sessions may use all of them; the witness rule of AIO-176 applies to writes, which the toolbox does not make.
 - **What captures hold.** Device names, values and, for SC, decrypted traffic. Captures are seen only by holders of the capture right, kept 7 days, and leave the node only as a B/IP pcap export or in a support bundle the person fills.
 
@@ -355,33 +363,30 @@ The hooks go into the driver contract in the thin slice, because adding a cause 
 | Milestone | What lands | Rides with |
 | --- | --- | --- |
 | v0.1 Thin slice | The contract carries cause, accounts, the exchange log and the per-point collection state, filled by the BACnet read of one device | AIO-68 |
-| v0.2 Watch | Health counters and events; passive evidence; the point trace for BACnet; BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run`; `kelva console` | AIO-189, AIO-190, AIO-262, AIO-249 to 251, AIO-391 |
-| v0.3 Command | Surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; `kelva diag watch` | AIO-188, AIO-192, AIO-392 |
-| v0.5 | The five MCP tools and the agent rights for diagnostics; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.3 write lane (AIO-192) | AIO-160, AIO-157 |
-| v0.6 First release | Haystack tools; the SC connection doctor; the diagnostic snapshot in the support bundle | AIO-193, AIO-277, AIO-275 |
-| After the first release | Modbus tools and a Modbus frame tap, with the Modbus driver after the stack refresh; wire capture if owner question 1 is answered yes later | Modbus driver issue (not cut yet) |
+| v0.3 Collect | Health counters and events; passive evidence; the point trace for BACnet: the data the later tools read | AIO-189, AIO-190 |
+| v0.7 Diagnose | The whole toolbox (owner, 2026-12-20, alignment review): BACnet probes (describe, read any property, priority array, alarms, logs, clock probe); the `diagnostics` API operations; the device diagnostics tab and the “why” panel’s collection tab; `kelva diag trace`, `health`, `exchanges`, `run` and `watch`; surveys (scoped Who-Is and Who-Has, routers, BBMD survey, inventory as a tool); the networks page and map; capture with the browser viewer, pcap export and import; the laptop profile export; device actions through command authority (reinitialize, communication control, time sync), off by default and enabled per device, after the v0.6 write lane (AIO-192); the `kelva` tool's site commands. The commissioning worklist and readiness board follow at v0.7.1 (AIO-249 to 251) | AIO-304 to 308, AIO-310, AIO-262, AIO-392 |
+| v0.11 Agents | The four MCP tools and the agent rights for diagnostics | AIO-160, AIO-157 |
+| v0.12 First release | `kelva console` at the box (AIO-391); Haystack tools; the diagnostic snapshot in the support bundle | AIO-193, AIO-275 |
+| v0.17 Integrate | The SC connection doctor | AIO-277 |
+| After the first release | Modbus tools and a Modbus frame tap: the driver’s reads are in v0.11.1 (owner, 2026-12-21) with the exchange log and health every driver has, the tools are not; wire capture if owner question 1 is answered yes later | AIO-867 |
 
 ## What this asks of the protocol stacks
 
-The toolbox asks nothing of the engine or the library. It asks rusty-bacnet to move three pieces from its CLI into libraries and to add one hook; the Modbus and Haystack asks are inputs to their coming refresh. Each is written as a technical ask with no private detail, for the stack’s own tracker.
+The toolbox asks nothing of the engine or the library. It asks rusty-bacnet to move three pieces from its CLI into libraries and to add one hook; the Haystack asks are inputs to its coming refresh, and what is needed of rusty-modbus stands in a list of its own. Each is written as a technical ask with no private detail, for the stack’s own tracker.
 
 ### rusty-bacnet
 
 | Ask | Why the node needs it |
 | --- | --- |
 | A library function that writes tapped frames as pcap (B/IP as Ethernet or raw IPv4, MS/TP as link type 165), moved out of the terminal UI’s capture code | Capture export without the node copying CLI code |
-| The SC connection doctor (phase of a failed hub dial and its hint, from typed failures) moved into a library crate beside `sc_report` | The SC tool at v0.6, and the path step of the point trace |
-| A per-request outcome hook on the client, if none exists: device address, service, invoke id, sizes, round trip, outcome (answered, error class and code, reject, abort, timeout) and the charged account | The exchange log and the counters, without wrapping every call |
+| The SC connection doctor (phase of a failed hub dial and its hint, from typed failures) moved into a library crate beside `sc_report` | The SC tool at v0.17, and the path step of the point trace |
+| A per-request outcome hook on the client, if none exists: device address, service, invoke id, sizes, round trip, outcome (answered, error class and code, reject, abort, timeout) and the charged account. Filed as RB-3136; its request records are merged on its dev (2026-12-21) and reach the node with the pin move of AIO-766 | The exchange log and the counters, without wrapping every call |
 | A share cap for a group of accounts within a network’s rate, beside the per-caller token buckets | The capped diagnose share |
 | A check command or schema for the tool’s profile file | The node writes profiles for laptops; the tool should be able to say one is valid |
 
-### rusty-modbus, for the refresh
+### rusty-modbus
 
-- A frame tap like rusty-bacnet’s: bounded, lossy, opt-in, per connection.
-- A transaction outcome hook and per-unit counters (requests, exceptions by code, timeouts, round trip).
-- A client call for Diagnostics (FC 08) limited to the sub-functions that only return data.
-- A paced unit-id probe in the library (one request at a time, a rate), beside the CLI’s sweep.
-- Word and byte order decoding, already asked as GitHub #152.
+Changed on 2026-12-23. The driver runs on the stack’s client core inside the shared driver base, so the frame tap, the outcome hook, the counters per unit and the paced probe that this note asked for on 2026-12-19 are the base’s and the driver’s work, and are no longer asked of the stack for the node. For the outcome hook, which the owner had agreed to ask for, the owner confirmed it on 2026-12-23 (AIO-317). Everything Kelva needs from rusty-modbus stands in one list ([driver-binding.md](driver-binding.md), “What Kelva needs from rusty-modbus”).
 
 ### rusty-haystack, for the refresh
 
@@ -409,7 +414,7 @@ Three questions change what the node is allowed to do on a site; everything else
 | --- | --- | --- | --- | --- |
 | 1 | Should the node capture the wire (every host’s BACnet/IP traffic through libpcap), or only its own traffic? | Own traffic only in v1, plus opening laptop pcaps. Wire capture needs raw socket rights that AIO-177’s sandboxed unit does not grant, and a laptop on the same switch does it today | Decided as recommended | Own traffic only, plus opening laptop pcaps (owner, 2026-12-19, decision card) |
 | 2 | Which tool classes may an agent run without a person? | Passive tools, the point trace and probes, under the agent’s own account inside the diagnose share; surveys and captures only by a person or a person’s approval of the agent’s plan | Decided as recommended | Passive tools, the point trace and probes on their own; surveys and captures need a person (owner, 2026-12-19, decision card) |
-| 3 | Do device management actions (reinitialize, communication control, time sync) belong in the toolbox? | Not as toolbox tools. Offer them as command authority actions (the Invoke right, a reason, a record), off by default and enabled per device by an engineer, refused at sites with a BMS unless enabled there per device as AIO-8 says; built after the v0.3 write lane | Decided as recommended | Command authority actions, off by default, enabled per device (owner, 2026-12-19, decision card) |
+| 3 | Do device management actions (reinitialize, communication control, time sync) belong in the toolbox? | Not as toolbox tools. Offer them as command authority actions (the Invoke right, a reason, a record), off by default and enabled per device by an engineer, refused at sites with a BMS unless enabled there per device as AIO-8 says; built after the v0.6 write lane | Decided as recommended | Command authority actions, off by default, enabled per device (owner, 2026-12-19, decision card). Since then each has a right of its own in place of Invoke, and an Administrator enables it ([settings-and-rights.md](settings-and-rights.md), “The rights register”) |
 
 ## Sources, and what was not checked
 
@@ -422,8 +427,8 @@ Read first-hand on 2026-12-19:
 
 Not checked, and worth checking before build:
 
-- Whether bacnet-ops already has a per-request outcome hook or a request-rate meter a host can read per device (the TUI’s meter shows agent shares, so something exists).
+- Whether bacnet-ops already has a request-rate meter a host can read per device (the TUI’s meter shows agent shares, so something exists). It had no per-request outcome hook; RB-3136 adds request records. Their known limits are filed upstream: concurrent requests inside one charged call do not split the limits wait between them, so the wait by cause is approximate.
 - Whether the frame tap’s timestamps share a clock with the watch hub’s samples, so the log and a capture align without correction.
 - Whether `bacnet-tool` (BBMD survey, command classes) is meant as a library a host may depend on; it is a workspace crate not yet published.
-- How much a 10,000-record exchange ring and a 50,000-frame capture cost on the reference hardware, which is not chosen (AIO-21).
+- How much a 10,000-record exchange ring and a 50,000-frame capture cost on the edge reference box (AIO-21), which nothing has been measured on yet.
 - Every number marked as a guess: the diagnose share, ring sizes, capture bounds, retention, the 20-request line between probe and survey.

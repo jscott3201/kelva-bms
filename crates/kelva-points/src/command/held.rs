@@ -31,19 +31,26 @@
 //!   land on what is written next. The claim stays ending, and the slot is read once more.
 //!
 //! The claim of which something may still land is open, and nothing new is written to its slot.
+//!
+//! **After a restart of the machine a claim can be undecided.** Its deadline belongs to the boot clock of an earlier
+//! run and says nothing in this one, and only a trusted civil clock can tell how much of its time is left. While the
+//! node [waits](BootWait) for that clock, nothing here ends the claim for the sake of time. It is undecided for as long
+//! as its [run](super::Hold::boot) is another one and it has no end: nothing else says so, here or in the ledger. All
+//! that needs no time of day goes on: what is read in its slot, a release, a later claim in its place.
 
 use std::time::Duration;
 
-use kelva_base::clock::{Moment, MonotonicTime};
+use kelva_base::clock::trust::{BootWait, Reading};
+use kelva_base::clock::{BootId, Moment, MonotonicTime};
 use kelva_base::id::ClaimId;
 use kelva_drivers::contract::{self, Levels, NotSent, Report, WriteAnswer};
 
 use super::claim::{
     Answered, Attempt, Claim, ClaimState, EndCause, Ending, Failed, Outcome, Refused, Sent, Slot,
+    UnderWay,
 };
 use super::ledger::{normal_text, to_the_microsecond};
 use super::request::Writer;
-use super::settings::Boot;
 use super::verdict::{Known, Verdict, slot_of, to_device};
 use crate::sample::Value;
 use crate::text::FieldText;
@@ -57,8 +64,9 @@ pub(super) struct Held {
     pub(super) earlier: Option<Claim>,
     /// Whether the ledger has the end of the earlier claim. A start may decide one that is not stored.
     is_earlier_end_stored: bool,
-    /// Since when its end is decided, or since the start of the node if that is later.
-    ending_since: Option<MonotonicTime>,
+    /// The run of the boot clock that the node is in. Every [time under way](Claim::under_way) here is counted
+    /// in it.
+    boot: BootId,
     /// Until when the write may still land, if the slot did not prove that it has. A slot that was asked for
     /// before says nothing against the claim.
     may_land_until: Option<MonotonicTime>,
@@ -74,12 +82,13 @@ pub(super) struct Held {
 pub(super) type Step = (Option<Held>, Vec<Claim>);
 
 impl Held {
-    pub(super) const fn new(claim: Claim, earlier: Option<Claim>) -> Self {
+    /// A claim that the node holds in the run `boot` of the boot clock, in which every time here is read.
+    pub(super) fn new(claim: Claim, earlier: Option<Claim>, boot: BootId) -> Self {
         Self {
+            boot,
             claim,
             earlier,
             is_earlier_end_stored: false,
-            ending_since: None,
             may_land_until: None,
             read_back_until: None,
             may_empty_until: None,
@@ -88,22 +97,25 @@ impl Held {
 
     /// A claim from the ledger after a start. Nothing is known of its slot until it is read.
     ///
-    /// Within one run of the boot clock its deadline stands. In another run that deadline means nothing:
-    /// the civil end decides if the claim has one and the clock can be trusted now. A clock that is behind the
-    /// time when the claim was made cannot. If neither can tell, it ends now. In no case does the claim get
-    /// more time than it had at the beginning.
+    /// Within one run of the boot clock its deadline stands. In another run that deadline means nothing, and the claim
+    /// is [judged](Self::judge): at once with `now`, or later if the node still waits for its clock, as `wait` says.
+    /// In no case does the claim get more time than it had at the beginning.
     ///
     /// The node may have stopped right after it had sent the write or a release, so that may land for as long
     /// as `in_flight` from now.
+    ///
+    /// The time that an end has been [under way](UnderWay) goes on from what the ledger has: in the same run
+    /// of the boot clock with the time that the node was stopped, in another one without it.
     pub(super) fn resumed(
         claim: Claim,
         earlier: Option<Claim>,
-        boot: &Boot,
+        boot: &BootId,
         in_flight: Duration,
-        now: Moment,
+        now: Reading,
+        wait: BootWait,
     ) -> Self {
-        let mut held = Self::new(claim, earlier);
-        let until = now.monotonic().saturating_add(in_flight);
+        let mut held = Self::new(claim, earlier, boot.clone());
+        let until = now.moment.monotonic().saturating_add(in_flight);
         let has_landed = held.known().is_none_or(|known| {
             let found = known.found.map(|found| Slot::Holds(found.clone()));
             let was_seen = found.is_some_and(|found| known.proves_landing(&found));
@@ -119,8 +131,46 @@ impl Held {
             earlier.state = ClaimState::Unconfirmed;
             resume(earlier, boot, now);
         }
-        held.ending_since = held.claim.ending.is_some().then(|| now.monotonic());
+        if wait != BootWait::Waiting {
+            // A start stores the claim alone, so what is decided here of the earlier one is not stored.
+            let is_stored = held.is_earlier_end_stored;
+            held.judge(now);
+            held.is_earlier_end_stored = is_stored;
+        }
         held
+    }
+
+    /// Whether the claim itself is [undecided](Self::is_undecided), whatever is with the earlier one.
+    pub(super) fn is_itself_undecided(&self) -> bool {
+        is_undecided(&self.claim, &self.boot)
+    }
+
+    /// Whether nobody has decided yet how long the claim still lasts, or the earlier one, because the machine has
+    /// started anew since that was decided last. Its [end](super::Hold::ends) is no time of this run then.
+    pub(super) fn is_undecided(&self) -> bool {
+        let mut earlier = self.earlier.iter();
+        self.is_itself_undecided() || earlier.any(|claim| is_undecided(claim, &self.boot))
+    }
+
+    /// Decides how long the claim still lasts, and the earlier one, where that is [undecided](Self::is_undecided). Every
+    /// claim of a start is judged by the same `now`, which is read once the node does not wait for its clock any more.
+    /// Gives what the ledger has to record.
+    ///
+    /// The civil end decides if the claim has one and the clock can be trusted at `now`. A clock that is behind the time
+    /// when the claim was made cannot. If neither can tell, the claim ends now.
+    pub(super) fn judge(&mut self, now: Reading) -> Vec<Claim> {
+        let mut changed = Vec::new();
+        if is_undecided(&self.claim, &self.boot) {
+            judge(&mut self.claim, &self.boot, now);
+            changed.push(self.claim.clone());
+        }
+        let earlier = self.earlier.as_mut();
+        if let Some(earlier) = earlier.filter(|earlier| is_undecided(earlier, &self.boot)) {
+            judge(earlier, &self.boot, now);
+            self.is_earlier_end_stored = earlier.ending.is_some();
+            changed.push(replaced(earlier, &self.claim));
+        }
+        changed
     }
 
     /// The slot that the claim is written to.
@@ -218,8 +268,7 @@ impl Held {
         if self.is_ending() {
             return false;
         }
-        end(&mut self.claim, cause, by, reason, now);
-        self.ending_since = Some(now.monotonic());
+        end(&mut self.claim, cause, by, reason, &self.boot, now);
         true
     }
 
@@ -234,28 +283,38 @@ impl Held {
     ) -> Option<(Claim, Option<Claim>)> {
         let earlier = self.earlier.as_mut().filter(|earlier| earlier.id == id)?;
         if earlier.ending.is_none() {
-            end(earlier, EndCause::Released, Some(by), reason, now);
+            end(
+                earlier,
+                EndCause::Released,
+                Some(by),
+                reason,
+                &self.boot,
+                now,
+            );
         }
         let is_stored = std::mem::replace(&mut self.is_earlier_end_stored, true);
         let row = (!is_stored).then(|| replaced(earlier, &self.claim));
         Some((earlier.clone(), row))
     }
 
-    /// Ends the claim when its time is over. Gives whether anything changed.
+    /// Ends the claim when its time is over. Gives whether anything changed. The end of one that is
+    /// [undecided](Self::is_undecided) is a time of another run, and says nothing beside `now`.
     pub(super) fn expire(&mut self, now: Moment) -> bool {
         let is_due = |claim: &Claim| {
             let ends = claim.hold.as_ref().map(|hold| hold.ends);
             ends.is_none_or(|ends| ends <= now.monotonic())
         };
-        is_due(&self.claim) && self.end(EndCause::Expired, None, None, now)
+        !is_undecided(&self.claim, &self.boot)
+            && is_due(&self.claim)
+            && self.end(EndCause::Expired, None, None, now)
     }
 
-    /// Marks an end that was not brought about for `longest`. Gives whether anything changed.
+    /// Marks an end that has been [under way](UnderWay) for `longest`, counted across starts of the node. Gives
+    /// whether anything changed. The mark stays, and the end goes on.
     pub(super) fn abandon(&mut self, longest: Duration, now: MonotonicTime) -> bool {
-        let since = self
-            .ending_since
-            .and_then(|since| now.checked_duration_since(since));
-        let is_due = since.is_some_and(|since| since >= longest);
+        let under_way = self.claim.under_way.as_ref();
+        let spent = under_way.map(|under_way| under_way.at(&self.boot, now));
+        let is_due = spent.is_some_and(|spent| spent >= longest);
         let state = &mut self.claim.state;
         let is_new = is_due
             && *state
@@ -264,21 +323,56 @@ impl Held {
                 };
         if is_new {
             *state = ClaimState::Ending { is_abandoned: true };
+            self.count(now);
         }
         is_new
     }
 
+    /// Counts how long the end has been under way, up to `now`, so that the ledger stores it with the claim.
+    /// Gives whether there is an end.
+    pub(super) fn count(&mut self, now: MonotonicTime) -> bool {
+        count(&mut self.claim, &self.boot, now)
+    }
+
+    /// Counts it too, but only if it was last counted `every` or longer ago, or in another run of the boot clock,
+    /// whose reading says nothing about this one. An end that is [marked](ClaimState::Ending) is not counted for
+    /// itself: the mark stays, so the count no longer decides anything. Gives whether it counted, so that the
+    /// ledger stores it.
+    pub(super) fn count_after(&mut self, every: Duration, now: MonotonicTime) -> bool {
+        let is_marked = self.claim.state == ClaimState::Ending { is_abandoned: true };
+        let Some(under_way) = self.claim.under_way.as_ref().filter(|_| !is_marked) else {
+            return false;
+        };
+        let since = now.checked_duration_since(under_way.seen);
+        let is_due = under_way.boot != self.boot || since.is_some_and(|since| since >= every);
+        is_due && self.count(now)
+    }
+
     /// Takes `lost` off what is left of the claim, down to nothing, and off what is left of the earlier one.
     /// Gives what the ledger has to record.
+    ///
+    /// Nothing is taken off one that is [undecided](Self::is_undecided). Nobody knows yet what is left of it, and the civil
+    /// clock that will tell has gone on while the time was lost.
     pub(super) fn shorten(&mut self, lost: Duration, now: MonotonicTime) -> Vec<Claim> {
-        let claims = std::iter::once(&mut self.claim).chain(&mut self.earlier);
-        for hold in claims.filter_map(|claim| claim.hold.as_mut()) {
-            let left = hold.ends.checked_duration_since(now).unwrap_or_default();
-            hold.ends = now.saturating_add(left.saturating_sub(lost));
+        let boot = &self.boot;
+        let shorten = |claim: &mut Claim| {
+            let is_decided = !is_undecided(claim, boot);
+            if let Some(hold) = claim.hold.as_mut().filter(|_| is_decided) {
+                let left = hold.ends.checked_duration_since(now).unwrap_or_default();
+                hold.ends = now.saturating_add(left.saturating_sub(lost));
+            }
+            is_decided
+        };
+        let mut changed = Vec::new();
+        if shorten(&mut self.claim) {
+            changed.push(self.claim.clone());
         }
-        let earlier = self.earlier.as_ref();
-        let earlier = earlier.map(|earlier| replaced(earlier, &self.claim));
-        std::iter::once(self.claim.clone()).chain(earlier).collect()
+        if let Some(earlier) = &mut self.earlier
+            && shorten(earlier)
+        {
+            changed.push(replaced(earlier, &self.claim));
+        }
+        changed
     }
 
     /// Notes that the device was lost. What its slot holds from now on need not come from the write.
@@ -333,7 +427,7 @@ impl Held {
         let Some(earlier) = self.earlier else {
             return (None, vec![claim]);
         };
-        let earlier = Self::revived(earlier, now);
+        let earlier = Self::revived(earlier, &self.boot, now);
         let (held, mut changed) = match why.levels() {
             Some(levels) => {
                 let before = earlier.claim.clone();
@@ -424,13 +518,13 @@ impl Held {
         (None, vec![self.claim])
     }
 
-    /// An earlier claim that is in force again, because nothing took its place.
-    fn revived(claim: Claim, now: Moment) -> Self {
-        let ending_since = claim.ending.is_some().then(|| now.monotonic());
-        Self {
-            ending_since,
-            ..Self::new(claim, None)
+    /// An earlier claim that is in force again, because nothing took its place. If it is to end, its end is
+    /// under way from now on.
+    fn revived(mut claim: Claim, boot: &BootId, now: Moment) -> Self {
+        if claim.ending.is_some() {
+            claim.under_way = Some(UnderWay::begins(boot.clone(), now.monotonic()));
         }
+        Self::new(claim, None, boot.clone())
     }
 
     fn settle(
@@ -468,7 +562,7 @@ impl Held {
                     return (None, vec![self.claim]);
                 };
                 let slot = self.claim.hold.as_ref().map_or(0, |hold| hold.slot);
-                let mut earlier = Self::revived(earlier, now);
+                let mut earlier = Self::revived(earlier, &self.boot, now);
                 if !earlier.is_ending() {
                     earlier.claim.state = standing(slot, levels);
                 }
@@ -558,11 +652,13 @@ pub(super) fn refuse(claim: &mut Claim, refused: Refused) {
     claim.replaces = None;
 }
 
+/// Decides the end of `claim`, which is under way from `now` of the run `boot`.
 fn end(
     claim: &mut Claim,
     cause: EndCause,
     by: Option<Writer>,
     reason: Option<FieldText>,
+    boot: &BootId,
     now: Moment,
 ) {
     claim.ending = Some(Ending {
@@ -571,13 +667,34 @@ fn end(
         by,
         reason: reason.as_ref().map(normal_text),
     });
+    claim.under_way = Some(UnderWay::begins(boot.clone(), now.monotonic()));
     claim.state = ClaimState::Ending {
         is_abandoned: false,
     };
 }
 
-fn resume(claim: &mut Claim, boot: &Boot, now: Moment) {
+/// Counts how long the end of `claim` has been under way, up to `now` of the run `boot`. Gives whether it has
+/// an end.
+fn count(claim: &mut Claim, boot: &BootId, now: MonotonicTime) -> bool {
+    let Some(under_way) = &mut claim.under_way else {
+        return false;
+    };
+    *under_way = under_way.seen_at(boot, now);
+    true
+}
+
+/// Whether nobody has decided in the run `boot` how long `claim` still lasts. It has no end, and the time that it has for
+/// one belongs to another run.
+fn is_undecided(claim: &Claim, boot: &BootId) -> bool {
+    let is_of_another_run = claim.hold.as_ref().is_some_and(|hold| hold.boot != *boot);
+    claim.ending.is_none() && is_of_another_run
+}
+
+/// Takes `claim` up after a start in the run `boot`. One from another run stays [undecided](is_undecided).
+fn resume(claim: &mut Claim, boot: &BootId, now: Reading) {
+    let at = now.moment.monotonic();
     if claim.ending.is_some() {
+        count(claim, boot, at);
         if !matches!(claim.state, ClaimState::Ending { .. }) {
             claim.state = ClaimState::Ending {
                 is_abandoned: false,
@@ -586,24 +703,35 @@ fn resume(claim: &mut Claim, boot: &Boot, now: Moment) {
         return;
     }
     claim.state = ClaimState::Unconfirmed;
-    let Some(hold) = &mut claim.hold else {
+    let Some(hold) = claim.hold.as_mut().filter(|hold| hold.boot == *boot) else {
         return;
     };
     // A clock that is behind the time when the claim was made is not the same one.
-    let is_before_it_was_made =
-        claim.made.boot == boot.id && now.monotonic() < claim.made.on_boot_clock;
-    if hold.boot == boot.id && !is_before_it_was_made {
-        // No claim has more time left than it was given.
-        hold.ends = hold.ends.min(now.monotonic().saturating_add(hold.length));
+    if claim.made.boot == *boot && at < claim.made.on_boot_clock {
+        judge(claim, boot, now);
         return;
     }
-    let can_tell = boot.clock_is_trusted && claim.made.at <= now.civil();
+    // No claim has more time left than it was given.
+    hold.ends = hold.ends.min(at.saturating_add(hold.length));
+}
+
+/// Decides how long `claim` still lasts in the run `boot`, by its civil end.
+fn judge(claim: &mut Claim, boot: &BootId, now: Reading) {
+    let Reading {
+        moment: now,
+        is_trusted,
+        ..
+    } = now;
+    let Some(hold) = &mut claim.hold else {
+        return;
+    };
+    let can_tell = is_trusted && claim.made.at <= now.civil();
     if let (Some(ends_at), true) = (hold.ends_at, can_tell) {
         let left = ends_at.duration_since(now.civil()).unwrap_or_default();
         hold.ends = now.monotonic().saturating_add(left.min(hold.length));
-        hold.boot = boot.id.clone();
+        hold.boot = boot.clone();
     } else {
-        end(claim, EndCause::Restarted, None, None, now);
+        end(claim, EndCause::Restarted, None, None, boot, now);
     }
 }
 

@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::future::poll_fn;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::path::Path;
 use std::pin::pin;
 use std::sync::Arc;
@@ -18,31 +18,33 @@ use bacnet_encoding::primitives::decode_application_value;
 use bacnet_services::write_property::WritePropertyRequest;
 use bacnet_types::enums::ConfirmedServiceChoice;
 use bacnet_types::primitives::PropertyValue;
-use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::trust::SimulatedTrust;
+use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
+use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits as DriverLimits, NetworkSettings, start_on};
 use kelva_drivers::contract::{Driver, DriverTask, PointAddress, PointSource, StationAddress};
 use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::Recorder;
 use kelva_points::collection::Collector;
 use kelva_points::command::{
-    AskedEnd, Boot, BootId, CommandPath, CommandSettings, Commands, Level, LevelTable, PersonName,
-    ReleaseRequest, RequestKey, WriteRequest, Writer,
+    AskedEnd, Boot, CommandPath, CommandSettings, Commands, Level, LevelTable, NodeCommands,
+    PersonName, ReleaseRequest, RequestKey, WriteRequest, Writer,
 };
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
 use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
+use kelva_runtime::sink::frame_queue;
 use serde_json::{Value as Json, json};
 use tokio::task::{AbortHandle, JoinHandle};
 use tokio::time::sleep;
 
-use super::{Answer, Api, Folder, equipment, nowhere, point, rule, start};
-use crate::COMMANDS_PER_MINUTE;
+use super::{Answer, Api, Folder, backlog, equipment, nowhere, point, rule, start};
 use crate::app::State;
 use crate::limits::Limits;
+use crate::{ApiFootprint, COMMANDS_PER_MINUTE, CommandCount};
 
 pub const SECOND: Duration = Duration::from_secs(1);
 
@@ -94,7 +96,7 @@ pub fn settings() -> CommandSettings {
         allowed: outputs().into_iter().take(2).collect(),
         boot: Boot {
             id: nowhere::boot(),
-            clock_is_trusted: true,
+            clock: SimulatedTrust::trusted().trust(),
         },
     }
 }
@@ -112,6 +114,8 @@ pub struct Building {
     pub link: InMemoryLink,
     pub device: SimulatedDevice,
     pub folder: Folder,
+    /// What the driver of each node that starts from now on may ask for and keep.
+    pub driver: DriverLimits,
     time: AbortHandle,
 }
 
@@ -137,6 +141,7 @@ impl Building {
             clock,
             link,
             folder: Folder::new(),
+            driver: DriverLimits::default(),
             time: time.abort_handle(),
         }
     }
@@ -165,12 +170,17 @@ impl Building {
             device: DeviceSettings {
                 id: device,
                 instance: DEVICE,
-                address: StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()),
+                address: StationAddress::Ip(self.link.device_address()),
             },
-            limits: DriverLimits::default(),
+            limits: self.driver,
         };
         let link = self.link.clone();
-        let driver = start_on(network, self.clock.clock(), move || Ok(link.node_port()));
+        let driver = start_on(
+            network,
+            self.clock.clock(),
+            Heartbeat::default(),
+            move || Ok(link.node_port()),
+        );
         let Driver {
             read, write, task, ..
         } = driver.unwrap();
@@ -186,14 +196,22 @@ impl Building {
         let mut updates = read.watch(sources.collect()).unwrap();
         let intake = Intake::new(outputs(), self.clock.clock(), 1).unwrap();
         let points = intake.latest_values();
-        let collector = Collector::new(intake);
+        let collector = Collector::new(intake, Heartbeat::default());
         tokio::spawn(async move { collector.run(&mut updates).await });
 
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
-        drop(Recorder::open(&store, &rule(), equipment(1)).unwrap());
+        let frames = frame_queue(NonZeroUsize::MIN).1;
+        let backlog = backlog(&rule(), equipment(1), frames, &self.clock.clock());
+        drop(backlog.next_turn().open(&store).unwrap());
         let (boot, clock) = (settings.boot.id.clone(), self.clock.clock());
-        let opened = CommandPath::open(settings, write, &store, self.clock.clock());
+        let opened = CommandPath::open(
+            settings,
+            write,
+            &store,
+            self.clock.clock(),
+            Heartbeat::default(),
+        );
         let (path, commands) = opened.unwrap();
         let is_hanging = Arc::new(AtomicBool::new(false));
         let hangs = Arc::clone(&is_hanging);
@@ -207,19 +225,26 @@ impl Building {
         });
         // The driver hears of the device, and a second later the command path looks at it.
         sleep(2 * SECOND).await;
-        let state = move |commands_per_minute| State {
+        // Nobody closes this one, so a test sees what the API answers when the way of its commands is closed.
+        let fence = Fence::default();
+        let state = move |commands: Commands, command_count| State {
             clock: clock.clone(),
             points: points.clone(),
             events: EventReader::open(&file).unwrap(),
+            began: 0,
             rules: Vec::new(),
-            commands: commands.clone(),
+            commands,
+            pass: fence.pass(),
             boot: boot.clone(),
-            commands_per_minute,
+            command_count,
+            footprint: ApiFootprint::default(),
         };
-        let first = state(COMMANDS_PER_MINUTE);
+        let command_count = CommandCount::new(COMMANDS_PER_MINUTE);
+        let first = state(Commands::clone(&commands), command_count.clone());
         Node {
-            commands: first.commands.clone(),
+            commands,
             api: Api::of(first, Limits::default()),
+            command_count,
             state: Box::new(state),
             path: path.abort_handle(),
             is_hanging,
@@ -334,18 +359,29 @@ fn written_by(frame: &Bytes) -> Option<PropertyValue> {
 /// A node that runs.
 pub struct Node {
     pub api: Api,
-    pub commands: Commands,
-    state: Box<dyn Fn(NonZeroU32) -> State>,
+    pub commands: NodeCommands,
+    /// What each API of this node counts with.
+    command_count: CommandCount,
+    state: Box<dyn Fn(Commands, CommandCount) -> State>,
     path: AbortHandle,
     is_hanging: Arc<AtomicBool>,
     driver: Option<DriverTask>,
 }
 
 impl Node {
-    /// Serves anew with other bounds. What was served before goes on.
+    /// Serves anew with other bounds and a count that begins. What was served before goes on.
     pub fn serve_with(&mut self, limits: Limits, commands_per_minute: u32) {
-        let state = (self.state)(NonZeroU32::new(commands_per_minute).unwrap());
+        self.command_count = CommandCount::new(NonZeroU32::new(commands_per_minute).unwrap());
+        let commands = Commands::clone(&self.commands);
+        let state = (self.state)(commands, self.command_count.clone());
         self.api = Api::of(state, limits);
+    }
+
+    /// Serves anew, as the start of the API that has this fence.
+    pub fn serve_for(&mut self, fence: &Fence) {
+        let commands = self.commands.for_part(fence.pass()).unwrap();
+        let state = (self.state)(commands, self.command_count.clone());
+        self.api = Api::of(state, Limits::default());
     }
 
     /// Sends a command, and checks that the answer is one that the OpenAPI document allows.
@@ -376,17 +412,7 @@ impl Node {
 
     /// Somebody who does not come through the API commands the fan.
     pub fn command_by_another(&self, key: &str, on: bool) -> JoinHandle<()> {
-        let request = WriteRequest {
-            key: RequestKey::new(key).unwrap(),
-            writer: grace(),
-            point: point(FAN),
-            level: Level::Operator,
-            value: Value::Boolean(on),
-            unit: None,
-            reason: FieldText::new("Filter change"),
-            end: AskedEnd::Default,
-        };
-        let answer = self.commands.write(request);
+        let answer = self.commands.write(fan_by_grace(key, on));
         tokio::spawn(async move { drop(answer.await) })
     }
 
@@ -421,6 +447,20 @@ impl Node {
 
 fn grace() -> Writer {
     Writer::PersonAsNamed(PersonName::new("Grace").unwrap())
+}
+
+/// A request of Grace's to turn the fan on or off.
+pub fn fan_by_grace(key: &str, on: bool) -> WriteRequest {
+    WriteRequest {
+        key: RequestKey::new(key).unwrap(),
+        writer: grace(),
+        point: point(FAN),
+        level: Level::Operator,
+        value: Value::Boolean(on),
+        unit: None,
+        reason: FieldText::new("Filter change"),
+        end: AskedEnd::Default,
+    }
 }
 
 /// The path that commands of a point go to.

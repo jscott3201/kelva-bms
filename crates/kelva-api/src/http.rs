@@ -16,6 +16,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Uri, header};
+use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Response};
 use http_body_util::Limited;
 use hyper::body::Frame;
@@ -53,7 +54,14 @@ impl Front {
     ) -> Self {
         let mut router = Router::new();
         for operation in operations {
-            let route = (operation.route)(operation.method.filter());
+            let name = operation.name;
+            let says_what = from_fn(
+                move |line: Extension<Line>, request: Request<Body>, next: Next| {
+                    line.asks_for(name);
+                    next.run(request)
+                },
+            );
+            let route = (operation.route)(operation.method.filter()).route_layer(says_what);
             router = router.route(operation.path, route);
         }
         let router = router

@@ -1,0 +1,17 @@
+partdown 2
+part "Reversing valve coil" {
+  // The electric coil that moves the pilot valve, with its bracket and plug.
+  material "Nylon" (density: 0.00115 g/mm3)
+  color "#3b4650"
+  bought
+  sketch coil_plan on yz(-82) { coil = rect(44, 44, center: [-50, 6], corner: 12) }
+  coil = extrude(coil_plan, 40)
+  sketch strap_plan on xz(24) { strap = polygon([[-88, 30], [-36, 30], [-36, -18], [-88, -18]]) - polygon([[-83, 25], [-41, 25], [-41, -13], [-83, -13]]) }
+  strap = extrude(strap_plan, 52)
+  sketch nut_plan on yz(-94) { nut = ngon(6, across: 15, center: [-50, 6]) }
+  nut = extrude(nut_plan, 10)
+  sketch plug_plan on xy(26) { plug = rect(24, 22, center: [-62, -50], corner: 3) }
+  plug = extrude(plug_plan, 20)
+  sketch gland_plan on xz(58) { gland = ngon(6, across: 14, center: [-62, 38]) }
+  gland = extrude(gland_plan, 16)
+}

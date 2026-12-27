@@ -146,6 +146,24 @@ pub enum Scale {
     Difference,
 }
 
+impl Scale {
+    /// Its one spelling in a table of the store.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Absolute => "absolute",
+            Self::Difference => "difference",
+        }
+    }
+
+    /// The scale that is spelled `code`, or `None` when none is.
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        let mut scales = [Self::Absolute, Self::Difference].into_iter();
+        scales.find(|scale| scale.code() == code)
+    }
+}
+
 /// A unit of measure. The list is closed: a unit that is not in it cannot be recorded.
 ///
 /// It holds only the units that a point of the node has today. The register of units and the
@@ -179,6 +197,10 @@ impl Unit {
 
 #[cfg(test)]
 mod tests {
+    use kelva_base::settings::{
+        self, Changed, Declaration, Figure, Group, SaferDirection, Scope, TakesEffect, ValueType,
+    };
+
     use super::*;
 
     #[test]
@@ -188,6 +210,62 @@ mod tests {
         }
         for other in ["", "deg_c", "DEG_C ", "degC", "°C", "DEG_F"] {
             assert_eq!(Unit::from_code(other), None, "{other:?}");
+        }
+    }
+
+    /// The settings register is in the bottom crate, which knows no unit. So it names one by its code, and this looks each
+    /// one up. No setting has a physical unit yet, so there is one more that is made up.
+    #[test]
+    fn every_unit_that_a_setting_names_is_in_the_register_of_units() {
+        const MADE_UP: Declaration = Declaration {
+            key: "example.warmest",
+            value: ValueType::Count(Figure {
+                default: 26,
+                lowest: 20,
+                highest: 30,
+                fixed_floor: None,
+                narrower: &[],
+            }),
+            unit: Some("DEG_C"),
+            safer_direction: SaferDirection::Lower,
+            widens_remote_reach: false,
+            always_an_authority_change: false,
+            scopes: &[Scope::Site],
+            personal: false,
+            group: Group::Commissioning,
+            changed: Changed::Configured,
+            takes_effect: TakesEffect::AtOnce,
+            owning_note: "docs/design/settings-and-rights.md",
+        };
+        let is_unknown =
+            |it: &&Declaration| it.unit.is_some_and(|it| Unit::from_code(it).is_none());
+        let unknown = |all: &[&'static Declaration]| -> Vec<_> {
+            all.iter()
+                .copied()
+                .filter(is_unknown)
+                .map(|it| it.key)
+                .collect()
+        };
+        assert_eq!(unknown(settings::ALL), [""; 0]);
+        assert_eq!(unknown(&[&MADE_UP]), [""; 0]);
+        let in_furlongs = Declaration {
+            unit: Some("furlong"),
+            ..MADE_UP
+        };
+        assert!(is_unknown(&&in_furlongs));
+    }
+
+    #[test]
+    fn each_scale_is_found_by_its_own_code_and_by_no_other() {
+        for (scale, code) in [
+            (Scale::Absolute, "absolute"),
+            (Scale::Difference, "difference"),
+        ] {
+            // It is in the ledger of every node, so it stays as it is.
+            assert_eq!((scale.code(), Scale::from_code(code)), (code, Some(scale)));
+        }
+        for other in ["", "Absolute", "difference "] {
+            assert_eq!(Scale::from_code(other), None, "{other:?}");
         }
     }
 }

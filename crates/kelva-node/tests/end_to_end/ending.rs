@@ -45,7 +45,9 @@ async fn a_second_signal_ends_the_node_at_once() {
     let told = node.lines_with("told to stop a second time");
     assert!(told.len() == 1 && told[0].contains("SIGINT"), "{told:?}");
     // The release of the claim was still going on.
-    assert!(node.lines_with("part=command authority").len() == 1);
+    let released = "part=command authority before=running after=stopping";
+    assert_eq!(node.lines_with(released).len(), 1);
+    assert!(node.lines_with("stopped part=command authority").is_empty());
     assert!(node.lines_with("the node has stopped").is_empty());
 
     site.device.resume_answering();
@@ -73,7 +75,7 @@ async fn a_node_that_is_stopped_before_it_read_its_ledger_does_not_end_with_0() 
     // when it has ended, which it does at once if it did not get as far as the store.
     node.signal(Signal::HUP);
     node.until_line_or_end("told to stop again");
-    assert!(node.lines_with("started part=").is_empty());
+    assert!(node.lines_with("after=running").is_empty());
     drop(other);
     assert_eq!(node.end_within(LONG), Some(1), "{:#?}", node.log);
     let last = node.log.last().unwrap();
@@ -119,6 +121,33 @@ async fn a_terminal_that_closes_stops_the_node_in_order() {
         assert_eq!(node.lines_with("told to stop signal=\"SIGHUP\"").len(), 1);
         assert!(!site.fan_is_held().await);
     }
+}
+
+/// Whoever reads the log may stop reading, such as a terminal that is paused. The equipment must not notice.
+#[tokio::test(flavor = "multi_thread")]
+async fn while_the_log_takes_no_line_a_write_a_release_and_the_stop_take_as_long_as_before() {
+    /// Each of them takes a part of a second. The process waits a second more for its last lines.
+    const SOON: Duration = Duration::from_secs(10);
+    let site = Site::new().await;
+    let (mut node, stuck) = site.launch_with_a_log_that_gets_stuck();
+    let took = |began: Instant| assert!(began.elapsed() < SOON, "{:?}", began.elapsed());
+    for key in ["one", "two", "three"] {
+        let began = Instant::now();
+        let claim = node.turn_on_the_fan_once(key);
+        assert!(site.fan_is_held().await);
+        let (status, released) = node.release(&claim);
+        assert_eq!(status, 200, "{released}");
+        assert!(site.fans_slot_is_empty().await);
+        took(began);
+    }
+    node.turn_on_the_fan_once("four");
+    assert!(site.fan_is_held().await);
+    let began = Instant::now();
+    node.signal(Signal::TERM);
+    assert_eq!(node.end_within(SOON), Some(0));
+    took(began);
+    assert!(site.fans_slot_is_empty().await);
+    assert!(stuck.has_stayed_full());
 }
 
 /// Somebody presses Ctrl+C and closes the terminal while the node is still at its releases. That is no second signal,

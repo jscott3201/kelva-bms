@@ -1,0 +1,12 @@
+partdown 2
+part "Exhaust fan bird screen" {
+  // The wire screen between curb and hood that keeps birds out. The shaft is the Z axis.
+  material "304 stainless"
+  color "#b9c3ca"
+  // rough: far wider mesh than a real screen. Rings and wires stand 0.3 apart, so that no edge is drawn where they cross.
+  param wires: count = 32 in 12..72 "Upright wires"
+  sketch wire_plan on xy(240) { set = spin(rect(4, 4, center: [306, 0]), count: wires) }
+  uprights = extrude(wire_plan, 146)
+  sketch ring_plan on xz { rings = repeat(rect(4, 4), at: [[310.3, 270], [310.3, 312], [310.3, 354]]) }
+  rings = revolve(ring_plan, axis: y)
+}

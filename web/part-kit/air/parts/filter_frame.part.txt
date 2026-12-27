@@ -1,0 +1,25 @@
+partdown 2
+part "Filter frame" {
+  // Holds four filters, two by two. Air flows along X through its middle; the filters go in from the entering side.
+  material "1018 steel"
+  color "#7f8b95"
+  param wide: length = 1000 in 400..1600 "Width"
+  param high: length = 1100 in 400..1600 "Height"
+  sketch web_plan on yz(-60) { web = rect(wide, high) - rect(wide - 12, high - 12) }
+  web = extrude(web_plan, 120)
+  sketch face_plan on yz(50) { face = rect(wide, high) - repeat(rect(wide / 2 - 50, high / 2 - 50), at: [[-wide / 4 + 9, -high / 4 + 9], [wide / 4 - 9, -high / 4 + 9], [-wide / 4 + 9, high / 4 - 9], [wide / 4 - 9, high / 4 - 9]]) }
+  face = extrude(face_plan, 10)
+  sketch bar_plan on yz(-60) { up = rect(10, high - 6)
+    over = rect(wide - 6, 10) }
+  bars = extrude(bar_plan, 114)
+  sketch lip_plan on yz(-60) { lip = rect(wide, high) - rect(wide - 30, high - 30) }
+  lip = extrude(lip_plan, 6)
+  // Spring clips that press the filters home, two on each side of the cross.
+  let up = high / 4
+  let over = wide / 4
+  sketch clip_plan on yz(-66) { across_clips = repeat(rect(58, 20, corner: 5), at: [[0, -up - 110], [0, -up + 110], [0, up - 110], [0, up + 110]])
+    up_clips = repeat(rect(20, 58, corner: 5), at: [[-over - 100, 0], [-over + 100, 0], [over - 100, 0], [over + 100, 0]]) }
+  clips = extrude(clip_plan, 7)
+  sketch knob_plan on yz(-76) { knobs = repeat(ngon(6, across: 15), at: [[0, -up - 110], [0, -up + 110], [0, up - 110], [0, up + 110], [-over - 100, 0], [-over + 100, 0], [over - 100, 0], [over + 100, 0]]) }
+  knobs = extrude(knob_plan, 12)
+}

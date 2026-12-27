@@ -4,6 +4,8 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19, with all seven owner decisions answered that day. Design only; nothing here was built or run. Amended on 2026-12-19 with the corrections of the cross-feature reviews; where this note and a later accepted note differed, the section “Amendments after the cross-feature reviews” lists the change and its source. On 2026-12-20 the owner added decision 8, closed-loop bench evidence for sequences that move a setpoint other equipment follows; see "Closed-loop bench evidence".
 
+**Amended by [engineering-workflows.md](engineering-workflows.md) (AIO-1067, 2026-12-22).** Decided by the owner: from v0.10.1 one confirmation may promote a revision on many units, one unit at a time, stopping at the first trouble. Design-lead calls: the site model holds the values that differ per unit and a binding names them, and a site program carries its written sequence, answers to the checks on its drawing and kept comparisons beside its revision, all outside the program key.
+
 ## Summary
 
 A Kelva site node treats every control sequence and every fault rule as a **program**: a CDL graph admitted as an immutable revision, bound to site points by a separate immutable binding, and run as a **deployment** that is either in shadow or active. Seven rules carry the design:
@@ -53,7 +55,7 @@ The top row produces stored records and runs nothing. The only way into Active i
 
 ### 1. Author or import
 
-A program comes from one of two places. A **library bundle** is imported by exact id and content id, as a folder or archive, so an air-gapped site works the same as a connected one. A **site sequence** is written on the node in the engine’s authoring text form, through the workspace or the API. Both end as the same thing: authoring source plus the CXF the engine’s emitter produces from it.
+A program comes from one of two places. A **library bundle** is imported by exact id and content id, as a folder or archive, so an air-gapped site works the same as a connected one. A **site sequence** is written on the node in the engine’s authoring text form, through the workspace or the API. Both end as the same thing: the CXF that the engine’s emitter produces. For a site sequence the node has the authoring source as well. For a library program it has what the library hands out, which for a fault rule is the graph, the vectors and the card.
 
 Event-triggered actions are a third front door to the same place. An engineer fills in a form (“when this condition holds for this long, write this value until that condition”), and the node generates a small authored sequence from it. It is then a program like any other, with a revision, a shadow period and a diff.
 
@@ -63,8 +65,8 @@ Admission turns bytes into an immutable **program revision**. The node:
 
 1. Checks the bytes against the registry row: file set, lengths, digests.
 2. Loads the CXF in a throwaway engine instance and recomputes the content id. It must equal the id requested.
-3. For a library bundle, replays the bundle’s vectors and mutants on the node’s own engine. Every scenario passes, every mutant is caught, and there are no load warnings.
-4. Stores the revision under its program key, the SHA-256 of its CXF source, with the source, the CXF, the content id and engine version as attributes, provenance, the receipt, and the engine’s I/O inventory and semantic records. For a library bundle it also stores the card, the vectors and the mutants, so the revision can be requalified and its severity and timers read after the library has moved on.
+3. For a library bundle, replays the bundle’s vectors and mutants on the node’s own engine. Every scenario passes, every mutant is caught, and there are no load warnings. For a fault rule the library hands out no mutants, so the node replays the vectors, and that the mutants are caught is proven by the library’s own gate at the same engine commit (AIO-282). Whether a sequence needs its mutants on the node is settled with admission (AIO-198).
+4. Stores the revision under its program key, the SHA-256 of its CXF source, with the CXF, provenance, and the engine’s I/O inventory and semantic records. The content id is a row beside the revision, one for each engine version. A site sequence also has its authoring source and the receipt of its checks. A library program has its card and its vectors, so that it can be requalified, and its severity and timers read, after the library has moved on. The same CXF bytes under a second program are refused, and the error names the program that has them. Each new program revision has one journal entry. A library release that corrects a card and leaves the graph alone gives the same program key: the new card is one more row beside the revision, and a deployment or a case names the digest of the card it read.
 
 A revision is never edited. A library advance adds revisions and never removes or stops an admitted revision or a running deployment; moving a deployment to a new revision is its own publish. A site sequence with no vectors is admitted with the evidence it has, and its evidence level says so (see “Evidence levels”).
 
@@ -72,13 +74,13 @@ A revision is never edited. A library advance adds revisions and never removes o
 
 Binding chooses, for one piece of equipment, a site point for every required input and a commandable point for every output. The node builds the binder’s request from the site model: the equipment, its parts, its points with their Brick classes, kinds, units and ranges. The binder returns one decision per input: determinate, ambiguous, incompatible, or insufficient evidence.
 
-A person resolves what the binder could not. The result is stored as an immutable **binding revision** with a minted bn\_ id, holding the whole input map, each hand choice and who made it, the binder’s report and the per-input limits; the binder request digest is an attribute (AIO-17). Suspension and “needs rebinding” are runtime state on the deployment, never edits to the binding. Binding one program to forty similar units is one bulk action that produces forty binding revisions and one list of exceptions.
+A person resolves what the binder could not. The result is stored as an immutable **binding revision** with a minted bn\_ id, holding the whole input map, each hand choice and who made it, the binder’s report and the per-input limits; the binder request digest is an attribute (AIO-17). An input may name a unit value as its source: the binding holds the name, never the number ([engineering-workflows.md](engineering-workflows.md), “Values for each unit”). Suspension and “needs rebinding” are runtime state on the deployment, never edits to the binding. While the node file holds the binding, each start compares what the file says, which from AIO-1029 on is what the rows of the head revision say, with the newest binding revision and saves a new one, with one journal entry, only when the content differs: the program revision, the equipment, a point or a setting of an input, a reason, or who approved or chose something. One type says who approved a pass or chose an input: a person, the node file by its digest, or, for a shadow run of its own draft, an agent, which approves no pass. For the comparison two node files are the same author, whatever their digests, and the node file and a person, or two persons, are different ones. So an edit of another part of the file makes no new binding, and the binding keeps the digest of the file that first said it. Going back to an earlier content makes a new revision, so the journal shows the return. The save comes after command authority has taken up the claims from before and right before the scan threads start. When the store does not take the program or the binding, the start is refused, so no frame runs without a name, and the parts that already run stop in order, which releases the claims (AIO-282; [supervision-recovery.md](supervision-recovery.md), “Loops that never reach the sweep”). A stored record that is damaged keeps no node down (design lead, 2026-12-24, AIO-282). When the newest binding cannot be read, nobody can say that the content is the same, so the start saves a new one, and its journal entry says why. When the program, its revision, or what this start reads beside it (the content id for its engine version, the card, the vectors) cannot be read, the node starts and the rule is parked with `program_unreadable`: nothing can be stored in its place, because the key is the same bytes. Rows of another engine version, or of a card that this start does not bring, are not read. A revision row that is gone altogether is no damage: the same bytes go in again under the same key. A new program is minted only when every program row can be read and none has its bundle, so that one bundle never becomes two programs; until then its rule is parked too. The damaged record stays as it is, is never given out, and an error in the log names it. Binding one program to forty similar units is one bulk action that produces forty binding revisions and one list of exceptions.
 
 ### 4. Verify against the site
 
 Library vectors prove the logic does what its author said. They say nothing about this building. Two site checks are available before anything runs live:
 
-- **Replay.** Run the bound program over recorded history for that equipment and read the trace: what it would have commanded, hour by hour.
+- **Replay.** Run the bound program over recorded history for that equipment and read the trace: what it would have commanded, hour by hour. Only this run, over recorded inputs with nothing forced, is kept as site evidence. The trace of a run started on a canvas is not kept ([graph-views.md](graph-views.md), “Replay and sandbox forcing”), and a test or a comparison made from one is not site evidence.
 - **Commissioning comparison.** Where the equipment already runs a sequence, compare the program’s computed outputs with the trended outputs, within a tolerance, and get a receipt.
 
 Both are optional for a fault rule and expected for a sequence that will write.
@@ -89,15 +91,27 @@ A **deployment** joins one program revision, one binding revision and a cadence.
 
 For a fault rule, shadow means its verdicts are recorded and raise no alarm.
 
+An agent may start a shadow run of a routine that it wrote, under a grant and with an end date (owner, 2026-12-24, AIO-157; [agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”). A point that it named itself is marked, and the run counts toward a promotion only once a person has confirmed it. The confirmation is a record beside the binding revision and makes no new one. Promoting the run removes its end date in the same publish, so nothing retires a routine that has become active.
+
 ### 6. Promote to active
 
 Promotion is a recorded act by a named person with the right to activate. It needs the evidence the site’s policy asks for, and every point the deployment writes needs its recorded on-site test write; a direct valve or damper output also needs the recorded physical effect of that test (decided 2026-12-19; AIO-185). A sequence that starts compressors or burners also needs a named person’s confirmation that the field device enforces its own minimum on and off times (decided by the owner, 2026-12-19; AIO-257): after a short outage the sequence’s own timers have stood still, so they cannot be relied on for that. The node works out from the site model which sequences these are (decided by the owner, 2026-12-19): one with an output bound to a point on equipment whose class is in a list that the vocabulary pack keeps as data, which covers chillers, heat pumps, direct expansion units, compressors, boilers, furnaces and burners. A person may add the marker and can never remove one that the node worked out. Where an output’s equipment has no class yet, the person who promotes must answer yes or no, recorded with their name. The confirmation is stored for the piece of equipment in the site model, with name and date, so it outlives program revisions, and the promotion check refuses a marked deployment without it. A sequence that moves a setpoint other equipment follows also needs a closed-loop bench receipt, unless the site has waived it (decided by the owner, 2026-12-20; see "Closed-loop bench evidence" below). The running shadow instance is the one promoted, so its timers, integrators and latches carry over. Command authority swaps the claim from the old revision to the new one in a single step.
 
-The revision that was active drops to shadow and keeps running for a soak period.
+Every unit value the program reads must be there, and confirmed or accepted by name by the person who promotes; the record keeps that, and the digest of the written sequence in force. Many units may be promoted from one confirmation, each with all of these checks and its own record ([engineering-workflows.md](engineering-workflows.md), “Where a program runs, and rolling it out”; owner, 2026-12-22).
+
+The revision that was active drops to shadow and keeps running for a soak period. The same holds when the active program is another one, such as the program of a form that a site copy replaces ([graph-views.md](graph-views.md), “Forms first, blocks when needed”; AIO-913).
+
+**The soak period** is a setting of the Runtime and sequences group, per deployment: 7 days by default, so that a working week and a weekend are seen, 1 to 90 days, longer being the safer direction (design lead, 2026-12-22, AIO-913).
+
+- Its end is an instant, set at the promotion and stored with it. A restart neither ends nor extends it. When it passes while the node is off, the old revision retires at the next start. While the clock is not trusted the end does not come: the old revision keeps soaking and retires once the clock is trusted and past it.
+- The retirement is part of what the promotion published, so it needs no publish of its own; it is journaled when it happens.
+- After a restart the old revision comes back as any shadow does: from its snapshot where the gap allows, otherwise fresh. Until it has warmed up the rollback says “not warm yet”, and taking it waits for the warm-up like any promotion.
+- One revision soaks at a time per deployment. Another promotion within the period retires the one soaking and starts a new period for the one just replaced. A rollback does the same with the two exchanged.
+- A person may end it early, which gives up the warm rollback and says so.
 
 ### 7. Roll back or retire
 
-During the soak period, rollback is the same swap in reverse, warm on both sides. After it, the old instance stops and a rollback is a fresh deployment that must warm up in shadow first. A retired deployment releases its claims and keeps its records.
+During the soak period, rollback is the same swap in reverse, warm on both sides. After it, the old instance stops, and a return to the old revision is a fresh deployment that must warm up in shadow first and is promoted like any other. An assumed unit value, an unanswered check on the drawing and a failing kept test refuse a promotion, that later one included, and never the warm rollback inside the soak period ([engineering-workflows.md](engineering-workflows.md), “Where a program runs, and rolling it out”). A retired deployment releases its claims and keeps its records.
 
 ### Deployment states
 
@@ -108,20 +122,23 @@ During the soak period, rollback is the same swap in reverse, warm on both sides
 | Active | Yes, on live inputs | Command authority as leased claims | A recorded promotion |
 | Held | No frame accepted | Nothing new. Leases lapse and command authority applies each point’s fail-safe | Input qualification fails or the engine refuses a frame. A refused write does not hold (see below) |
 | Suspended | No | Nothing | Not a mode; see below |
-| Retired | No | Nothing. Claims released | A person, or replacement after the soak period |
+| Retired | No | Nothing. Claims released | A person, or replacement after the soak period; for an agent run ([agent-tools.md](agent-tools.md)), its end date, that agent or whoever ends it on the Stop agents sheet |
 
-The table mixes two fields, which the runtime host note keeps apart. The deployment mode (shadow, active, retired; a draft before its first start) is configured and changes only by publish. The instance state (loading, warming, running, holding, parked) is runtime, owned by the runtime host (AIO-7), and never published. Held above is the instance’s holding state: entered when input qualification fails or the engine refuses a frame, and cleared by itself when inputs recover. One refused or failed write is a recorded outcome, not a state change; repeated refusals park the instance (AIO-7); any other hold is a person’s or the host’s act. Suspended is not a mode: when a site model publish undercuts a binding, fault rules and shadows keep running flagged “needs rebinding”, and the publisher chooses hold or run for each active sequence (decided on AIO-9).
+The table mixes two fields, which the runtime host note keeps apart. The deployment mode (shadow, active, retired; a draft before its first start) is configured and changes only by publish; the retirement at the end of a soak period was published with the promotion that set it, and the end date of an agent run with its start. Taking such a run over, making it live or promoting it removes that date in the same publish. The instance state (loading, warming, running, holding, parked) is runtime, owned by the runtime host (AIO-7), and never published. Held above is the instance’s holding state: entered when input qualification fails or the engine refuses a frame, and cleared by itself when inputs recover. One refused or failed write is a recorded outcome, not a state change; repeated refusals park the instance (AIO-7); any other hold is a person’s or the host’s act. Suspended is not a mode: when a site model publish undercuts a binding, fault rules and shadows keep running flagged “needs rebinding”, and the publisher chooses hold or run for each active sequence (decided on AIO-9).
 
 ## What the node stores
 
-Five records, all in the node store, the one SQLite file the node’s crates share. The first three are immutable once written.
+These records are all in the node store, the one SQLite file the node’s crates share. A program revision and a binding revision are immutable once written.
 
 | Record | Holds | Identity | Changes when |
 | --- | --- | --- | --- |
-| Program | A name, a kind (sequence or fault rule), the library bundle id if it has one | Node-local id | Renamed or retired |
-| Program revision | Authoring source, CXF bytes, I/O inventory, semantic records, provenance, verification receipts; for a library bundle its card, vectors and mutants | Program key: the SHA-256 of the CXF source. Content id and engine version are attributes | Never. A change is a new revision |
-| Binding revision | Target equipment, the binder request and report, each input’s point, conversion and qualification limits, each output’s commandable point | A minted bn\_ id. The request digest is an attribute | Never. A change is a new binding revision |
+| Program | A name, a kind (sequence or fault rule), the library bundle id if it has one | A minted `pg_` id. The bundle id is a second, unique name that only a library program has | Renamed or retired |
+| Program revision | CXF bytes, I/O inventory, semantic records, provenance; for a site sequence its authoring source and receipts; for a library program its card and vectors | Program key: the SHA-256 of the CXF source | Never. A change is a new revision. Beside the row are two tables that only grow: one row for each engine version with its content id, and one row for each card and vector file that came with these bytes, by its digest (AIO-282) |
+| Binding revision | Target equipment, the binder request and report, each input’s point, conversion and qualification limits, each output’s commandable point | A minted bn\_ id. The request digest is an attribute | Never. A change is a new binding revision. Beside the row is a table that only grows: each point that an agent named and a person confirmed, with name and date |
 | Deployment | One program revision, one binding revision, cadence, mode, restart rule, the source class for its writes | Node-local id | Mode changes by publish; instance state is runtime; the pair it joins never changes |
+| Layout record | Block positions, the viewport, named frames, notes and folds for one program revision; presentation only, bounded, each save journaled ([graph-views.md](graph-views.md), amended 2026-12-21) | Program and program key | Saved; never part of the program key, the content id or a site revision |
+| Written sequence, answers to checks, kept comparisons | The words of a site program by clause, a person’s answer to each check on the drawing, and the figures of a comparison with another revision ([engineering-workflows.md](engineering-workflows.md), v0.10.1) | Program revision and a number | Appended; never part of the program key, the content id or a site revision |
+| Roll out | One program revision, the units in order, who confirmed, and what came of each unit ([engineering-workflows.md](engineering-workflows.md), v0.10.1) | A minted `ru_` id | By the steps of its states only: running, waiting, stopped, finished, going back, closed. A start of the node stops one that is under way |
 | Deployment record | Promotions, rollbacks and holds. State snapshots are kept by the runtime (AIO-196). No per-frame receipt: inputs are in history, outputs are published points, full frames are kept only on capture | Append-only | Appended |
 
 ### Tuning and per-unit values
@@ -130,7 +147,7 @@ The content id covers every bound parameter value. So a retune is a new revision
 
 It is the wrong behaviour for values that differ on every unit, such as a box’s design airflow. Forty boxes would need forty revisions. The library already shows the way out: its Guideline 36 routines take engineering values as inputs, not parameters. Kelva adopts that as a rule:
 
-- **A value that differs per unit is an input**, bound to a configuration value held on the equipment in the site model.
+- **A value that differs per unit is an input**, bound to a configuration value held on the equipment in the site model ([engineering-workflows.md](engineering-workflows.md), “Values for each unit”; AIO-1069, AIO-1077).
 - **A value that is the same for every unit of the class is a parameter**, and changing it makes a new revision.
 
 An operator adjusting a setpoint is neither. A setpoint is a point, written through command authority, and the sequence reads it as an input.
@@ -141,15 +158,15 @@ Every revision carries one level, shown wherever the revision is shown. The leve
 
 | Level | Meaning | How it is earned |
 | --- | --- | --- |
-| Library verified | The exact content id has a library stamp, reproduced on this node’s engine | Admission of a `verified` or `reference` bundle |
+| Library verified | The exact content id has a library stamp, reproduced on this node’s engine. For a fault rule the node reproduces the vectors; that the mutants are caught rests on the library’s stamp at the same engine commit | Admission of a `verified` or `reference` bundle |
 | Library derived | Same graph as a library-verified revision, different parameters | The diff says graph equal; the library’s vectors are re-run and their result is recorded, pass or fail |
 | Site authored | No library ancestry | Admission alone. Vectors written on site raise confidence but not the level |
 
-Site evidence is recorded separately per deployment: replay runs, commissioning receipts, shadow hours, shadow agreement and, for a sequence that moves a setpoint other equipment follows, its closed-loop bench receipt. The promotion policy reads both. A site-written or agent-drafted fault rule is site authored and also needs its own vectors, at least one that must raise the fault and one that must stay clear, as well as the trial, before a person makes it live (decided 2026-12-19; AIO-178 and the fault detection note).
+Site evidence is recorded separately per deployment: replay runs, commissioning receipts, shadow hours, shadow agreement and, for a sequence that moves a setpoint other equipment follows, its closed-loop bench receipt. The promotion policy reads both. A replay run with any forced input is never stored as evidence, and no policy, trial or report reads one; the promotion check has a test that offers it one and is refused (design lead, 2026-12-22, AIO-906). A site-written or agent-drafted fault rule is site authored and also needs its own vectors, at least one that must raise the fault and one that must stay clear, as well as the trial, before a person makes it live (decided 2026-12-19; AIO-178 and the fault detection note).
 
 ### Engine upgrades
 
-A node update that changes the engine version invalidates every stamp, state snapshot and possibly every content id. The update therefore runs a requalification pass before the new binary takes over: each deployed revision is re-emitted from its authoring source, loaded, re-identified and re-verified on the new engine. The program key does not change; the new content id and engine version are recorded as attributes, the revision’s vectors are replayed, and deployments with recorded outputs replay the last 24 hours of history. Each deployment is marked same, changed or cannot load, and the new record links to the old one. Every instance then starts fresh, in the order active sequences, fault rules, shadows. A deployment marked same returns to its mode once warmed, with the named person’s update confirmation as the recorded act (decided 2026-12-19); changed goes to shadow; cannot load stays parked. The update waits at most one agent lease, 60 minutes, then trips the agent stop for the update and says so (AIO-64; built in AIO-223).
+A node update that changes the engine version invalidates every stamp, state snapshot and possibly every content id. The update therefore runs a requalification pass before the new binary takes over: each deployed revision is loaded, re-identified and re-verified on the new engine. A site sequence is re-emitted from its authoring source first; a library program is taken from its stored CXF, because the node has no source of it. The program key does not change; the new content id with its engine version is one more row beside the revision, the revision’s vectors are replayed, and deployments with recorded outputs replay the last 24 hours of history. Each deployment is marked same, changed or cannot load, and the new record links to the old one. Every instance then starts fresh, in the order active sequences, fault rules, shadows. A deployment marked same returns to its mode once warmed, with the named person’s update confirmation as the recorded act (decided 2026-12-19); changed goes to shadow; cannot load stays parked. The update waits at most one agent lease, 60 minutes, then trips the agent stop for the update and says so (AIO-64; built in AIO-223).
 
 ## How a deployment runs
 
@@ -206,7 +223,7 @@ Settled. The command authority note (AIO-15) accepted all nine points on 2026-12
 | --- | --- | --- |
 | 1 | The runtime never calls a driver. It turns each accepted frame’s outputs into write requests carrying deployment, program revision, binding revision, frame time and sequence number | Accepting the request and returning one outcome per output: applied, shadowed, refused or failed |
 | 2 | A sequence is a standing claimant. The runtime renews a short lease on every accepted frame and stops renewing when it holds | What the output does when a lease lapses: hold, default, or release to the field controller, per point |
-| 3 | Each deployment names a source class: supervisory sequence, or demand | The per-site table that maps a source class to a BACnet priority, editable live |
+| 3 | Each deployment names a source class: supervisory sequence, or demand | The per-site table that maps a source class to a slot of the priority array, editable live |
 | 4 | Shadow sends the same requests flagged as a dry run and stores the answer | The dry run itself, with no effect on equipment |
 | 5 | A binding may pair an output with a Boolean enable output. False means the sequence asks to release the point | Relinquishing the claim |
 | 6 | Promotion and rollback name the old and new deployment | One atomic handover of the claim, with no relinquish gap |
@@ -224,22 +241,22 @@ From the [command authority note](command-authority.md), as it stood on 2026-12-
 - **Four outcomes:** applied, shadowed (with the level in control), refused (with a rule code and the allowed range), failed (with a device code, and rolled back).
 - **S**even named levels: Emergency, Operator, Demand, Agent, Request, Sequence, Schedule (Request added on 2026-12-19). A deployment’s source class is Sequence or Demand.
 - **Renewal is cheap.** A lease renewal is an in-memory update. A device write happens only when the value moves past the point’s deadband and minimum interval, so one frame a second across a few hundred deployments is acceptable.
-- **One deployment per point per level.** The node refuses a binding that would put two deployments on the same point at the same level, at deployment time.
-- **A start-up grace period** covers sequence leases after a node restart, until the instance’s Warming ends, bounded by the warming limit.
+- **One active deployment per point per level.** The check runs at promotion: the promotion names the deployment it replaces, and is refused with the holder's name when any other active deployment writes one of its points at the same level. A shadow may be started on points another deployment writes, since it holds no claim and does not count, so the old and the new program stand side by side through shadow and soak, and the claim moves between them in one step.
+- **A start-up grace period** covers sequence leases after a node restart, until the instance’s Warming ends, bounded by the warming limit. With its first accepted frame the sequence speaks for each of its claims. One that the start found no trace of on the device is written only then, also with the same value (command authority, “What a start does with each claim”, AIO-1284).
 
 Three of that note’s owner questions bear on this one. All three were decided on 2026-12-19:
 
 | Their question | State | Effect here |
 | --- | --- | --- |
 | A point must be on an allow list and pass an on-site test write before a sequence may command it | Decided 2026-12-19: required, with the physical effect for direct outputs | Output binding gains a precondition, checked before promotion: the recorded test write, and for a direct output its recorded physical effect (AIO-185) |
-| What a sequence does when its priority slot is empty or holds another system’s value | Decided. It rewrites an empty slot, at most five times in a row. It never fights another system’s value: the point is marked contested, an alarm is raised, and the sequence’s output stays in shadow for that point | The deployment sees an outcome for that point and stays active for its other points. It is not a hold |
+| What a sequence does when its slot is empty or holds another writer’s value | Decided. It rewrites an empty slot, at most five times in a row, and after a start of the node only once the sequence has spoken. It never fights another writer’s value: the point is marked contested, an alarm is raised, and the sequence’s output stays in shadow for that point | The deployment sees an outcome for that point and stays active for its other points. It is not a hold |
 | Direct commands to valves and dampers | Decided. A sequence may command one directly only where the controller has its own fallback or the point is flagged safe to hold. Setpoints, modes and requests are not limited | Output binding checks the flag. No effect on the reference site, where sequences write setpoints |
 
-Also decided there: each level is mirrored to its own BACnet priority slot; the shipped default table is Emergency 7, Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15, confirmed per site before writes turn on; and the “stop automation” switch releases Demand, Request, Sequence and Schedule claims, which puts every active deployment’s outputs back to their own policy at once.
+Also decided there: each level is mirrored to its own slot of the priority array; the shipped default table is Emergency 7, Operator 8, Demand 10, Agent 12, Request 13, Sequence 14, Schedule 15, confirmed per site before writes turn on; and the “stop automation” switch releases Demand, Request, Sequence and Schedule claims, which puts every active deployment’s outputs back to their own policy at once.
 
 ## The flow on the reference site
 
-The reference site is the pilot target the owner described on 2026-12-19: a school or office on BACnet, with air handlers, VAV boxes and possibly a chilled water system, ideally with a building management system (BMS) already on site. No building is chosen yet. The deployment flow is sized for that site, in this order:
+The reference site is the kind of building the owner described on 2026-12-19: a school or office on BACnet, with air handlers, VAV boxes and possibly a chilled water system, ideally with a building management system (BMS) already on site. No real building is part of the release plan. The deployment flow is sized for that site, in this order:
 
 | Stage | What is deployed | Writes to equipment? | What it proves |
 | --- | --- | --- | --- |
@@ -277,7 +294,7 @@ The demand response note (AIO-58) is blocked on this one. It can assume the foll
 
 - A demand strategy is a program deployed like any other, with the source class “demand”.
 - The site demand state (mode and level) reaches a strategy as ordinary bound inputs. The service that computes it writes those points.
-- A strategy’s level per equipment group is an output written through command authority with a lease, so an event that ends, or a node that stops, releases the shed without a separate expiry mechanism.
+- A strategy’s level per equipment group is an output written through command authority with a lease, so an event that ends releases the shed without a separate expiry mechanism. A node that stops hard does not: BACnet slots do not expire, so the shift stays until the boot sweep of the next start, or until a device-side fallback where the controller has one ([demand-response.md](demand-response.md), “When things stop”).
 - A strategy can be replayed over a past peak day before it runs, and run in shadow through a real event before it is promoted.
 - Fault rules can take the demand state as an input, so a deliberate shed does not raise a comfort fault.
 
@@ -285,12 +302,13 @@ What it cannot assume: content. No demand routine exists in the library, and the
 
 ## With AI off and with AI on
 
-Every step above works from the workspace and the API with no model involved. AI adds help at four points and authority at none in this draft.
+Every step above works from the workspace and the API with no model involved. AI adds help at five points. It has authority at one, starting a shadow run of its own draft, which commands nothing.
 
 | Step | AI off | AI on |
 | --- | --- | --- |
 | Author | A person writes the text form, or fills in the event action form | An agent drafts the text form from a description. The same validator and admission apply |
-| Bind | A person resolves the inputs the binder refused | An agent proposes a point for each refused input with its reasons. A person confirms. An agent’s proposal is never binder evidence |
+| Bind | A person resolves the inputs the binder refused | An agent proposes a point for each refused input with its reasons. A person confirms. In a shadow run of its own draft the agent may use the point before that, marked as named by it. An agent’s proposal is never binder evidence |
+| Start shadow | A person publishes the deployment in shadow | Under a grant, an agent starts a shadow run of its own draft |
 | Review shadow | A person reads the divergence report | An agent summarises where shadow and actual differ and what likely explains it |
 | Promote | A named person promotes | An agent may prepare the promotion and its evidence. It may not promote |
 
@@ -340,7 +358,7 @@ All eight are filed as of 2026-12-19. The four platform issues are AIO-61 to AIO
 
 1. **Engine (OCE):** state the leverage crates a host may link, and the stability to expect before 1.0.
 2. **Engine (OCE):** output decisions in the binder.
-3. **Library (OCL):** confirm tentative fault input mappings, by family, in the order pilot sites need them.
+3. **Library (OCL):** confirm tentative fault input mappings, by family, in the order the first sites need them.
 4. **Library (OCL):** confirmed point classes for the two routines’ inputs.
 5. **Platform (AIO):** the binder request generator from the site model, as part of the semantic model note (AIO-9). Filed as AIO-61.
 6. **Platform (AIO):** history to replay frames, as part of the histories note (AIO-55). Filed as AIO-62.
@@ -373,14 +391,14 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 Made on 2026-12-19 from the engine lead’s review and three owner decisions taken that day.
 
-- **Users build their own routines** (owner, on AIO-176): “We plan to let users build their own routines alongside agents as well using the blocks. The included G36 and library is a starting point.” A site-authored program built from engine blocks goes through this lifecycle like a library routine: evidence level, shadow run with divergence report, promotion by a named person. Agents may draft one and only propose it. Kelva’s rule that it adds no control content covers what the repository ships, not what a site builds.
+- **Users build their own routines** (owner, on AIO-176): “We plan to let users build their own routines alongside agents as well using the blocks. The included G36 and library is a starting point.” A site-authored program built from engine blocks goes through this lifecycle like a library routine: evidence level, shadow run with divergence report, promotion by a named person. Agents may draft one, run it in shadow under a grant (owner, 2026-12-24), and only propose its promotion. Kelva’s rule that it adds no control content covers what the repository ships, not what a site builds.
 - **Routines beyond Guideline 36** (owner, on AIO-58): the library admits them, each marked by its source on the card (a named public source such as Buildings OptimalStart, or authored in the library). They arrive once the library widens its routine contract (units, hysteresis, groups, non-G36 ids).
 - **Pinning.** The engine pin is the library’s `ENGINE_PIN`, at that exact commit for `oce-api` and every leverage crate, never a tag or branch (AIO-75). Confirming a mapping family changes bundle digests but not content ids. Neither is the key: program revisions key on the program key, the SHA-256 of the CXF source.
 - **Time to next occupied** stays positive while occupied (owner, on AIO-56), which an optimal start routine needs.
 
 ### Amendments after the Open Control status of 19 December
 
-- **Library routines on a live building** (owner, 2026-12-19, card). The node may run a library `reference` routine on a real building. It runs in shadow first and writes only after this note’s promotion gate: the site’s shadow period, the divergence report, the accepted evidence level and promotion by a named person, recorded per deployment. The library keeps `reference`. Shadow results, from the bench and then the first site, go back to the library to define what “deployable” requires. This confirms decisions 1 and 6; it changes neither.
+- **Library routines on a live building** (owner, 2026-12-19, card). The node may run a library `reference` routine on a real building. It runs in shadow first and writes only after this note’s promotion gate: the site’s shadow period, the divergence report, the accepted evidence level and promotion by a named person, recorded per deployment. The library keeps `reference`. Shadow results, from the bench and then the first site, go back to the library to define what “deployable” requires. This confirms decisions 1 and 6; it changes neither. Since 2026-12-23 no site is part of the release plan (AIO-1137): until a first real site runs shadow, the bench is the only source, and its results alone make no routine “deployable”.
 - **The first library routines** are the Guideline 36 section 5.16 supply air temperature and duct static pressure resets (library #311, not started; supply air temperature first). They output setpoints only. The air handler controller keeps its own supply air temperature and fan speed loops, so these are setpoint claims, which decision 6 of the command authority note does not limit. Where terminal units publish no reset requests, the node counts them from zone data with the library’s per-zone request routine (#214), one instance per zone (AIO-216).
 
 * **No promotion on a partial request count.** Both resets move toward warmer supply air and lower duct pressure when they see few requests, so uncounted zones are the ones starved. A reset whose request count is partial (a zone not counted: a unit type the request routine does not cover yet, or a missing cooling loop output) may run in shadow, but its results are labelled partial and are not evidence for promotion. Promotion is refused while the count is partial. A zone that drops out at run time marks the count incomplete, and the routine’s own rule for an incomplete count applies (library #311). Agreed with the library side, 18:05 UTC.

@@ -1,0 +1,14 @@
+partdown 2
+part "Sensor straps" {
+  // Two steel bands with screw locks that hold a sensor to its pipe. The pipe is the X axis.
+  material "304 stainless"
+  color "#b9c3ca"
+  bought
+  sketch strap_plan on yz(-31) { strap = circle(d: 54) - circle(d: 49) }
+  strap = extrude(strap_plan, 9)
+  sketch lock_plan on xy(23) { lock = rect(13, 20, center: [-26.5, 10], corner: 2) }
+  lock = extrude(lock_plan, 13)
+  sketch screw_plan on xz(-18) { screw = ngon(6, across: 9, center: [-26.5, 30]) }
+  screw = extrude(screw_plan, 11, down: true)
+  second = repeat(strap + lock + screw, count: 2, by: [35, 0, 0])
+}

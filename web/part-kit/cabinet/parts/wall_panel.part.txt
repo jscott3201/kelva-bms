@@ -1,0 +1,15 @@
+partdown 2
+part "Wall panel" {
+  // A double wall panel of a cabinet: a folded pan with a raised field, held by screws along its edge. Drawn at its smallest, 160 by 160.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#dfe5e8"
+  sketch pan_plan on xz(0) { pan = polygon([[3.88, 1], [156.12, 1], [159, 3.88], [159, 156.12], [156.12, 159], [3.88, 159], [1, 156.12], [1, 3.88]]) }
+  pan = extrude(pan_plan, 40)
+  sketch fold_plan on xz(40) { fold = polygon([[9.32, 5], [150.68, 5], [155, 9.32], [155, 150.68], [150.68, 155], [9.32, 155], [5, 150.68], [5, 9.32]]) }
+  fold = extrude(fold_plan, 3)
+  sketch field_plan on xz(43) { field = polygon([[41.2, 34], [118.8, 34], [126, 41.2], [126, 118.8], [118.8, 126], [41.2, 126], [34, 118.8], [34, 41.2]]) }
+  field = extrude(field_plan, 7)
+  pressed = chamfer(edges(field.end, field.sides), 6)
+  sketch screw_plan on xz(43) { screws = repeat(ngon(6, across: 11), at: [[20, 20], [140, 20], [20, 140], [140, 140]]) }
+  screws = extrude(screw_plan, 5)
+}

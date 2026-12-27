@@ -1,0 +1,19 @@
+partdown 2
+part "Basin heater head" {
+  // The flange at the wall of the basin and the box with the power cable, outside of it at -X. The bracket holds the far end.
+  material "Cast iron" (density: 0.0072 g/mm3)
+  color "#3b4650"
+  bought
+  sketch flange_plan on yz(-26) { flange = circle(d: 290) }
+  flange = extrude(flange_plan, 26)
+  sketch bolt_plan on yz(-40) { bolts = repeat(ngon(6, across: 26), at: ring(center: [0, 0], d: 246, count: 8)) }
+  bolts = extrude(bolt_plan, 16)
+  sketch box_plan on yz(-190) { box = rect(196, 196, corner: 22) }
+  box = extrude(box_plan, 166)
+  sketch lid_plan on yz(-206) { lid = rect(210, 210, corner: 26) }
+  lid = extrude(lid_plan, 18)
+  sketch gland_plan on xy(-150) { gland = ngon(6, across: 46, center: [-110, 0]) }
+  gland = extrude(gland_plan, 60)
+  sketch bracket_plan on yz(640) { bracket = rect(200, 176) - repeat(circle(d: 27), at: [[-45, 60], [45, 60], [-75, 0], [75, 0], [-45, -60], [45, -60]]) }
+  bracket = extrude(bracket_plan, 10)
+}

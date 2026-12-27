@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 130" width="110" height="130" role="img">
+  <title>Expansion valve</title>
+  <desc>A thermostatic expansion valve from the side. Liquid comes in at the left and leaves cold below. A thin tube joins the head to the bulb at the right, which feels how warm the suction pipe is.</desc>
+  <g data-piece="expansion_valve_lines">
+    <path class="part-line" d="M24 72H4" fill="none" stroke="#5b6b7a" stroke-width="8.9" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M24 72H4" fill="none" stroke="#c98a62" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="butt"/>
+    <path class="part-line" d="M50 92V120" fill="none" stroke="#5b6b7a" stroke-width="11.4" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M50 92V120" fill="none" stroke="#c98a62" stroke-width="9" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-copper part-line" x="43.4" y="113" width="13.2" height="12" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="part-line" d="M50 28C50 12 60 7 68 10C79 14 78 30 69 30C60 30 60 16 72 12C84 8 94 16 94 32V50" fill="none" stroke="#5b6b7a" stroke-width="4"/>
+    <path class="tone-copper part-pipe" d="M50 28C50 12 60 7 68 10C79 14 78 30 69 30C60 30 60 16 72 12C84 8 94 16 94 32V50" fill="none" stroke="#c98a62" stroke-width="2.1"/>
+    <path class="tone-copper part-line" d="M90 49H98L99.6 52V93L98 96H90L88.4 93V52Z" stroke-linejoin="round" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M88.4 53H99.6M88.4 92H99.6" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+  </g>
+  <g data-piece="expansion_valve_body">
+    <rect class="tone-brass part-line" x="29" y="66.5" width="12" height="11" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-brass part-line" x="66" y="66" width="12" height="12" rx="0.8" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="part-line" d="M66 70H78M66 74H78" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-brass part-line" x="78" y="67.5" width="3.4" height="9" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-brass part-line" x="41" y="48" width="18" height="44" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-brass part-line" x="37" y="60" width="30" height="22" rx="2.4" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.4"/>
+    <path class="tone-brass part-line" d="M40 48H60V56H40Z" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M46 48V56M54 48V56" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <path class="tone-brass part-line" d="M40 84H60V94H40Z" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M46 84V94M54 84V94" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <path class="tone-brass part-line" d="M19 63.5H31V80.5H19Z" stroke-linejoin="round" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M19 68H31M19 76H31" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-brass part-line" cx="50" cy="71" r="5" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="part-line" cx="50" cy="71" r="2.6" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+  <g data-piece="expansion_valve_lines">
+    <path class="part-line" d="M50 71V78Q50 82 54 82H63Q67 82 67 86V122" fill="none" stroke="#5b6b7a" stroke-width="5" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M50 71V78Q50 82 54 82H63Q67 82 67 86V122" fill="none" stroke="#c98a62" stroke-width="2.8"/>
+  </g>
+  <g data-piece="expansion_valve_head">
+    <path class="tone-bare part-line" d="M43 48L44 45L31 41.5V38L44 33.5L46.4 32V27.5H53.6V32L56 33.5L69 38V41.5L56 45L57 48Z" stroke-linejoin="round" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="part-line" d="M31 39.8H69" fill="none" stroke="#5b6b7a" stroke-width="1"/>
+  </g>
+</svg>

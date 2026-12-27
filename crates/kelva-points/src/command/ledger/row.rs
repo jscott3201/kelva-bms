@@ -4,15 +4,15 @@ use std::fmt;
 use std::str::FromStr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kelva_base::clock::MonotonicTime;
+use kelva_base::clock::{BootId, MonotonicTime};
 use kelva_base::store::StoreError;
 use rusqlite::types::{FromSql, Value as Sql};
 use rusqlite::{Connection, Row, params_from_iter};
 
-use super::failed;
+use super::{SHAPE, failed};
 use crate::command::claim::{
-    Answered, Attempt, BootId, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, Outcome,
-    Refusal, Refused, Sent, Slot, UnreadableClaim,
+    Answered, Attempt, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, Outcome, Refusal,
+    Refused, Sent, Slot, UnderWay, UnreadableClaim,
 };
 use crate::command::level::Level;
 use crate::command::request::{
@@ -27,10 +27,10 @@ use crate::text::FieldText;
 ///
 /// - Times of the boot clock and lengths are in nanoseconds, and civil times are in microseconds since
 ///   1970.
-/// - A value is text, as `number:21.5`, `boolean:true` and `state:3`. So a number is stored exactly. What is
-///   not a number is `bits:` and its 64 bits in hexadecimal, because a device may report that and it has to
-///   be known again. A slot can be `empty` and `unreadable` as well.
+/// - A value is [text](Value::to_stored), as `number:21.5`. A slot can be `empty` and `unreadable` as well.
 /// - From `slot` to `ends_utc_us` the row says where the claim is written and how long it lasts.
+/// - From `ending_spent_ns` to `ending_seen_in_boot` it says how long the end has been under way: so long at that
+///   reading of the boot clock, in that run of it. They are there exactly when the end is decided.
 pub(super) const TABLE: &str = "\
 CREATE TABLE points_claim (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,6 +77,9 @@ CREATE TABLE points_claim (
     ending_utc_us INTEGER,
     ending_by TEXT,
     ending_reason TEXT,
+    ending_spent_ns INTEGER,
+    ending_seen_boot_ns INTEGER,
+    ending_seen_in_boot TEXT,
     release_sent TEXT NOT NULL CHECK (release_sent IN ('no', 'yes', 'unknown')),
     release_answer TEXT,
     release_error TEXT,
@@ -91,7 +94,10 @@ CREATE TABLE points_claim (
     CHECK (state NOT IN ('pending', 'applied', 'shadowed', 'unconfirmed', 'ending')
         OR (slot IS NOT NULL AND place IS NOT NULL AND sent_value IS NOT NULL
             AND ends_boot_ns IS NOT NULL AND ends_in_boot IS NOT NULL)),
-    CHECK (state <> 'ending' OR ending_cause IS NOT NULL)
+    CHECK (state <> 'ending' OR ending_cause IS NOT NULL),
+    CHECK ((ending_cause IS NULL) = (ending_spent_ns IS NULL)
+        AND (ending_cause IS NULL) = (ending_seen_boot_ns IS NULL)
+        AND (ending_cause IS NULL) = (ending_seen_in_boot IS NULL))
 ) STRICT";
 
 /// In the order of their names.
@@ -131,8 +137,8 @@ pub(super) fn put(connection: &Connection, claim: &Claim) -> Result<(), StoreErr
         places.join(", "),
         changes.join(", ")
     );
-    let mut statement = connection.prepare(&statement)?;
-    statement.execute(params_from_iter(values))?;
+    let stored = connection.execute(&statement, params_from_iter(values));
+    stored.map_err(|error| SHAPE.why(connection, error))?;
     Ok(())
 }
 
@@ -161,6 +167,7 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
         Outcome::Failed(failed) => (None, Some(failed.cause.code()), Some(&failed.text)),
     };
     let ending = claim.ending.as_ref();
+    let under_way = claim.under_way.as_ref();
     let mut columns = vec![
         ("claim", claim.id.to_string().into()),
         (
@@ -168,12 +175,12 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
             text(claim.key.as_ref().map(RequestKey::as_str)),
         ),
         ("writer_kind", "person_as_named".to_owned().into()),
-        ("writer", writer.as_str().to_owned().into()),
+        ("writer", writer.reveal_personal().to_owned().into()),
         ("point", claim.point.to_string().into()),
         ("level", claim.level.code().to_owned().into()),
-        ("value", value_text(&claim.value).into()),
+        ("value", claim.value.to_stored().into()),
         ("unit", text(claim.unit.map(|unit| unit.unit.code()))),
-        ("scale", text(claim.unit.map(|unit| scale_code(unit.scale)))),
+        ("scale", text(claim.unit.map(|unit| unit.scale.code()))),
         ("reason", claim.reason.as_str().to_owned().into()),
         ("asked_length_ns", asked_length.into()),
         ("asked_end_utc_us", asked_end.into()),
@@ -183,7 +190,7 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
         ("clock_trusted", claim.made.clock_was_trusted.into()),
         ("slot", hold.map(|hold| hold.slot).into()),
         ("place", hold.map(|hold| hold.place.clone()).into()),
-        ("sent_value", hold.map(|hold| value_text(&hold.sent)).into()),
+        ("sent_value", hold.map(|hold| hold.sent.to_stored()).into()),
         ("length_ns", hold.map(|hold| nanos(hold.length)).into()),
         ("ends_boot_ns", hold.map(|hold| instant(hold.ends)).into()),
         ("ends_in_boot", text(hold.map(|hold| hold.boot.as_str()))),
@@ -212,7 +219,7 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
             text(
                 ending
                     .and_then(|ending| ending.by.as_ref())
-                    .map(Writer::name),
+                    .map(|by| by.name().reveal_personal()),
             ),
         ),
         (
@@ -222,6 +229,18 @@ fn columns(claim: &Claim) -> Vec<(&'static str, Sql)> {
                     .and_then(|ending| ending.reason.as_ref())
                     .map(FieldText::as_str),
             ),
+        ),
+        (
+            "ending_spent_ns",
+            under_way.map(|under_way| nanos(under_way.spent)).into(),
+        ),
+        (
+            "ending_seen_boot_ns",
+            under_way.map(|under_way| instant(under_way.seen)).into(),
+        ),
+        (
+            "ending_seen_in_boot",
+            text(under_way.map(|under_way| under_way.boot.as_str())),
         ),
         ("release_tries", claim.release_tries.into()),
         ("over_cause", text(over_cause)),
@@ -313,6 +332,11 @@ fn claim(row: &Row<'_>) -> Result<Claim, &'static str> {
     if state.is_open() && hold.is_none() {
         return Err("slot");
     }
+    let ending = ending(row)?;
+    let under_way = under_way(row)?;
+    if ending.is_some() != under_way.is_some() {
+        return Err("ending_spent_ns");
+    }
     Ok(Claim {
         id: parsed(row, "claim")?,
         key: optional::<String>(row, "request_key")?
@@ -321,7 +345,7 @@ fn claim(row: &Row<'_>) -> Result<Claim, &'static str> {
         writer: person(get(row, "writer")?, "writer")?,
         point: parsed(row, "point")?,
         level: coded(row, "level", Level::from_code)?,
-        value: coded(row, "value", value_from)?,
+        value: coded(row, "value", Value::from_stored)?,
         unit: unit(row)?,
         reason: FieldText::new(&get::<String>(row, "reason")?),
         asked_end: asked_end(row)?,
@@ -336,7 +360,8 @@ fn claim(row: &Row<'_>) -> Result<Claim, &'static str> {
         outcome: outcome(row)?,
         state,
         write: attempt(row, &WRITE)?,
-        ending: ending(row)?,
+        ending,
+        under_way,
         release: attempt(row, &RELEASE)?,
         release_tries: get(row, "release_tries")?,
         over_at: time(row, "over_utc_us")?,
@@ -346,10 +371,7 @@ fn claim(row: &Row<'_>) -> Result<Claim, &'static str> {
 
 fn unit(row: &Row<'_>) -> Result<Option<PointUnit>, &'static str> {
     let unit = optional_coded(row, "unit", Unit::from_code)?;
-    let scale = optional_coded(row, "scale", |code| {
-        let mut scales = [Scale::Absolute, Scale::Difference].into_iter();
-        scales.find(|scale| scale_code(*scale) == code)
-    })?;
+    let scale = optional_coded(row, "scale", Scale::from_code)?;
     match (unit, scale) {
         (Some(unit), Some(scale)) => Ok(Some(PointUnit { unit, scale })),
         (None, None) => Ok(None),
@@ -378,7 +400,7 @@ fn hold(row: &Row<'_>) -> Result<Option<Hold>, &'static str> {
     Ok(Some(Hold {
         slot,
         place: get(row, "place")?,
-        sent: coded(row, "sent_value", value_from)?,
+        sent: coded(row, "sent_value", Value::from_stored)?,
         length: length.ok_or("length_ns")?,
         ends: instant_from(row, "ends_boot_ns")?.ok_or("ends_boot_ns")?,
         boot: boot(row, "ends_in_boot")?,
@@ -387,11 +409,21 @@ fn hold(row: &Row<'_>) -> Result<Option<Hold>, &'static str> {
 }
 
 fn slot(row: &Row<'_>) -> Result<Option<u8>, &'static str> {
-    let slot = optional(row, "slot")?;
-    match slot {
-        Some(0 | 17..) => Err("slot"),
-        _ => Ok(slot),
+    priority(row, "slot")
+}
+
+/// A priority that BACnet has. The node writes no other, so one is from somebody else.
+fn priority(row: &Row<'_>, column: &'static str) -> Result<Option<u8>, &'static str> {
+    let priority = optional(row, column)?;
+    match priority {
+        Some(0 | 17..) => Err(column),
+        _ => Ok(priority),
     }
+}
+
+/// The slot that is in control instead, which a shadowed claim always names.
+fn shadowed_by(row: &Row<'_>, column: &'static str) -> Result<u8, &'static str> {
+    priority(row, column)?.ok_or(column)
 }
 
 fn outcome(row: &Row<'_>) -> Result<Outcome, &'static str> {
@@ -400,12 +432,13 @@ fn outcome(row: &Row<'_>) -> Result<Outcome, &'static str> {
         "unknown" => Outcome::Unknown,
         "applied" => Outcome::Applied,
         "shadowed" => Outcome::Shadowed {
-            by: get(row, "outcome_shadowed_by")?,
+            by: shadowed_by(row, "outcome_shadowed_by")?,
         },
         "refused" => Outcome::Refused(Refused {
             rule: coded(row, "outcome_code", Refusal::from_code)?,
             text: text()?,
             try_again_in: None,
+            altered_table: None,
         }),
         "failed" => Outcome::Failed(Failed {
             cause: coded(row, "outcome_code", EndCause::from_code)?,
@@ -420,7 +453,7 @@ fn state(row: &Row<'_>) -> Result<ClaimState, &'static str> {
         "pending" => ClaimState::Pending,
         "applied" => ClaimState::Applied,
         "shadowed" => ClaimState::Shadowed {
-            by: get(row, "state_shadowed_by")?,
+            by: shadowed_by(row, "state_shadowed_by")?,
         },
         "unconfirmed" => ClaimState::Unconfirmed,
         "ending" => ClaimState::Ending {
@@ -444,6 +477,20 @@ fn ending(row: &Row<'_>) -> Result<Option<Ending>, &'static str> {
         by: by.map(|by| person(by, "ending_by")).transpose()?,
         reason: reason.map(|reason| FieldText::new(&reason)),
     }))
+}
+
+/// How long the end has been under way, if it is decided: all three columns, or none of them.
+fn under_way(row: &Row<'_>) -> Result<Option<UnderWay>, &'static str> {
+    let spent = length(row, "ending_spent_ns")?;
+    let seen = instant_from(row, "ending_seen_boot_ns")?;
+    let boot = optional_coded(row, "ending_seen_in_boot", |id| BootId::new(id).ok())?;
+    match (spent, seen, boot) {
+        (Some(spent), Some(seen), Some(boot)) => Ok(Some(UnderWay { spent, seen, boot })),
+        (None, None, None) => Ok(None),
+        (None, _, _) => Err("ending_spent_ns"),
+        (_, None, _) => Err("ending_seen_boot_ns"),
+        (_, _, None) => Err("ending_seen_in_boot"),
+    }
 }
 
 fn attempt(row: &Row<'_>, names: &AttemptNames) -> Result<Attempt, &'static str> {
@@ -535,43 +582,10 @@ fn text(text: Option<&str>) -> Sql {
     text.map(str::to_owned).into()
 }
 
-const fn scale_code(scale: Scale) -> &'static str {
-    match scale {
-        Scale::Absolute => "absolute",
-        Scale::Difference => "difference",
-    }
-}
-
-fn value_text(value: &Value) -> String {
-    match value {
-        Value::Number(number) if number.is_nan() => format!("bits:{:016x}", number.to_bits()),
-        // The shortest text that reads back as the same number.
-        Value::Number(number) => format!("number:{number:?}"),
-        Value::Boolean(state) => format!("boolean:{state}"),
-        Value::Multistate(state) => format!("state:{state}"),
-        Value::Text(text) => format!("text:{}", text.as_str()),
-    }
-}
-
-fn value_from(text: &str) -> Option<Value> {
-    let (kind, value) = text.split_once(':')?;
-    Some(match kind {
-        "number" => Value::Number(value.parse().ok().filter(|number: &f64| !number.is_nan())?),
-        "bits" => {
-            let number = f64::from_bits(u64::from_str_radix(value, 16).ok()?);
-            Value::Number(Some(number).filter(|number| number.is_nan())?)
-        }
-        "boolean" => Value::Boolean(value.parse().ok()?),
-        "state" => Value::Multistate(value.parse().ok()?),
-        "text" => Value::Text(FieldText::new(value)),
-        _ => return None,
-    })
-}
-
 fn slot_text(slot: &Slot) -> String {
     match slot {
         Slot::Empty => "empty".to_owned(),
-        Slot::Holds(value) => value_text(value),
+        Slot::Holds(value) => value.to_stored(),
         Slot::Unreadable => "unreadable".to_owned(),
     }
 }
@@ -580,7 +594,7 @@ fn slot_from(text: &str) -> Option<Slot> {
     match text {
         "empty" => Some(Slot::Empty),
         "unreadable" => Some(Slot::Unreadable),
-        value => value_from(value).map(Slot::Holds),
+        value => Value::from_stored(value).map(Slot::Holds),
     }
 }
 
@@ -642,7 +656,7 @@ pub(in crate::command) fn is_same_request(claim: &Claim, request: &WriteRequest)
         && claim.point == request.point
         && claim.level == request.level
         // By their texts: what is not a number differs from itself.
-        && value_text(&claim.value) == value_text(&request.value)
+        && claim.value.to_stored() == request.value.to_stored()
         && claim.unit == request.unit
         && claim.reason.as_str() == request.reason.as_str()
         && claim.asked_end == normal_end(request.end)

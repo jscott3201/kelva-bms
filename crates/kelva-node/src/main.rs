@@ -4,9 +4,13 @@
 //! [`kelva_node::node`]: the [signals](run), the [log] and the name of the machine's [boot](boot) are here, and the
 //! parts of the node and their order are there.
 
+#[cfg(not(panic = "unwind"))]
+compile_error!("this build aborts on a panic. The library beside it says why no node may do that");
+
 mod boot;
 mod log;
 mod run;
+mod runtimes;
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -14,22 +18,32 @@ use std::io::{self, Write as _};
 use std::path::Path;
 use std::process::ExitCode;
 
+use kelva_base::time_zone::{SystemZones, ZoneName};
 use kelva_node::configuration::{self, Configuration};
+use kelva_node::look_ahead::{Outlook, look_ahead};
 
 const USAGE: &str = "Usage:
   kelva-node --config <file>  Run the node that a configuration file describes
-  kelva-node --check <file>   Check a configuration file and say everything that is wrong with it
+  kelva-node --check <file>   Check a configuration file, and say what a start with it would change
   kelva-node --help
   kelva-node --version
 
 --config runs until SIGTERM, SIGINT or SIGHUP. The node then releases every value that it holds on a
-device. That takes half a second for each value when the device answers, and 4 minutes at most. A
-second SIGTERM or SIGINT, more than a second after the first signal, ends the node at once. The log
+device. That takes half a second for each value when the device answers, and about 4 minutes at most.
+A second SIGTERM or SIGINT, more than a second after the first signal, ends the node at once. The log
 goes to stderr. The node ends with 0 when you stopped it and no value is left on the equipment, with 2
-when there was no file to read, and with 1 in every other case. Do not run it as root.
+when there was no file to read, and with 1 in every other case but one. Do not run it as root.
 
---check opens no store and no network. It ends with 0 when the file is accepted, with 1 when it is
-refused, and with 2 when there was no file to check.";
+It ends with 3 when it cannot go on, because a part of it has failed, or when a stop does not come to its
+end. Every value stays on the equipment then, and nobody ends it in time, so start the node again at
+once. On Linux it goes on with these values. After a restart of the machine, and on every other system,
+it releases them.
+
+--check changes nothing that is stored and opens no network, so you can run it beside a node that runs. It
+reads the time zone files of the machine and the store that the file names, so run it on the machine that
+the node is for, as the user that runs the node or as root. It ends with 0 when the file is accepted, with 1
+when the file is refused or a start with it would be, and with 2 when there was no file to check. When it
+could not look into the store, it says so and why, and ends with 0. It reads only the site in the store.";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -90,21 +104,28 @@ fn start(path: &Path) -> Result<bool, (u8, String)> {
     run::run(path, configuration).map_err(|error| (1, error))
 }
 
-/// Checks the file at `path`, and opens nothing but the file.
+/// Checks the file at `path`, and says what a start would do with it. It changes nothing that is stored.
 fn check(path: &Path) -> Result<String, (u8, String)> {
     let configuration = read(path)?;
+    let outlook = look_ahead(&configuration);
+    if let Outlook::Refused(why) = &outlook {
+        let error =
+            format!("{path:?} has no mistake, but a start with it would be refused.\n{why}");
+        return Err((1, error));
+    }
     Ok(format!(
-        "{path:?} is accepted.\n{}",
-        summary(&configuration)
+        "{path:?} is accepted.\n{}\n{outlook}",
+        summary(&configuration, &outlook)
     ))
 }
 
 /// Reads and checks the file at `path`. There is one check, so a node never starts from a file that `--check`
-/// refuses.
+/// refuses. The zone data of the site's time zone is chosen here, once: an upgrade of the operating system before the start
+/// makes no other choice.
 fn read(path: &Path) -> Result<Configuration, (u8, String)> {
     let file = configuration::read_file(path)
         .map_err(|error| (2, format!("cannot read {path:?}: {error}")))?;
-    configuration::check(&file).map_err(|refused| {
+    configuration::check(&file, &SystemZones::installed()).map_err(|refused| {
         let again =
             "A check that needs a refused value has not run. Correct these and check again.";
         (1, format!("{path:?} is refused.\n{refused}\n{again}"))
@@ -112,32 +133,39 @@ fn read(path: &Path) -> Result<Configuration, (u8, String)> {
 }
 
 /// What a person has to know of a file that is accepted.
-fn summary(configuration: &Configuration) -> String {
+fn summary(configuration: &Configuration, outlook: &Outlook) -> String {
     let mut text = match configuration.level_table().confirmation() {
-        Some(confirmation) => {
-            let by = confirmation.by.as_str();
-            format!("The level table is confirmed by {by:?}.")
-        }
+        // Not by whom: what the check prints can end up in a log.
+        Some(_) => "The level table is confirmed.".to_owned(),
         None => "The level table is NOT CONFIRMED. The node may start, and every write will be \
                  refused."
             .to_owned(),
     };
     text.push_str("\nDefaults applied, because the file does not set them:");
+    let mut is_none = true;
     for default in configuration.defaults() {
+        let unless = match outlook {
+            _ if default.place.key != "site.time_zone" => "",
+            Outlook::Takes(takes) if *takes.zone().name() == ZoneName::utc() => "",
+            // The site has its zone from the store, so no default applies.
+            Outlook::Takes(_) => continue,
+            _ => ", unless the store has one",
+        };
+        is_none = false;
         // Writing to a string cannot fail.
-        let _ = write!(text, "\n  {} = {}", default.place, default.value);
+        let _ = write!(text, "\n  {} = {}{unless}", default.place, default.value);
     }
-    if configuration.defaults().is_empty() {
+    if is_none {
         text.push_str(" none");
     }
-    let limits = configuration.network().limits;
+    let limits = configuration.site().network().limits;
     let _ = write!(
         text,
         "\nFixed in this build: the node asks for every point each {} s, an answer may take {} s, and the \
          rule runs each {} s.",
         limits.poll_interval.as_secs_f64(),
         limits.request_timeout.as_secs_f64(),
-        configuration.rule().period().seconds(),
+        configuration.site().rule().period().seconds(),
     );
     text
 }

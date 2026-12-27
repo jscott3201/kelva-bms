@@ -5,13 +5,12 @@ use std::num::NonZeroUsize;
 use std::thread;
 use std::time::Instant;
 
-use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::Recorder;
+use kelva_faults::reader::{EventReader, PageEnd};
 use kelva_faults::store::StoreError;
 use kelva_runtime::frame::{Answer, Frame, HoldCause};
 use kelva_runtime::sink::FrameSink;
 
-use crate::fan::{Fan, Folder, PERIOD, STATUS, equipment, rule, warming};
+use crate::fan::{Fan, Folder, PERIOD, STATUS, equipment, warming};
 use crate::support::{PATIENCE, record, record_for, start, stored};
 
 /// Frames with one missed before each of them, so that each is an event.
@@ -73,23 +72,30 @@ fn a_reader_that_stops_and_resumes_while_events_are_written_gets_each_of_them_on
 }
 
 #[test]
-fn a_page_ends_at_its_limit_and_says_that_there_is_more() {
+fn a_page_ends_at_its_limit_or_at_a_megabyte_and_says_that_there_is_more() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let most = EventReader::LONGEST_PAGE;
-    let frames = each_an_event(&mut fan, most + 1);
-    record(&folder.file(), &frames, fan.clock());
+    let count = EventReader::LONGEST_PAGE + 1;
+    record(&folder.file(), &each_an_event(&mut fan, count), fan.clock());
 
     let reader = EventReader::open(&folder.file()).unwrap();
-    let newest = u64::try_from(most + 1).unwrap();
-    for (limit, gets) in [(1, 1), (most, most), (most + 1, most), (usize::MAX, most)] {
+    let newest = u64::try_from(count).unwrap();
+    for limit in [1, 100] {
         let page = reader.after(0, at_most(limit)).unwrap();
-        assert_eq!((page.events.len(), page.newest), (gets, newest));
+        assert_eq!((page.events.len(), page.newest), (limit, newest));
+        assert_eq!(page.end, PageEnd::Limit);
     }
-    let rest = reader.after(newest - 1, NonZeroUsize::MAX).unwrap();
-    assert_eq!(rest.events.len(), 1);
-    assert_eq!(rest.events[0].sequence, newest);
-    assert!(reader.after(newest, at_most(5)).unwrap().events.is_empty());
+    // Each of these events has more than a kilobyte.
+    let first = reader.after(0, NonZeroUsize::MAX).unwrap();
+    assert!((500..count).contains(&first.events.len()));
+    assert_eq!((first.newest, first.end), (newest, PageEnd::Limit));
+    let last = first.events.last().unwrap().sequence;
+    let rest = reader.after(last, NonZeroUsize::MAX).unwrap();
+    assert_eq!(rest.events[0].sequence, last + 1);
+    assert_eq!(rest.events.last().unwrap().sequence, newest);
+    assert_eq!(rest.end, PageEnd::Newest);
+    let none = reader.after(newest, at_most(5)).unwrap();
+    assert!(none.events.is_empty() && none.end == PageEnd::Newest);
 }
 
 #[test]
@@ -109,7 +115,7 @@ fn a_reader_with_a_number_from_another_file_can_tell() {
 fn the_latest_is_one_for_each_rule_and_equipment() {
     let folder = Folder::new();
     let file = folder.file();
-    // The second one's events are stored between those of the first.
+    // The second one's events are stored between those of the first. Each stop has an entry too, which is no event.
     let mut fan = Fan::new();
     let frames = fan.trip_and_clear();
     record_for(equipment(2), &file, &frames[..9], fan.clock());
@@ -134,9 +140,9 @@ fn the_latest_is_one_for_each_rule_and_equipment() {
     assert_eq!(
         found,
         [
-            (equipment(1), 2, Answer::Clear, 13),
+            (equipment(1), 2, Answer::Clear, 16),
             (equipment(2), 1, Answer::Fault, 4),
-            (equipment(3), 1, Answer::Clear, 10),
+            (equipment(3), 1, Answer::Clear, 12),
         ]
     );
 }
@@ -152,12 +158,17 @@ fn a_reader_makes_no_file_and_no_table() {
     let refused = EventReader::open(&folder.file()).unwrap_err();
     assert_eq!(refused, StoreError::NoTable);
     assert_eq!(fs::read(folder.file()).unwrap(), b"");
+
+    // One byte more than the header of a log, so somebody has emptied the file. The log of the node says it.
+    fs::write(folder.file().with_extension("db-wal"), [7; 33]).unwrap();
+    let refused = EventReader::open(&folder.file()).unwrap_err().to_string();
+    assert!(refused.contains("the file was emptied"), "{refused}");
 }
 
 #[test]
 fn a_file_without_events_gives_none() {
     let folder = Folder::new();
-    drop(Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap());
+    drop(start(&folder.file(), equipment(1), Fan::new().clock()));
     let reader = EventReader::open(&folder.file()).unwrap();
     let page = reader.after(0, at_most(10)).unwrap();
     assert_eq!((page.events, page.newest), (vec![], 0));
@@ -168,7 +179,7 @@ fn a_file_without_events_gives_none() {
 fn a_reader_that_was_open_before_sees_what_comes_after() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    drop(Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap());
+    drop(start(&folder.file(), equipment(1), fan.clock()));
     let reader = EventReader::open(&folder.file()).unwrap();
     assert_eq!(reader.latest().unwrap(), []);
     record(&folder.file(), &[fan.frame_as_is()], fan.clock());

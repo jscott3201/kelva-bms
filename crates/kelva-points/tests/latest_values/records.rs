@@ -7,7 +7,7 @@ use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::table::{Intake, InvalidPoint, NotTaken, Quality, UnknownPoint};
 use kelva_points::text::FieldText;
 
-use crate::support::{BOOT, TEMPERATURE, Table, id, point};
+use crate::support::{START, TEMPERATURE, Table, id, point};
 
 #[test]
 fn a_point_the_table_does_not_have_is_a_typed_answer() {
@@ -95,13 +95,13 @@ fn a_temperature_and_a_difference_of_temperatures_are_not_in_one_unit() {
 }
 
 #[test]
-fn a_restarted_node_starts_every_point_as_never_read_under_its_new_boot_counter() {
+fn a_restarted_node_starts_every_point_as_never_read_under_its_new_start() {
     let before = Table::with_temperature();
     before.take_number(13.0);
     let intake = Intake::new(
         [point(1, TEMPERATURE)],
         before.clock.clock(),
-        BOOT.checked_add(1).unwrap(),
+        START.checked_add(1).unwrap(),
     )
     .unwrap();
     let latest = intake.latest_values();
@@ -109,7 +109,7 @@ fn a_restarted_node_starts_every_point_as_never_read_under_its_new_boot_counter(
 
     intake.take(id(1), before.number(14.0)).unwrap();
     let stamp = latest.read(id(1)).unwrap().arrival().unwrap().stamp;
-    assert_eq!((stamp.boot, stamp.sequence), (BOOT + 1, 1));
+    assert_eq!((stamp.start, stamp.sequence), (START + 1, 1));
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn a_record_that_could_never_give_a_usable_value_is_refused_by_name() {
     for (second, expected) in cases {
         let text = format!("{second:?}");
         let refused =
-            Intake::new([point(1, TEMPERATURE), second], Clock::system(), BOOT).unwrap_err();
+            Intake::new([point(1, TEMPERATURE), second], Clock::system(), START).unwrap_err();
         assert_eq!(refused, expected, "{text}");
         let (InvalidPoint::DuplicateId(named)
         | InvalidPoint::UnusableRange(named)

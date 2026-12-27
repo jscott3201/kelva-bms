@@ -1,0 +1,18 @@
+partdown 2
+part "Pump bearing housing" {
+  // Carries the shaft between the casing and the coupling. The shaft is the X axis.
+  material "Cast iron" (density: 0.0072 g/mm3)
+  color "#566879"
+  bought
+  sketch body_plan on xz { body = polygon([[54, 22], [54, 150], [72, 150], [72, 122], [96, 92], [112, 70], [204, 70], [204, 84], [228, 84], [228, 60], [240, 52], [240, 22]]) }
+  body = revolve(body_plan, axis: x)
+  // Openings beside the shaft seal, where a person can look at it.
+  sketch slot_plan on xz { slots = rect(46, 56, center: [92, 0], corner: 14) }
+  slots = cut(slot_plan)
+  sketch bolt_plan on yz(70) { bolts = repeat(ngon(6, across: 20), at: ring(center: [0, 0], d: 268, count: 8, start: 22.5 deg)) }
+  bolts = extrude(bolt_plan, 13)
+  sketch cup_plan on xy(66) { cup = circle(d: 26, center: [158, 0]) }
+  cup = extrude(cup_plan, 34)
+  sketch foot_plan on yz(180) { foot = polygon([[-26, -60], [26, -60], [36, -246], [70, -246], [70, -262], [-70, -262], [-70, -246], [-36, -246]]) }
+  foot = extrude(foot_plan, 30)
+}

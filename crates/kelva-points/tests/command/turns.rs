@@ -8,11 +8,17 @@
 //! The command path alone knows when it wants to try again. Here a claim counts as due only when it has to be due by
 //! then: its end was decided since the last call for its slot, or a device was lost since, or the longest wait
 //! between two calls is over.
+//!
+//! The node answers some releases without a turn: those of a claim that is over, or whose end is decided already.
+//! Nobody here knows of an answer until whoever asked has run, and the next call may begin before that. So a release
+//! that a call finds here may be answered. If the call after it finds the same one, it is not, and it has waited,
+//! whatever has become of its claim. Two that were answered, one after the other, are not one that waits: this goes
+//! by the release, and not by the kind.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::MonotonicTime;
 use kelva_base::id::{ClaimId, PointId};
@@ -71,6 +77,8 @@ struct State {
 struct Release {
     claim: ClaimId,
     is_over: Arc<AtomicBool>,
+    /// Whether it was here at the last call already.
+    is_seen: bool,
     turns: u32,
 }
 
@@ -125,6 +133,7 @@ impl Turns {
         self.state().releases.push(Release {
             claim,
             is_over: Arc::clone(&is_over),
+            is_seen: false,
             turns: 0,
         });
         Asked {
@@ -212,7 +221,11 @@ impl State {
         self.releases
             .retain(|release| !release.is_over.load(Ordering::Relaxed));
         let had = self.kind_of(released, &open);
-        let waited: Vec<_> = self.kinds.keys().copied().collect();
+        let mut waited: BTreeSet<_> = self.kinds.keys().copied().collect();
+        if !self.releases.iter().any(|release| release.is_seen) {
+            // Those of the last call are answered, and the ones that are here now came after it.
+            waited.remove(&Kind::First);
+        }
         // A call that belongs to a write keeps nobody waiting.
         let turn = u32::from(!is_of_a_write);
 
@@ -266,10 +279,11 @@ impl State {
         is_to_end.then_some(Kind::End)
     }
 
-    /// Counts a `turn` for every release that is not answered.
+    /// Counts a `turn` for every release that is here.
     fn releases_wait(&mut self, released: Option<ClaimId>, turn: u32) {
         let mut longest = None;
         for release in &mut self.releases {
+            release.is_seen = true;
             if Some(release.claim) == released {
                 release.turns = 0;
             } else {
@@ -332,4 +346,19 @@ impl State {
         }
         wrong
     }
+}
+
+/// The node never answers it, and reads one slot after the other.
+#[test]
+fn a_release_without_an_answer_is_seen_to_wait_also_when_its_claim_is_over() {
+    let turns = Turns::default();
+    let _asked = turns.release_is_asked(ClaimId::mint(UNIX_EPOCH, [1; 10]).unwrap());
+    let now = MonotonicTime::from_origin(Duration::ZERO);
+    let may = |_: &str| May {
+        release: true,
+        look: true,
+    };
+    let read = || turns.state().begins("a slot", None, now, &[], may);
+    assert!(read().is_empty());
+    assert_eq!(read(), ["Read has two turns in a row, and First waits"]);
 }

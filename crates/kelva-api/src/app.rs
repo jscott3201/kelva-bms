@@ -1,17 +1,18 @@
 //! What the operations do. Each one is a function here that takes and gives plain types and knows nothing of
 //! HTTP, so that every other way into the node can call the same one.
 
-use std::num::{NonZeroU32, NonZeroUsize};
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kelva_base::clock::{Clock, Moment};
+use kelva_base::clock::{BootId, Clock, Moment};
 use kelva_base::id::{EquipmentId, PointId};
+use kelva_base::supervision::Pass;
 use kelva_faults::event::StoredEvent;
-use kelva_faults::reader::EventReader;
+use kelva_faults::reader::{EventReader, PageEnd};
 use kelva_faults::recorder::Monitor;
 use kelva_faults::store::StoreError;
-use kelva_points::command::{BootId, Commands};
+use kelva_points::command::Commands;
 use kelva_points::table::{LatestValues, Reading};
 use tokio::sync::{Mutex, Semaphore, watch};
 use tokio::task::spawn_blocking;
@@ -19,9 +20,11 @@ use tokio::time::timeout;
 
 use crate::answer::fault::{EventPage, FaultEvent, RuleAnswer};
 use crate::answer::point::{PointAnswer, PointPage};
-use crate::answer::recording::{EventLog, StoreTrouble};
+use crate::answer::recording::{EventLog, StoreCause, StoreTrouble};
 use crate::changes::Changes;
+use crate::command_count::CommandCount;
 use crate::event_id::EventId;
+use crate::footprint::{ApiFootprint, Taken};
 use crate::limits::Limits;
 use crate::place::Place;
 use crate::problem::{Code, Problem};
@@ -36,17 +39,27 @@ pub struct State {
     pub points: LatestValues,
     /// The fault events. Open it after the recorder has opened the file, and for the API alone.
     pub events: EventReader,
+    /// The number of the [entry](kelva_base::journal::append) in the journal with which this start of the node began, before
+    /// any recorder ran. Every event of this start has a higher number, whichever recorder found it, and no event of an
+    /// earlier start has. It stays the same when the API or a recorder is started again.
+    pub began: u64,
     /// Every fault rule that is recorded into the file of `events`.
     pub rules: Vec<WatchedRule>,
-    /// The way to the command path. Whoever starts the node runs the path, and goes on running it until
-    /// [`serve`](crate::serve()) has ended.
+    /// The way to the command path, by the [handle of this start](kelva_points::command::NodeCommands::for_part) of the
+    /// API. Whoever starts the node runs the path, and goes on running it until [`serve`](crate::serve()) has ended.
+    /// When it closes the fence of the handle, a command is refused and a release goes on.
     pub commands: Commands,
+    /// The other side of that fence. When it is closed, every connection and every stream ends at once and without a
+    /// word, also while whatever takes new connections hangs. Its client then asks the next API. Two end only with
+    /// the block of a worker: a request that blocks it, and a connection that was just taken when whatever takes them did.
+    pub pass: Pass,
     /// The run of the boot clock, the same as in the settings of the command path.
     pub boot: BootId,
-    /// How many commands the node takes in a minute, from all callers together.
-    /// [`COMMANDS_PER_MINUTE`](crate::COMMANDS_PER_MINUTE) unless the settings of the node say otherwise. A release
-    /// counts for none.
-    pub commands_per_minute: NonZeroU32,
+    /// The commands of the last minute, from all callers together, and how many the node takes. Whoever starts the API
+    /// again gives the next one a clone of the same count. A release counts for none.
+    pub command_count: CommandCount,
+    /// How much memory the API takes. Whoever starts the API again gives the next one a clone of the same count.
+    pub footprint: ApiFootprint,
 }
 
 /// A fault rule on a piece of equipment, with what says how it stands now. The monitor itself does not say
@@ -74,6 +87,8 @@ pub(crate) struct App {
     pub(crate) clock: Clock,
     pub(crate) points: LatestValues,
     pub(crate) events: EventStore,
+    /// Every event of this start of the node has a higher number than this.
+    pub(crate) began: u64,
     pub(crate) rules: Vec<WatchedRule>,
     pub(crate) changes: Changes,
     pub(crate) limits: Limits,
@@ -81,8 +96,13 @@ pub(crate) struct App {
     pub(crate) streams: Arc<Semaphore>,
     /// What the streams are told, once a second.
     pub(crate) news: News,
+    /// Good for as long as anybody is to be answered.
+    pub(crate) pass: Pass,
     /// True once the node stops.
     pub(crate) stopping: watch::Receiver<bool>,
+    pub(crate) footprint: ApiFootprint,
+    /// What all of this takes, for as long as anybody has it.
+    pub(crate) _taken: Taken,
 }
 
 /// Which entries of a list are asked for.
@@ -176,8 +196,7 @@ impl App {
         };
         Ok(EventPage {
             more,
-            // A page that is not full has no more after it otherwise.
-            ends_before_unreadable: more && found.events.len() < limit.get(),
+            ends_before_unreadable: found.end == PageEnd::Damage,
             newest: found.newest,
             events: found.events.iter().map(FaultEvent::new).collect(),
             event_log,
@@ -186,13 +205,13 @@ impl App {
     }
 
     /// Whether the event is of a session that runs. One of an earlier session says nothing about what a rule
-    /// says now.
+    /// says now, also when it is of [this start](Self::began) of the node.
     pub(crate) fn is_of_this_session(&self, stored: &StoredEvent) -> bool {
         let event = &stored.event;
         self.rules.iter().any(|watched| {
             watched.rule == event.subject.rule
                 && watched.equipment == event.subject.equipment
-                && watched.monitor.status().session == event.session
+                && watched.monitor.status().session == Some(event.session)
         })
     }
 }
@@ -240,8 +259,8 @@ impl EventStore {
             }
             Ok(Ok(Err(error))) => Err(NoAnswer::Trouble((&error).into())),
             // The question panicked.
-            Ok(Err(_)) => Err(NoAnswer::Trouble(StoreTrouble::Failed)),
-            Err(_) => Err(NoAnswer::Trouble(StoreTrouble::TookTooLong)),
+            Ok(Err(_)) => Err(NoAnswer::Trouble(StoreCause::Failed.into())),
+            Err(_) => Err(NoAnswer::Trouble(StoreCause::TookTooLong.into())),
         }
     }
 
@@ -262,28 +281,16 @@ impl From<NoAnswer> for StoreTrouble {
         match no_answer {
             NoAnswer::Trouble(trouble) => trouble,
             // For a question that is not for this event.
-            NoAnswer::Unreadable(_) => Self::Failed,
+            NoAnswer::Unreadable(_) => StoreCause::Failed.into(),
         }
     }
 }
 
 impl From<NoAnswer> for Problem {
     fn from(no_answer: NoAnswer) -> Self {
-        let trouble = match no_answer {
-            NoAnswer::Unreadable(sequence) => return Self::unreadable_event(sequence),
-            NoAnswer::Trouble(trouble) => trouble,
-        };
-        let why = match trouble {
-            StoreTrouble::Busy => "Something else keeps the file of the events busy.",
-            StoreTrouble::DiskFull => "The disk with the events is full.",
-            StoreTrouble::ReadOnly => "The file of the events may not be written to.",
-            StoreTrouble::Gone => "The file of the events is no longer at its place.",
-            StoreTrouble::WrongFile => {
-                "The file of the events is not one of this version of the node."
-            }
-            StoreTrouble::TookTooLong => "The store of the events did not answer in time.",
-            StoreTrouble::Failed => "The store of the events failed.",
-        };
-        Self::new(Code::EventsUnavailable, why)
+        match no_answer {
+            NoAnswer::Unreadable(sequence) => Self::unreadable_event(sequence),
+            NoAnswer::Trouble(trouble) => Self::new(Code::EventsUnavailable, trouble.words()),
+        }
     }
 }

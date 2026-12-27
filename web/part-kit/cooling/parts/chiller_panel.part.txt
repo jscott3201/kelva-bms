@@ -1,0 +1,21 @@
+partdown 2
+part "Chiller control panel" {
+  // The control cabinet in front, on two arms, with a blank screen and three buttons. The door faces -Y.
+  material "1018 steel"
+  color "#3b4650"
+  bought
+  sketch box_plan on xz(700) { box = rect(620, 860, corner: 14) }
+  box = extrude(box_plan, 230)
+  sketch door_plan on xz(926) { door = rect(590, 830, corner: 12) }
+  door = extrude(door_plan, 14)
+  sketch frame_plan on xz(938) { bezel = rect(390, 290, center: [0, 190], corner: 16) - rect(330, 230, center: [0, 190], corner: 6) }
+  bezel = extrude(frame_plan, 16)
+  sketch button_plan on xz(938) { buttons = repeat(circle(d: 46), at: [[-140, -30], [0, -30], [140, -30]]) }
+  buttons = extrude(button_plan, 18)
+  sketch vent_plan on xz(940) { vents = repeat(slot(from: [-190, 0], to: [190, 0], width: 14), at: row(from: [0, -330], to: [0, -200], count: 5)) }
+  vents = cut(vent_plan, depth: 10)
+  sketch hinge_plan on xz(930) { hinges = repeat(rect(20, 100, corner: 6), at: [[298, -260], [298, 260]]) }
+  hinges = extrude(hinge_plan, 18)
+  sketch arm_plan on xz(560) { arms = repeat(rect(60, 60), at: [[-180, -250], [180, -250]]) }
+  arms = extrude(arm_plan, 150)
+}

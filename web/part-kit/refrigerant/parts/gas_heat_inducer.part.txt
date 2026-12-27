@@ -1,0 +1,31 @@
+partdown 2
+part "Draft inducer" {
+  // The small blower that draws the burnt gas through the tubes and pushes it out of the flue.
+  material "1018 steel"
+  color "#566879"
+  bought
+  // The box that gathers the gas from the five tubes.
+  sketch box_plan on xz(430) { box = rect(316, 108, center: [0, 330], corner: 8) }
+  box = extrude(box_plan, 62)
+  sketch rim_plan on xz(430) { rim = rect(332, 124, center: [0, 330], corner: 10) }
+  rim = extrude(rim_plan, 6)
+  // The blower housing, a scroll with its outlet at the top.
+  sketch scroll_plan on xz(488) { scroll = circle(d: 190, center: [-20, 296]) + polygon([[-20, 296], [75, 296], [75, 412], [-10, 412]]) }
+  scroll = extrude(scroll_plan, 66)
+  sketch seam_plan on xz(516) { seam = circle(d: 204, center: [-20, 296]) + polygon([[-20, 296], [82, 296], [82, 412], [-16, 412]]) }
+  seam = extrude(seam_plan, 6)
+  // The motor with its cooling slots.
+  sketch motor_plan on xz(552) { motor = circle(d: 104, center: [-20, 296]) }
+  motor = extrude(motor_plan, 74)
+  sketch slot_plan on motor.end { slots = repeat(rect(8, 56, corner: 3), at: row(from: [-50, 296], to: [10, 296], count: 5)) }
+  slots = cut(slot_plan, depth: 5)
+  sketch foot_plan on xz(552) { feet = repeat(rect(150, 16, corner: 5), at: [[-20, 296]]) }
+  feet = extrude(foot_plan, 12)
+  // The flue, out of the top of the burner box.
+  sketch flange_plan on xy(406) { flange = rect(104, 80, center: [32, -521], corner: 6) }
+  flange = extrude(flange_plan, 8)
+  sketch flue_plan on xy(410) { flue = circle(d: 62, center: [32, -521]) }
+  flue = extrude(flue_plan, 150)
+  sketch hood_plan on xy(556) { hood = circle(d: 96, center: [32, -521]) }
+  hood = extrude(hood_plan, 10)
+}

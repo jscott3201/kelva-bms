@@ -1,12 +1,16 @@
 //! A file that the node takes, and how a test changes it.
 
 use std::fs;
-use std::path::PathBuf;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId};
-use kelva_node::configuration::{Configuration, Problem, Refused, check};
+use kelva_node::configuration::{At, Configuration, Finding, Place, Problem, Refused, check};
+
+use crate::made_up_zones::none;
+use crate::node_user::{self, Identity};
 
 /// The rule that this build runs, and its inputs.
 pub const RULE: &str = "AHU-0039";
@@ -40,6 +44,9 @@ pub fn good() -> String {
     let key = program_key();
     format!(
         r#"# A supply fan.
+[site]
+time_zone = "America/Chicago"
+
 [network]
 id = "{network}"
 interface = "192.0.2.10"
@@ -196,11 +203,11 @@ pub fn line_of(text: &str, needle: &str) -> usize {
 }
 
 pub fn accepted(text: &str) -> Configuration {
-    check(text.as_bytes()).unwrap_or_else(|refused| panic!("{refused}"))
+    check(text.as_bytes(), &none()).unwrap_or_else(|refused| panic!("{refused}"))
 }
 
 pub fn refused(text: &str) -> Refused {
-    match check(text.as_bytes()) {
+    match check(text.as_bytes(), &none()) {
         Ok(_) => panic!("the file is accepted"),
         Err(refused) => refused,
     }
@@ -213,14 +220,23 @@ pub fn name_of(problem: &Problem) -> String {
     name.into_iter().next().unwrap().to_owned()
 }
 
+/// The place of a finding, which is one in the file.
+pub fn place_of(finding: &Finding) -> &Place {
+    let At::File(place) = &finding.place else {
+        panic!("{finding}");
+    };
+    place
+}
+
 /// Every finding as its line, its key and the name of the problem.
 pub fn found(text: &str) -> Vec<(usize, String, String)> {
     let refused = refused(text);
     assert_eq!(refused.more, 0);
-    let findings = refused.findings.into_iter();
-    findings
-        .map(|it| (it.place.line, it.place.key, name_of(&it.problem)))
-        .collect()
+    let findings = refused.findings.iter().map(|it| {
+        let place = place_of(it);
+        (place.line, place.key.clone(), name_of(&it.problem))
+    });
+    findings.collect()
 }
 
 /// Asserts that this is all that is wrong with the file. Each is the first text in its line, the key and
@@ -244,8 +260,8 @@ pub fn assert_found_at(text: &str, expected: &[(usize, &str, &str)]) {
     assert_eq!(found, expected);
 }
 
-/// An empty folder that is gone when the test ends.
-pub struct Folder(pub PathBuf);
+/// An empty folder that is gone when the test ends, and which folder it is.
+pub struct Folder(pub PathBuf, pub Identity);
 
 impl Folder {
     pub fn new() -> Self {
@@ -254,9 +270,9 @@ impl Folder {
         let name = format!("kelva-node-{}-{number}", std::process::id());
         let path = std::env::temp_dir().join(name);
         // One that a killed test of an earlier process with this number left behind.
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        remove(&path);
+        let made = node_user::make_folder(&path);
+        Self(path, made)
     }
 
     pub fn at(&self, name: &str) -> PathBuf {
@@ -266,6 +282,69 @@ impl Folder {
 
 impl Drop for Folder {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        remove(&self.0);
     }
+}
+
+/// Removes the folder and what is in it, as far as this user can. A test may have taken the rights from a folder in
+/// it, which then cannot be emptied until they are given back. They are given back only when the first removal
+/// fails, whatever the reason: root lacks no right, but changes them too when it fails for another.
+fn remove(folder: &Path) {
+    if fs::remove_dir_all(folder).is_err() {
+        give_back(folder);
+        let _ = fs::remove_dir_all(folder);
+    }
+}
+
+/// Gives the owner every right to `folder` and to each folder in it. A link is not followed.
+fn give_back(folder: &Path) {
+    if !fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir()) {
+        return;
+    }
+    let _ = fs::set_permissions(folder, fs::Permissions::from_mode(0o700));
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        give_back(&entry.path());
+    }
+}
+
+/// The link is in a closed folder, so that it is still there when the rights are given back.
+#[test]
+fn a_folder_with_closed_folders_goes_and_what_its_link_leads_to_stays_as_it_is() {
+    let (folder, outside) = (Folder::new(), Folder::new());
+    let kept = outside.at("kept");
+    fs::create_dir(&kept).unwrap();
+    fs::write(kept.join("file"), "text").unwrap();
+    let closed = folder.at("closed");
+    fs::create_dir_all(closed.join("deeper")).unwrap();
+    fs::write(closed.join("deeper/file"), "text").unwrap();
+    symlink(&kept, closed.join("link")).unwrap();
+    for (path, mode) in [
+        (closed.join("deeper"), 0o000),
+        (closed, 0o000),
+        (kept.clone(), 0o500),
+    ] {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let gone = folder.0.clone();
+    drop(folder);
+    assert!(!gone.exists(), "{gone:?}");
+    let mode = fs::metadata(&kept).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o500);
+    assert_eq!(fs::read_to_string(kept.join("file")).unwrap(), "text");
+}
+
+/// The folder that holds the link is closed, so the link cannot be removed and is still there when the rights are
+/// given back.
+#[test]
+fn a_link_in_place_of_the_folder_changes_no_rights_of_what_it_leads_to() {
+    let (holder, outside) = (Folder::new(), Folder::new());
+    let kept = outside.at("kept");
+    fs::create_dir(&kept).unwrap();
+    symlink(&kept, holder.at("link")).unwrap();
+    for path in [&kept, &holder.0] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o500)).unwrap();
+    }
+    remove(&holder.at("link"));
+    let mode = fs::metadata(&kept).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o500);
 }

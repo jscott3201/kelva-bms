@@ -45,6 +45,77 @@ async fn a_claim_that_cannot_be_stored_is_refused_and_nothing_is_sent() {
     assert_eq!(site.sent(), (2, 0));
 }
 
+/// Another process that writes for longer than a command waits. The disk did not fail, so nothing is left alone after it.
+#[tokio::test(start_paused = true)]
+async fn a_claim_that_finds_the_store_busy_is_sent_nowhere_and_a_release_goes_ahead_without_the_store()
+ {
+    let (site, node) = Site::with_node().await;
+    let held = site.claim(&node, set("a", 20.0)).await;
+    let other = Connection::open(site.folder.file()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    site.wire.storage_fails(true);
+    let answer = site.write(&node, turn("b", true)).await;
+    let Outcome::Refused(why) = &answer.outcome else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(why.rule.code(), "storage_failed");
+    assert_eq!(why.try_again_in, Some(SECOND));
+    assert_eq!(answer.sent, Sent::No);
+    assert_eq!(node.commands.storage_error(), Some(StoreError::Busy));
+    // The wait is for that answer alone.
+    let kept = answer.claim.unwrap().id;
+    let kept = node.commands.claim(kept).await.unwrap().unwrap();
+    assert!(
+        matches!(&kept.outcome, Outcome::Refused(why) if why.try_again_in.is_none()),
+        "{kept:?}"
+    );
+    let over = site.release(&node, held.id).await.unwrap();
+    assert_eq!(over.state, ClaimState::Over(EndCause::Released));
+    assert!(!over.is_recorded);
+    assert_eq!(site.held().await, None);
+    assert_eq!(site.sent(), (1, 1));
+
+    // The next one is tried at once, and stores what waits with it.
+    other.execute_batch("ROLLBACK").unwrap();
+    let answer = site.write(&node, turn("b", true)).await;
+    assert_eq!(answer.outcome, Outcome::Applied);
+    assert_eq!(node.commands.storage_error(), None);
+    assert_eq!(site.sent(), (2, 1));
+    let rows = site.rows().into_iter();
+    let states: Vec<_> = rows.map(|[_, state, ..]| state).collect();
+    assert_eq!(states, ["over", "refused", "applied"]);
+}
+
+/// The ledger was as it should be at the start. A value that is held is let go all the same.
+#[tokio::test(start_paused = true)]
+async fn a_ledger_that_is_altered_while_the_node_runs_is_named_and_takes_no_new_claim() {
+    let (site, node) = Site::with_node().await;
+    let held = site.claim(&node, set("a", 20.0)).await;
+    let other = Connection::open(site.folder.file()).unwrap();
+    let alters = "ALTER TABLE points_claim RENAME COLUMN reason TO note";
+    other.execute_batch(alters).unwrap();
+    let answer = site.write(&node, turn("b", true)).await;
+    let Outcome::Refused(why) = &answer.outcome else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(why.rule.code(), "storage_failed");
+    assert_eq!(why.altered_table, Some("points_claim"));
+    assert_eq!(answer.sent, Sent::No);
+    // The name is for that answer alone, also while the ledger does not have the claim.
+    let id = answer.claim.as_ref().unwrap().id;
+    let kept = node.commands.claim(id).await.unwrap().unwrap();
+    assert!(
+        matches!(&kept.outcome, Outcome::Refused(why) if why.altered_table.is_none()),
+        "{kept:?}"
+    );
+    let altered = StoreError::OtherShape("points_claim");
+    assert_eq!(node.commands.storage_error(), Some(altered));
+    site.wire.storage_fails(true);
+    let over = site.release(&node, held.id).await.unwrap();
+    assert_eq!(over.state, ClaimState::Over(EndCause::Released));
+    assert_eq!(site.held().await, None);
+}
+
 /// From here on the last step of every change of the claims fails, after which nobody can know whether it is
 /// stored. SQLite looks only then at what such a reference points to.
 const FAIL_AT_THE_END: &str = "\

@@ -1,6 +1,7 @@
 //! The ledger on a real file.
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod busy_store;
 mod rows;
 mod slow_disk;
 
@@ -9,13 +10,13 @@ use std::path::PathBuf;
 use std::slice::from_ref;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::store::Writer as StoreWriter;
 
 use super::*;
 use crate::command::claim::{
-    Answered, Attempt, BootId, ClaimState, EndCause, Ending, Failed, Hold, Made, Refusal, Refused,
-    Sent, Slot,
+    Answered, Attempt, ClaimState, EndCause, Ending, Failed, Hold, Made, Refusal, Refused, Sent,
+    Slot, UnderWay,
 };
 use crate::command::level::Level;
 use crate::command::request::{AskedEnd, PersonName, WriteRequest, Writer};
@@ -92,6 +93,7 @@ fn claim(number: u8, point: u8) -> Claim {
         state: ClaimState::Pending,
         write: Attempt::none(Sent::Unknown),
         ending: None,
+        under_way: None,
         release: Attempt::none(Sent::No),
         release_tries: 0,
         over_at: None,
@@ -108,9 +110,182 @@ fn over(claim: Claim) -> Claim {
 }
 
 fn open(folder: &Folder) -> (Ledger, Vec<Claim>) {
-    let (ledger, open) = Ledger::open(&folder.store(), folder.1.clock()).unwrap();
+    let (ledger, open) =
+        Ledger::open(&folder.store(), folder.1.clock(), Heartbeat::default()).unwrap();
     assert_eq!(ledger.view().unreadable_claims(), []);
     (ledger, open.into_iter().map(|(claim, _)| claim).collect())
+}
+
+/// A claim that is over counts for as long as the disk does not have that.
+#[test]
+fn the_claims_take_as_much_more_as_there_are_and_as_their_texts_are_longer_and_hold_no_store() {
+    let folder = Folder::new();
+    let (ledger, _) = open(&folder);
+    let view = ledger.view();
+    let takes = view.footprint();
+    assert_eq!(takes.bytes(), 0);
+    view.show(&[claim(1, 1)], true);
+    let one = takes.bytes();
+    // The command path has the claim and room for the one before it, and the ledger shows a copy.
+    let sizes = 3 * size_of::<Claim>()..4 * size_of::<Claim>();
+    assert!(sizes.contains(&(one as usize)), "{one}");
+    view.show(&[claim(2, 2), claim(3, 3)], true);
+    assert_eq!(takes.bytes(), 3 * one);
+    let mut longer = claim(3, 3);
+    let mut takes_more = |change: fn(&mut Claim), more: u64| {
+        let before = takes.bytes();
+        change(&mut longer);
+        view.show(from_ref(&longer), true);
+        assert_eq!(takes.bytes(), before + more);
+    };
+    takes_more(|it| it.reason = FieldText::new("it is cold in here"), 8);
+    // The ledger has these for itself.
+    takes_more(|it| it.key = Some(RequestKey::new("key-34").unwrap()), 2);
+    takes_more(|it| it.hold.as_mut().unwrap().place.push_str(" up"), 2 * 3);
+    takes_more(|it| it.value = Value::Text(FieldText::new("auto")), 16 + 4);
+    let text = |it: &mut Claim| it.hold.as_mut().unwrap().sent = it.value.clone();
+    takes_more(text, 16 + 4);
+    let before = takes.bytes();
+    view.show(&[over(longer.clone())], false);
+    assert_eq!(takes.bytes(), before);
+    view.show(&[over(longer)], true);
+    assert_eq!(takes.bytes(), 2 * one);
+
+    let log = folder.0.join("node.db-wal");
+    assert!(log.exists());
+    drop((ledger, view));
+    assert!(!log.exists(), "whoever counts keeps the store open");
+    assert_eq!(takes.bytes(), 0);
+}
+
+/// A claim that is about to end, in which each of the 18 texts that it can have is this long.
+fn with_every_text(length: usize, outcome: fn(String) -> Outcome) -> Claim {
+    let raw = "x".repeat(length);
+    let (text, boot) = (FieldText::new(&raw), BootId::new(&raw).unwrap());
+    let (value, by) = (Value::Text(text.clone()), PersonName::new(&raw).unwrap());
+    let by = Writer::PersonAsNamed(by);
+    let attempt = Attempt {
+        answer: Some(Answered::Refused(raw.clone())),
+        before: Some(Slot::Holds(value.clone())),
+        after: Some(Slot::Holds(value.clone())),
+        ..Attempt::none(Sent::Yes)
+    };
+    let mut claim = claim(1, 1);
+    claim.made.boot = boot.clone();
+    claim.hold = claim.hold.map(|hold| Hold {
+        place: raw.clone(),
+        sent: value.clone(),
+        boot: boot.clone(),
+        ..hold
+    });
+    Claim {
+        key: Some(RequestKey::new(&raw).unwrap()),
+        writer: by.clone(),
+        value,
+        reason: text.clone(),
+        outcome: outcome(raw),
+        state: ClaimState::Ending {
+            is_abandoned: false,
+        },
+        write: attempt.clone(),
+        ending: Some(Ending {
+            cause: EndCause::Released,
+            at: UNIX_EPOCH,
+            by: Some(by),
+            reason: Some(text),
+        }),
+        under_way: Some(UnderWay::begins(boot, at(1))),
+        release: attempt,
+        ..claim
+    }
+}
+
+/// Where each text of a claim is that has [every one](with_every_text): the ten that count once, and the eight others.
+fn places(claim: &Claim) -> ([*const u8; 10], [*const u8; 8]) {
+    let text = |text: &FieldText| text.as_str().as_ptr();
+    let value = |value: &Value| match value {
+        Value::Text(it) => text(it),
+        other => panic!("{other:?}"),
+    };
+    let slot = |slot: &Option<Slot>| match slot {
+        Some(Slot::Holds(it)) => value(it),
+        other => panic!("{other:?}"),
+    };
+    let answer = |attempt: &Attempt| match &attempt.answer {
+        Some(Answered::Refused(it)) => it.as_ptr(),
+        other => panic!("{other:?}"),
+    };
+    let (Outcome::Refused(Refused { text: why, .. }) | Outcome::Failed(Failed { text: why, .. })) =
+        &claim.outcome
+    else {
+        panic!("{:?}", claim.outcome);
+    };
+    let (write, release) = (&claim.write, &claim.release);
+    let (hold, ending) = (claim.hold.as_ref().unwrap(), claim.ending.as_ref().unwrap());
+    let by = ending.by.as_ref().unwrap();
+    let shared = [
+        claim.writer.name().reveal_personal().as_ptr(),
+        value(&claim.value),
+        text(&claim.reason),
+        value(&hold.sent),
+        by.name().reveal_personal().as_ptr(),
+        text(ending.reason.as_ref().unwrap()),
+        slot(&write.before),
+        slot(&write.after),
+        slot(&release.before),
+        slot(&release.after),
+    ];
+    let cloned = [
+        claim.key.as_ref().unwrap().as_str().as_ptr(),
+        claim.made.boot.as_str().as_ptr(),
+        hold.place.as_ptr(),
+        hold.boot.as_str().as_ptr(),
+        claim.under_way.as_ref().unwrap().boot.as_str().as_ptr(),
+        why.as_ptr(),
+        answer(write),
+        answer(release),
+    ];
+    (shared, cloned)
+}
+
+#[test]
+fn every_text_of_a_claim_counts_and_the_ten_that_the_ledger_shares_with_the_command_path_count_once()
+ {
+    let folder = Folder::new();
+    let (ledger, _) = open(&folder);
+    let view = ledger.view();
+    let refused = |text| {
+        Outcome::Refused(Refused {
+            rule: Refusal::NotCommandable,
+            text,
+            try_again_in: None,
+            altered_table: None,
+        })
+    };
+    let failed = |text| {
+        Outcome::Failed(Failed {
+            cause: EndCause::WriteFailed,
+            text,
+        })
+    };
+    for outcome in [refused as fn(String) -> Outcome, failed] {
+        let [short, long] = [10, 60].map(|length| {
+            let held = with_every_text(length, outcome);
+            view.show(from_ref(&held), true);
+            let (shared, own) = places(&held);
+            let (shown, others) = places(&lock(&view.shown).claims[&held.id]);
+            assert_eq!(shared, shown);
+            assert!(own.iter().zip(&others).all(|(own, other)| own != other));
+            view.footprint().bytes()
+        });
+        // The command path and the ledger have eight more each.
+        assert_eq!(long - short, (10 + 2 * 8) * 50);
+    }
+}
+
+/// What `ledger` has of a claim, also of one that is over.
+fn look_up(ledger: &Ledger, id: ClaimId) -> Result<Option<Claim>, LedgerError> {
+    ledger.view().reader().unwrap().claim(id)
 }
 
 /// The connection of `ledger`, which no call uses.
@@ -142,7 +317,7 @@ async fn what_was_committed_is_there_after_a_crash_and_what_was_refused_is_not()
 
     let (mut ledger, found) = open(&folder);
     assert_eq!(found, [claim(1, 1)]);
-    assert_eq!(ledger.view().claim(claim(3, 2).id), Ok(None));
+    assert_eq!(look_up(&ledger, claim(3, 2).id), Ok(None));
     // One takes the place of the other in one step.
     let rows = vec![claim(2, 1), over(claim(1, 1))];
     ledger.commit(rows).await.unwrap();
@@ -158,6 +333,7 @@ async fn while_the_file_is_gone_no_claim_is_made_and_ends_are_kept_until_it_is_b
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
     ledger.commit(vec![claim(1, 1)]).await.unwrap();
+    let reader = ledger.view().reader().unwrap();
     let away = folder.0.join("away");
     fs::create_dir(&away).unwrap();
     let files = ["node.db", "node.db-wal", "node.db-shm"];
@@ -188,7 +364,7 @@ async fn while_the_file_is_gone_no_claim_is_made_and_ends_are_kept_until_it_is_b
     ledger.retry().await;
     assert_eq!(view.shown(claim(1, 1).id), None);
     assert_eq!(view.storage_error(), None);
-    assert_eq!(view.claim(claim(1, 1).id), Ok(Some(over(claim(1, 1)))));
+    assert_eq!(reader.claim(claim(1, 1).id), Ok(Some(over(claim(1, 1)))));
     drop(ledger);
     assert_eq!(open(&folder).1, []);
 }
@@ -226,7 +402,7 @@ async fn a_disk_that_is_full_refuses_claims_and_loses_no_end() {
     ledger.retry().await;
     drop(ledger);
     let (ledger, _) = open(&folder);
-    assert_eq!(ledger.view().claim(now.id), Ok(Some(now)));
+    assert_eq!(look_up(&ledger, now.id), Ok(Some(now)));
 }
 
 #[tokio::test]
@@ -278,7 +454,7 @@ async fn a_key_that_somebody_else_stored_meanwhile_keeps_a_claim_from_being_made
     let is_not_stored = matches!(refused, Err(ChangeError::NotStored(StoreError::Sqlite(_))));
     assert!(is_not_stored, "{refused:?}");
     for id in [second.id, claim(3, 3).id] {
-        assert_eq!(one.view().claim(id), Ok(None));
+        assert_eq!(look_up(&one, id), Ok(None));
     }
 }
 
@@ -334,6 +510,6 @@ async fn a_claim_of_which_nobody_knows_gives_its_key_back_whether_it_was_stored_
         let (mut ledger, found) = open(&folder);
         assert_eq!(found, from_ref(&again));
         assert_eq!(ledger.by_key(&key).await, Ok(Some(again)));
-        assert_eq!(ledger.view().claim(refused.id), Ok(Some(refused)));
+        assert_eq!(look_up(&ledger, refused.id), Ok(Some(refused)));
     }
 }

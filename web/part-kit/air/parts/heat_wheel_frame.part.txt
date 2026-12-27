@@ -1,0 +1,41 @@
+partdown 2
+part "Heat wheel frame" {
+  // Holds the wheel between two air streams, one above the other, with its drive. The shaft is the X axis.
+  material "1018 steel"
+  color "#7f8b95"
+  sketch web_plan on yz(-130) { web = rect(1000, 1100) - rect(986, 1086) }
+  web = extrude(web_plan, 260)
+  sketch front_plan on yz(-130) { sheet = rect(1000, 1100) - circle(d: 936) }
+  front = extrude(front_plan, 7)
+  sketch back_plan on yz(123) { sheet = rect(1000, 1100) - circle(d: 936) }
+  back = extrude(back_plan, 7)
+  // The ring that holds the brush seal round the wheel.
+  sketch seal_plan on yz(-137) { ring = circle(d: 968) - circle(d: 930) }
+  seal = extrude(seal_plan, 9)
+  // The beam that carries the shaft and parts the two streams: a channel on each side of the wheel.
+  sketch front_beam_plan on yz(-156) { beam = rect(1000, 64) }
+  front_beam = extrude(front_beam_plan, 28)
+  sketch front_groove_plan on yz(-144) { groove = rect(300, 40, center: [-270, 0]) + rect(300, 40, center: [270, 0]) }
+  front_groove = cut(front_groove_plan, depth: 14)
+  sketch back_beam_plan on yz(126) { beam = rect(1000, 64) }
+  back_beam = extrude(back_beam_plan, 30)
+  // Bearing blocks, each with two bolts and the end of the shaft.
+  sketch block_plan on yz(-186) { block = circle(d: 92) + rect(168, 34, center: [0, -20], corner: 6) }
+  front_block = extrude(block_plan, 34)
+  sketch back_block_plan on yz(152) { block = circle(d: 92) + rect(168, 34, center: [0, -20], corner: 6) }
+  back_block = extrude(back_block_plan, 34)
+  sketch shaft_plan on yz(-200) { shaft = circle(d: 38) }
+  shaft_end = extrude(shaft_plan, 20)
+  sketch bolt_plan on yz(-196) { bolts = repeat(ngon(6, across: 18), at: [[-68, -20], [68, -20]]) }
+  bolts = extrude(bolt_plan, 12)
+  // Gear motor in the lower corner, with a finned body and the wheel that drives the belt.
+  sketch motor_plan on yz(-262) { motor = circle(d: 86, center: [-424, -472]) }
+  motor = extrude(motor_plan, 100)
+  sketch fin_plan on yz(-250) { a = circle(d: 98, center: [-424, -472]) }
+  fin_a = extrude(fin_plan, 6)
+  fins = repeat(fin_a, count: 5, by: [14, 0, 0])
+  sketch gear_plan on yz(-172) { gear = rect(112, 112, center: [-424, -472], corner: 12) }
+  gear = extrude(gear_plan, 46)
+  sketch box_plan on yz(-226) { box = rect(46, 46, center: [-364, -472], corner: 5) }
+  motor_box = extrude(box_plan, 40)
+}

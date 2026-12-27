@@ -12,8 +12,8 @@ use kelva_points::text::FieldText;
 /// The stale-after time of every point made here: three missed refreshes at 5 s.
 pub const STALE_AFTER: Duration = Duration::from_secs(15);
 
-/// The boot counter of every table made here.
-pub const BOOT: u64 = 7;
+/// The number of the start of the node that every table made here is for.
+pub const START: u64 = 7;
 
 pub const SECOND: Duration = Duration::from_secs(1);
 
@@ -66,7 +66,7 @@ pub struct Table {
 impl Table {
     pub fn new(points: impl IntoIterator<Item = Point>) -> Self {
         let clock = SimulatedClock::starting_at(start());
-        let intake = Intake::new(points, clock.clock(), BOOT).unwrap();
+        let intake = Intake::new(points, clock.clock(), START).unwrap();
         let latest = intake.latest_values();
         Self {
             clock,

@@ -1,0 +1,21 @@
+partdown 2
+part "Water differential pressure sensor" {
+  // A transmitter that compares the pressure of two pipes. It hangs on a wall at +Y; the screen is blank and faces -Y.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#3b4650"
+  bought
+  sketch box_plan on xz(-40) { box = rect(150, 120, center: [0, 70], corner: 18) }
+  box = extrude(box_plan, 76)
+  sketch cover_plan on xz(34) { cover = rect(138, 108, center: [0, 70], corner: 15) }
+  cover = extrude(cover_plan, 14)
+  sketch bezel_plan on xz(46) { bezel = rect(92, 48, center: [0, 84], corner: 6) - rect(78, 34, center: [0, 84], corner: 3) }
+  bezel = extrude(bezel_plan, 6)
+  sketch button_plan on xz(46) { buttons = repeat(circle(d: 12), at: [[-24, 38], [0, 38], [24, 38]]) }
+  buttons = extrude(button_plan, 6)
+  sketch cell_plan on yz(-50) { cell = circle(d: 66, center: [0, -22]) }
+  cell = extrude(cell_plan, 100)
+  sketch plate_plan on xz(-52) { plate = rect(210, 150, center: [0, 60], corner: 14) - repeat(circle(d: 12), at: [[-92, 60], [92, 60]]) }
+  plate = extrude(plate_plan, 14)
+  sketch gland_plan on yz(74) { gland = ngon(6, across: 30, center: [0, 100]) }
+  gland = extrude(gland_plan, 26)
+}

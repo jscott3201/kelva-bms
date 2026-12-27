@@ -1,0 +1,16 @@
+partdown 2
+part "Flow meter body" {
+  // The measuring pipe with a flange at both ends. The pipe is the X axis and water flows toward +X.
+  material "1018 steel"
+  color "#8b97a1"
+  bought
+  sketch half_plan on xz { half = polygon([[-200, 100], [-200, 160], [-176, 160], [-176, 114], [-122, 114], [-112, 150], [112, 150], [122, 114], [176, 114], [176, 160], [200, 160], [200, 100]]) }
+  half = revolve(half_plan, axis: x)
+  sketch bolt_plan on yz(-216) { bolts = repeat(ngon(6, across: 24), at: ring(center: [0, 0], d: 276, count: 8, start: 22.5 deg)) }
+  bolts = extrude(bolt_plan, 54)
+  sketch far_bolt_plan on yz(162) { bolts = repeat(ngon(6, across: 24), at: ring(center: [0, 0], d: 276, count: 8, start: 22.5 deg)) }
+  far_bolts = extrude(far_bolt_plan, 54)
+  // A plain plate for the maker's data.
+  sketch plate_plan on xz(144) { plate = rect(130, 56) }
+  plate = extrude(plate_plan, 10)
+}

@@ -1,15 +1,20 @@
 //! A restart of the node, and what is known after it.
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::Path;
 
-use kelva_faults::event::Evaluated;
-use kelva_faults::recorder::{Now, Recorder, Unknown};
+use kelva_base::clock::trust::SimulatedTrust;
+use kelva_base::supervision::Heartbeat;
+use kelva_faults::event::{Evaluated, StoredEvent};
+use kelva_faults::reader::EventReader;
+use kelva_faults::recorder::{Now, Unknown};
 use kelva_runtime::frame::{Answer, HoldCause, NotEvaluated};
-use kelva_runtime::scan::ScanThread;
-use kelva_runtime::sink::{FrameSink, frame_queue};
+use kelva_runtime::scan::ScanPool;
+use kelva_runtime::sink::FrameSink;
+use rusqlite::Connection;
 
-use crate::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, rule, start, warming};
+use crate::fan::{Fan, Folder, PERIOD, RESTARTED, STATUS, equipment, start, warming};
 use crate::support::{record, start as start_recording, stored, wait_until};
 
 #[test]
@@ -36,9 +41,10 @@ fn the_events_survive_a_restart_and_the_numbers_go_on() {
             (3, 1),
             (4, 1),
             (5, 1),
-            (6, 2),
+            // The stop has one between them.
             (7, 2),
-            (8, 2)
+            (8, 2),
+            (9, 2)
         ]
     );
 }
@@ -118,7 +124,7 @@ fn after_a_restart_the_last_event_is_not_what_the_rule_says_now() {
     let monitor = recording.monitor();
     let status = monitor.status();
     assert_eq!(status.now, Now::Unknown(Unknown::NoFrameYet));
-    assert_eq!(status.session, 2);
+    assert_eq!(status.session, Some(2));
 
     let mut fan = Fan::new();
     queue.deliver(fan.frame_as_is());
@@ -128,52 +134,73 @@ fn after_a_restart_the_last_event_is_not_what_the_rule_says_now() {
     assert_eq!(monitor.status().now, Now::Unknown(Unknown::Ended));
 }
 
+/// The recorder has stopped in order, or the power has gone. The rule is clear for a long time after its last event, and
+/// says nothing new meanwhile.
 #[test]
-fn when_a_rule_last_gave_an_answer_is_known_after_a_restart_and_never_newer_than_it_was() {
-    let folder = Folder::new();
-    let mut fan = Fan::new();
-    let mut frames = fan.until_clear();
-    // It is clear for a long time after the event that says so.
-    frames.extend(fan.frames(1000, false, false));
-    record(&folder.file(), &frames, fan.clock());
-    let became_clear = start() + PERIOD * 4;
-    let last = stored(&folder.file()).pop().unwrap().event;
-    let known = Evaluated {
-        last: Some(became_clear),
-        not_since: None,
-    };
-    assert_eq!((last.read_at, last.evaluated), (became_clear, known));
-
-    // An hour later the node is back and the rule warms up. Twice.
-    for restart in 1..=2 {
-        fan.clock.advance(PERIOD * 720);
-        let mut again = Fan::new();
-        again.clock.set_civil(fan.clock().now().civil());
-        let first = again.frame_as_is();
-        let (queue, frames) = frame_queue(ROOM);
-        let recorder = Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap();
-        let recording = recorder.start(frames, again.clock()).unwrap();
-        let before_any_frame = recording.monitor().status().evaluated;
-        assert_eq!(before_any_frame.last, Some(became_clear));
+fn when_a_rule_last_gave_an_answer_is_known_exactly_after_a_stop_and_never_newer_than_it_was_after_a_kill()
+ {
+    for is_killed in [false, true] {
+        let (folder, left) = (Folder::new(), Folder::new());
+        let mut fan = Fan::new();
+        let mut frames = fan.until_clear();
+        frames.extend(fan.frames(1000, false, false));
+        let (mut queue, recording) = start_recording(&folder.file(), equipment(1), fan.clock());
+        let last_frame = frames.last().unwrap().read_at.civil();
+        for frame in frames {
+            queue.deliver(frame);
+        }
+        let monitor = recording.monitor();
+        wait_until(|| monitor.status().evaluated.last == Some(last_frame));
+        wait_until(|| stored(&folder.file()).len() == 3);
+        if is_killed {
+            as_after_a_power_cut(&folder.file(), &left.file());
+        }
         drop(queue);
         let _ = recording.stop().unwrap();
+        let file = if is_killed {
+            left.file()
+        } else {
+            folder.file()
+        };
 
-        record(&folder.file(), std::slice::from_ref(&first), again.clock());
-        let event = stored(&folder.file()).pop().unwrap().event;
-        assert!(matches!(
-            event.answer,
-            Answer::NotEvaluated(NotEvaluated::NotRunning(_))
-        ));
-        assert_eq!(event.evaluated.last, Some(became_clear));
-        // The second restart finds a rule that had no answer, and that goes on.
-        let not_since = event.evaluated.not_since.unwrap();
-        let since_first = first
-            .read_at
-            .civil()
-            .duration_since(not_since)
-            .unwrap()
-            .as_secs();
-        assert_eq!(since_first, (restart - 1) * 3600);
+        let became_clear = start() + PERIOD * 4;
+        let last = stored(&file).pop().unwrap().event;
+        assert_eq!(
+            (last.read_at, last.evaluated.last),
+            (became_clear, Some(became_clear))
+        );
+        let known = if is_killed { became_clear } else { last_frame };
+
+        // An hour later the node is back and the rule warms up. Twice.
+        for restart in 1..=2 {
+            fan.clock.advance(PERIOD * 720);
+            let mut again = Fan::new();
+            again.clock.set_civil(fan.clock().now().civil());
+            let first = again.frame_as_is();
+            // One more start, and it stops before a frame comes.
+            let (queue, recording) = start_recording(&file, equipment(1), again.clock());
+            let before_any_frame = recording.monitor().status().evaluated;
+            assert_eq!(before_any_frame.last, Some(known));
+            drop(queue);
+            let _ = recording.stop().unwrap();
+
+            record(&file, std::slice::from_ref(&first), again.clock());
+            let event = stored(&file).pop().unwrap().event;
+            assert!(matches!(
+                event.answer,
+                Answer::NotEvaluated(NotEvaluated::NotRunning(_))
+            ));
+            assert_eq!(event.evaluated.last, Some(known));
+            // The second restart finds a rule that had no answer, and that goes on.
+            let not_since = event.evaluated.not_since.unwrap();
+            let since_first = first
+                .read_at
+                .civil()
+                .duration_since(not_since)
+                .unwrap()
+                .as_secs();
+            assert_eq!(since_first, (restart - 1) * 3600);
+        }
     }
 }
 
@@ -224,7 +251,10 @@ fn a_node_that_stops_in_order_stores_the_last_frame_and_shows_no_answer_after_it
     let clock = fan.clock();
     let (queue, recording) = start_recording(&folder.file(), equipment(1), clock.clone());
     let monitor = recording.monitor();
-    let scan = ScanThread::start(fan.instance, fan.latest, clock, queue).unwrap();
+    let (one, trust) = (NonZeroUsize::MIN, SimulatedTrust::untrusted().trust());
+    let scan = ScanPool::start(one, &fan.latest, &clock, &trust, Heartbeat::default);
+    let mut scan = scan.unwrap();
+    scan.add(equipment(1), fan.instance, queue).unwrap();
     wait_until(|| matches!(monitor.status().now, Now::Says { .. }));
 
     scan.stop().unwrap();
@@ -234,4 +264,45 @@ fn a_node_that_stops_in_order_stores_the_last_frame_and_shows_no_answer_after_it
     assert_eq!(events.len(), 1);
     let expected = warming(STATUS, HoldCause::NeverRead);
     assert_eq!(events[0].event.answer, expected);
+}
+
+/// Somebody took the row of state away by hand, so the next session has the number of the first one again.
+#[test]
+fn sessions_that_begin_at_1_again_lose_no_event_and_whoever_reads_gets_each_of_them_in_order() {
+    let folder = Folder::new();
+    let file = folder.file();
+    for _ in 0..2 {
+        let mut fan = Fan::new();
+        record(&file, &fan.trip_and_clear(), fan.clock());
+    }
+    let before = stored(&file);
+    let reader = EventReader::open(&file).unwrap();
+    let last = before.last().unwrap().sequence;
+    let other = Connection::open(&file).unwrap();
+    other
+        .execute_batch("DELETE FROM faults_newest_event")
+        .unwrap();
+
+    // The same frames once more, with the same due times as those of the first session.
+    let mut fan = Fan::new();
+    record(&file, &fan.trip_and_clear(), fan.clock());
+    let after = stored(&file);
+    assert_eq!(after[..before.len()], before);
+    let session = |stored: &StoredEvent| stored.event.session;
+    let new = &after[before.len()..];
+    let first = &before[..before.len() / 2];
+    assert_eq!((new.len(), session(&new[0])), (first.len(), 1));
+    assert_eq!(session(before.last().unwrap()), 2);
+    for (new, first) in new.iter().zip(first) {
+        let place = |stored: &StoredEvent| (session(stored), stored.event.due);
+        assert_eq!(place(new), place(first));
+        // The stop before it has one more.
+        assert_eq!(new.sequence, first.sequence + last + 1);
+    }
+    // Nobody knows any more when the rule was evaluated before.
+    assert_eq!(new[0].event.evaluated.last, None);
+    // Whoever was at the end gets the new ones and nothing else, and the newest of all is the last of them.
+    let page = reader.after(last, NonZeroUsize::MAX).unwrap();
+    assert_eq!(page.events, new);
+    assert_eq!(reader.latest().unwrap(), new[new.len() - 1..]);
 }

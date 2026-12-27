@@ -10,9 +10,9 @@ use serde_json::{Value as Json, json};
 use tokio::sync::OwnedMutexGuard;
 use tokio::time::{Instant, advance, sleep, sleep_until, timeout};
 
-use super::going_on::{ids, missed, with_many_events};
+use super::going_on::{events_up_to, ids, missed, with_many_events};
 use super::shown;
-use crate::answer::recording::StoreTrouble;
+use crate::answer::recording::StoreCause;
 use crate::limits::Limits;
 use crate::tests::support::*;
 
@@ -22,7 +22,15 @@ pub(super) fn two_ticks() -> Duration {
 }
 
 fn unavailable(cause: &str) -> Json {
-    json!({"is": "unavailable", "cause": cause})
+    json!({"is": "unavailable", "cause": cause, "table": null})
+}
+
+/// Another life of the node, with the numbers of [`Site::until_clear`] for other events.
+pub(super) fn an_hour_later() -> Site {
+    let mut site = Site::new();
+    site.clock.advance(Duration::from_secs(3600));
+    site.until_clear();
+    site
 }
 
 /// The next message with this name, whatever comes before it.
@@ -203,8 +211,8 @@ async fn one_that_begins_with_now_while_the_store_hangs_misses_nothing_from_then
 }
 
 #[tokio::test(start_paused = true)]
-async fn one_that_begins_before_the_first_answer_of_the_store_misses_nothing_of_this_session() {
-    // More of them than one look back takes, and those of an earlier session before them.
+async fn one_that_begins_before_the_first_answer_of_the_store_misses_nothing_of_this_start() {
+    // More of them than a page takes, and those of an earlier start before them.
     let (site, earlier) = with_many_events();
     let mut site = site.restart();
     for number in 0..120 {
@@ -229,15 +237,110 @@ async fn one_that_begins_before_the_first_answer_of_the_store_misses_nothing_of_
     let readable = next_of(&mut tap, "event_log").await;
     assert_eq!(readable.data["event_log"], json!({"is": "all_stored"}));
     // It gets the events up to this one now, and can tell when it has them.
-    let newest = crate::place::newest(&site.reader()).unwrap();
+    let newest = site.reader().newest().unwrap();
     assert_eq!(readable.data["newest"], newest);
     // From here on the client has a place to come back to.
     let place = readable.id.unwrap();
     assert!(place.starts_with(&format!("{earlier}.1.")), "{place}");
     let said = of_events(listen(&mut tap, Duration::from_secs(20)).await);
-    let all: Vec<u64> = (earlier + 1..=newest).collect();
+    // The first one is the entry of the stop.
+    let all: Vec<u64> = (earlier + 2..=newest).collect();
     assert!(all.len() > 200);
     assert_eq!(numbers(&said), all);
+}
+
+/// Opens a stream before the store has answered anything, does `act`, and lets the store go on. Gives the number of each event
+/// that the stream tells of then, with its session.
+async fn told_from_the_start(site: &mut Site, act: impl FnOnce(&mut Site)) -> Vec<(u64, u64)> {
+    let api = Api::new(site);
+    let hanging = api.app.events.hang().await;
+    let mut tap = Tap::open(&api, None).await;
+    let snapshot = tap.next().await.unwrap();
+    assert_eq!(
+        (&snapshot.id, &snapshot.data["newest"]),
+        (&None, &Json::Null)
+    );
+    act(site);
+    drop(hanging);
+    let readable = next_of(&mut tap, "event_log").await;
+    assert_eq!(readable.data["event_log"], json!({"is": "all_stored"}));
+    let said = of_events(listen(&mut tap, Duration::from_secs(20)).await);
+    let session = |said: &Said| said.data["event"]["session"].as_u64().unwrap();
+    let sessions: Vec<_> = said.iter().map(session).collect();
+    numbers(&said).into_iter().zip(sessions).collect()
+}
+
+/// An event waits for the disk when the recorder is replaced for the first time, and the next one stores it.
+#[tokio::test(start_paused = true)]
+async fn one_that_begins_before_the_first_answer_misses_no_event_of_a_recorder_that_was_replaced() {
+    for replacements in [1, 2] {
+        let mut site = Site::new();
+        site.until_clear();
+        let mut site = site.restart();
+        site.until_clear();
+        let told = told_from_the_start(&mut site, |site| {
+            site.let_storing_fail(true);
+            site.until_fault_waits();
+            site.let_storing_fail(false);
+            for _ in 0..replacements {
+                site.replace_the_recorder();
+                // The first frame of each is an event.
+                site.frame_as_is();
+            }
+        });
+        // The first four are of the start of the node before this one, with the entry of its stop.
+        let mut expected = vec![(5, 2), (6, 2), (7, 2), (8, 2)];
+        expected.extend((1..=replacements).map(|it| (8 + it, 2 + it)));
+        assert_eq!(told.await, expected);
+        assert_eq!(site.status().session, Some(2 + replacements));
+    }
+}
+
+/// Without the row of the newest event the sessions begin at 1 again.
+#[tokio::test(start_paused = true)]
+async fn one_that_begins_before_the_first_answer_gets_no_event_of_an_earlier_start_with_its_session()
+ {
+    let mut site = Site::new();
+    site.until_clear();
+    site.change_by_hand("DELETE FROM faults_newest_event");
+    let mut site = site.restart();
+    assert_eq!(site.status().session, Some(1));
+    let told = told_from_the_start(&mut site, Site::until_clear).await;
+    assert_eq!(told, [(4, 1), (5, 1), (6, 1)]);
+}
+
+/// Another program holds the store while the node starts, so its recorder does not know its session.
+#[tokio::test(start_paused = true)]
+async fn one_that_begins_before_any_session_is_known_gets_all_events_from_this_start_on_and_no_other()
+ {
+    for is_replaced in [false, true] {
+        let mut site = Site::new();
+        site.until_clear();
+        site.refuse_the_next_recorder();
+        let mut site = site.restart();
+        let api = Api::new(&site);
+        let hanging = api.app.events.hang().await;
+        let mut tap = Tap::open(&api, None).await;
+        tap.expect("snapshot").await;
+        site.frame_unstored();
+        if is_replaced {
+            site.replace_the_recorder();
+            site.frame_unstored();
+        }
+        assert_eq!(site.status().session, None);
+        drop(hanging);
+        let readable = next_of(&mut tap, "event_log").await;
+        assert!(readable.id.unwrap().starts_with("3.1."));
+        let said = listen(&mut tap, Duration::from_secs(5)).await;
+        assert!(said.iter().all(|said| said.event != "fault_event"));
+
+        site.take_the_recorder();
+        let events = if is_replaced { 5 } else { 4 };
+        site.wait_for_events(events);
+        let mut said = listen(&mut tap, Duration::from_secs(5)).await;
+        said.retain(|said| said.event == "fault_event");
+        assert_eq!(numbers(&said), Vec::from_iter(4..=events));
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -265,8 +368,8 @@ async fn an_id_that_nobody_knows_is_found_out_when_the_store_is_back() {
 #[tokio::test(start_paused = true)]
 async fn a_trouble_is_from_when_the_store_was_asked_or_from_the_end_of_its_time() {
     for (cause, after) in [
-        (StoreTrouble::Failed, Duration::ZERO),
-        (StoreTrouble::TookTooLong, Limits::default().store_time),
+        (StoreCause::Failed, Duration::ZERO),
+        (StoreCause::TookTooLong, Limits::default().store_time),
     ] {
         let mut site = Site::new();
         site.until_clear();
@@ -276,9 +379,8 @@ async fn a_trouble_is_from_when_the_store_was_asked_or_from_the_end_of_its_time(
         let expected = Instant::now() + Duration::from_millis(500) + after;
         let mut hanging = api.app.events.hang().await;
         sleep(Duration::from_secs(1)).await;
-        if cause == StoreTrouble::Failed {
-            let gone = "ALTER TABLE faults_event RENAME TO away";
-            site.sqlite().execute(gone, []).unwrap();
+        if cause == StoreCause::Failed {
+            site.change_by_hand("DROP TABLE base_journal");
             sleep(Duration::from_secs(5)).await;
             drop(hanging);
             // It stands in the line behind that question, so the next one has no answer yet.
@@ -290,7 +392,7 @@ async fn a_trouble_is_from_when_the_store_was_asked_or_from_the_end_of_its_time(
         let mut log = api.app.news.log.clone();
         let log = log.wait_for(|log| log.trouble.is_some()).await.unwrap();
         let trouble = log.trouble.unwrap();
-        assert_eq!(trouble.cause, cause);
+        assert_eq!(trouble.cause, cause.into());
         assert!(expected.elapsed() > Duration::from_secs(5));
         // As exact as a timer is.
         let first = expected.checked_sub(Duration::from_millis(10)).unwrap();
@@ -362,8 +464,7 @@ async fn a_store_that_is_in_trouble_again_right_after_a_reset_is_told_at_the_nex
 
         let mut hanging = None;
         if cause == "failed" {
-            let gone = "ALTER TABLE faults_event RENAME TO away";
-            site.sqlite().execute(gone, []).unwrap();
+            site.change_by_hand("DROP TABLE base_journal");
         } else {
             hanging = Some(api.app.events.hang().await);
         }
@@ -382,20 +483,22 @@ async fn a_store_that_is_broken_is_no_reason_to_have_no_stream() {
     let mut api = Api::new(&site);
     let last_id = ids(&mut api).await.swap_remove(1);
     let rename = |from: &str, to: &str| {
-        let rename = format!("ALTER TABLE {from} RENAME TO {to}");
-        site.sqlite().execute(&rename, []).unwrap();
+        site.change_by_hand(&format!("ALTER TABLE {from} RENAME TO {to}"));
     };
-    rename("faults_event", "away");
+    rename("base_journal_subject", "away");
     sleep(Duration::from_secs(2)).await;
     let mut follower = Follower::open(&mut api, Some(&last_id)).await;
     let snapshot = follower.expect("snapshot").await;
-    assert_eq!(snapshot["event_log"], unavailable("failed"));
+    // The table is there by another name, and with the index of the node's.
+    let table = "base_journal_subject";
+    let altered = json!({"is": "unavailable", "cause": "wrong_file", "table": table});
+    assert_eq!(snapshot["event_log"], altered);
     assert_eq!(snapshot["last_events"], Json::Null);
     site.take(COUNTER, Value::Number(1.0));
     follower.expect("changes").await;
     follower.expect("heartbeat").await;
 
-    rename("away", "faults_event");
+    rename("away", "base_journal_subject");
     let readable = follower.expect("event_log").await;
     assert_eq!(readable["event_log"], json!({"is": "all_stored"}));
     let event = follower.expect("fault_event").await;
@@ -409,10 +512,11 @@ async fn with_much_to_catch_up_on_a_change_comes_as_fast_as_ever_and_no_event_is
     let mut tap = Tap::open(&api, Some("0")).await;
     tap.expect("snapshot").await;
     let began = Instant::now();
+    let all: Vec<u64> = events_up_to(count).collect();
     let mut events = Vec::new();
     let mut number = 0.0;
     let mut changed = None;
-    while events.len() < usize::try_from(count).unwrap() {
+    while events.len() < all.len() {
         let since = changed.get_or_insert_with(|| {
             number += 1.0;
             site.take(COUNTER, Value::Number(number));
@@ -433,7 +537,6 @@ async fn with_much_to_catch_up_on_a_change_comes_as_fast_as_ever_and_no_event_is
         // A client that takes its time with each one.
         sleep(Duration::from_millis(150)).await;
     }
-    let all: Vec<u64> = (1..=count).collect();
     assert_eq!(events, all);
     assert!(began.elapsed() > Duration::from_secs(30));
     assert!(number > 25.0, "{number}");
@@ -541,8 +644,7 @@ async fn when_events_go_missing_under_a_stream_it_begins_again() {
     let mut api = Api::new(&site);
     let mut follower = Follower::open(&mut api, None).await;
     follower.expect("snapshot").await;
-    let delete = "DELETE FROM faults_event WHERE sequence > 1";
-    site.sqlite().execute(delete, []).unwrap();
+    site.go_back_to(1);
     assert_eq!(until_reset(&mut follower).await, 1);
     assert!(follower.last_id.unwrap().starts_with("1."));
 }
@@ -555,8 +657,7 @@ async fn other_events_with_the_same_numbers_are_noticed_without_a_new_one() {
     let mut follower = Follower::open(&mut api, None).await;
     follower.expect("snapshot").await;
     let before = follower.last_id.clone();
-    let replace = "UPDATE faults_event SET read_utc_us = read_utc_us + 1";
-    site.sqlite().execute(replace, []).unwrap();
+    site.replace("true", &an_hour_later());
     assert_eq!(until_reset(&mut follower).await, 3);
     assert_ne!(follower.last_id, before);
 }

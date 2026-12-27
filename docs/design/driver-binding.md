@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue AIO-8. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 with all six decisions answered. Design only; nothing here is built or tested. Linear issue AIO-8. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with “Many devices on one BACnet network” (AIO-585), which also states how moved devices are handled until AIO-768. Amended on 2026-12-20 by the priority array pass (AIO-780: the write models), and on 2026-12-21 after its cross-note pass: the on-site test write passes when the release reaches what the array resolves to, and is not offered where another holder has the Operator slot (AIO-817). Amended on 2026-12-21 (owner, AIO-317): the first release reads Modbus over TCP and writes nothing to it; “Modbus” states what makes it read only, how answers are checked and how a wrong decode is caught. Amended on 2026-12-23 (owner, AIO-8, AIO-312, AIO-864): driver plugins run in a separate locked process and have their own note, [driver-plugins.md](driver-plugins.md); BACnet and Modbus stay compiled in on a shared base; a device profile can be shared as one file at v0.11.1. Amended on 2026-12-23 (design lead, AIO-317) after a check against rusty-modbus `dev` 28d8ce3: “Modbus” gains the scale register, the not-available value, required orders, the split of a refused group, a limit on stray answers and the rules for later writes, and “What Kelva needs from rusty-modbus” is the one list of its needs.
 
 ## Summary and recommendation
 
@@ -11,15 +11,15 @@ Driver binding is the layer between field protocols and everything else on a Kel
 The recommended design, in eight points:
 
 1. **One shape for every protocol.** Network, device, point. Each level has a status and a health record. BACnet, Haystack and Modbus drivers fill the same tables and speak the same contract.
-2. **Thin drivers over the existing stacks.** `rusty-bacnet` already has discovery, point inventory, a COV and polling hub, request limits and guarded writes in its `bacnet-ops` crate. The BACnet driver is an adapter, not a new stack. Modbus needs more: register maps, typed decoding and a poll scheduler do not exist yet.
+2. **Thin drivers over the existing stacks.** `rusty-bacnet` already has discovery, point inventory, a COV and polling hub, request limits and guarded writes in its `bacnet-ops` crate. The BACnet driver is an adapter, not a new stack. Modbus needs more: the stack decodes registers and groups reads, and the register maps and the poll scheduler are ours to write.
 3. **A point is a stable id, not an address.** Bindings, history, alarms and grants name the point id. The protocol address is a column that can change without breaking anything that refers to the point.
 4. **Import is not enable.** A scan records what a device offered, and each imported point gets its stable id at import. A point is read only after it is enabled, and commanded only after command authority’s own gates.
 5. **COV where the device takes it, polling where it does not, and a check read either way.** A subscribed point that says nothing is not proof that its value is unchanged, so every subscribed point is also read on a slow cycle.
 6. **Every value carries its quality and age.** No consumer ever receives a bare number. A value that cannot be trusted is marked, never replaced.
 7. **Drivers cannot write on their own.** Only command authority holds the write half of a driver. The hot path for values never touches the semantic model.
-8. **A polite second client.** Beside an existing BMS the node paces its requests per device and per network, takes few COV subscription slots, never changes device configuration and stays off MS/TP trunks in the first release.
+8. **A polite second client.** Beside an existing BMS the node paces its requests per device and per network, takes few COV subscription slots, never changes device configuration except by a person's device action or engineering write that is enabled for that device, and stays off MS/TP trunks in the first release.
 
-The owner answered the note’s six questions on 2026-12-19, each as recommended at the time; the fourth was changed that evening. The sixth answer also asks that the node’s own drivers be designed around sandboxed plugins, which is the section on driver plugins.
+The owner answered the note’s six questions on 2026-12-19, each as recommended at the time; the fourth was changed that evening. The sixth answer also asks that the node’s own drivers be designed around sandboxed plugins, which “Driver plugins” and [driver-plugins.md](driver-plugins.md) carry on.
 
 ## Decisions this note respects, and its scope
 
@@ -61,7 +61,7 @@ Every driver implements one trait with two halves. The read half is held by the 
 | `health()` | read | The network’s and each device’s current status and counters |
 | `apply(claim)` | write | Carries out one approved write and reads it back. Called only by command authority |
 | `release(claim)` | write | Ends one write by the protocol’s checked procedure. Called only by command authority |
-| `inspect(point)` | write | Reads who holds the point now: the BACnet priority slots, the Haystack write levels, or the Modbus register |
+| `inspect(point)` | write | Reads who holds the point now: the BACnet priority slots with Relinquish\_Default and, where the device reports them, each slot’s writer; the Haystack write levels with their writer; or the Modbus register. Command authority turns the answer into the point’s priority array (AIO-780) |
 
 A driver never decides whether a write is allowed, never retries a write that timed out, and never keeps a value it could not read. Those rules come from command authority and are repeated here because the driver is where they are enforced last.
 
@@ -70,76 +70,26 @@ A driver never decides whether a write is allowed, never retries a write that ti
 | Driver | Library, as read | What the driver adds |
 | --- | --- | --- |
 | BACnet | `bacnet-ops` 0.16.0: Who-Is by scope, router discovery, `Device::inventory`, the watch hub, request limits, `write`, `relinquish`, `priority_array`, `preview_write` | Mapping to point ids, poll classes, the check read, health roll-up |
-| Haystack | `rusty-haystack-core` and `rusty-haystack-client` 0.10.1: reads, watches (per its review; point writes were not checked), `pointWrite`, SCRAM, HTTP Basic and mTLS | Reconnect, watch renewal and retry, which the client leaves to its caller |
-| Modbus | `rusty-modbus-client` 0.1.1 and `rusty-modbus-pool`: typed function codes, pipelining, pooled connections with idle health checks | Register maps, typed decoding, poll grouping. None of these exist in the library today |
+| Haystack | `rusty-haystack-core` and `rusty-haystack-client` 0.10.1: reads, watches, a `pointWrite` that sets one level, SCRAM, HTTP Basic and mTLS. Its watch calls need the changes asked for below before the driver can use them | Reconnect, watch renewal and retry, which the client leaves to its caller |
+| Modbus | The types, codec, client core and registers crates of rusty-modbus, none of which does I/O, from release 0.3.0 or a later one (AIO-862). Read and tried at `dev` 28d8ce3. Its client and pool are Tokio crates; the driver uses neither | Register maps, poll grouping, the connection through the shared base. The stack decodes, scales and groups; what is still asked of it is in “What Kelva needs from rusty-modbus” |
 
 ### Adding a driver
 
-In the first release a driver is a Rust crate compiled into the node. It implements the trait, registers its address columns and ships a simulator. There is no plugin loader. A protocol that cannot be written in Rust reaches the node from outside through the API as a writer and a point source with its own identity. The owner decided this on 2026-12-19 and asked that the node’s own drivers be designed around a sandboxed plugin model, as some BMS products let others add drivers as modules. The next section is that design pass.
+In the first release a driver is a Rust crate compiled into the node. It implements the trait and ships a simulator. A driver that this project writes has a typed table for its addresses; a contributed one uses the checked document that its manifest describes, as a plugin would. There is no plugin loader. A protocol that cannot be written in Rust reaches the node from outside through the API as a writer and a point source with its own identity. The owner decided this on 2026-12-19 and asked that the node’s own drivers be designed around a sandboxed plugin model, as some BMS products let others add drivers as modules. The next section says where that stands.
 
 Every driver ships with a simulator that runs in the node’s test suite. `rusty-bacnet` has an in-repo server and an MS/TP simulator, and `rusty-modbus` has `rusty-modbus-sim`. A driver without a simulator is not accepted.
 
-## Driver plugins: a design pass
+A driver from outside that can be public joins the repository as a crate of its own, once the contract is open to one (AIO-1108); [driver-plugins.md](driver-plugins.md), “Upstream first”, says what that asks and what the author gets for it.
 
-Communication drivers are where other people add the most value to the platform, so the driver contract is shaped now as if every driver were a plugin. The first release compiles its drivers in. A plugin loader follows once three drivers have proved the contract. This section is a design pass, not a build plan.
+## Driver plugins
 
-### The idea
+A driver plugin is a driver that somebody else writes and a site installs. Its design has its own note, [driver-plugins.md](driver-plugins.md) (owner, 2026-12-23), which replaces the design pass that stood here. In short:
 
-A driver is a protocol brain with no hands. It knows how to speak a protocol and how to turn bytes into samples. It owns no socket, no serial port, no clock, no file and no database handle. The node owns all of those and lends the driver exactly what its manifest declares.
-
-This is the shape `rusty-bacnet` already uses for its sans-IO cores and `rusty-modbus` uses for its codec, so the two stacks fit it without a redesign.
-
-### What a plugin is
-
-A plugin is one WebAssembly component with a manifest, run by wasmtime inside the node binary. WebAssembly is chosen over native libraries and over separate processes for three reasons: a plugin cannot touch memory or system calls it was not given, one file runs on x86 and ARM nodes alike, and it keeps the one-binary, no-bus shape already decided. Authors can use any language that compiles to a component; Rust is the supported path first.
-
-| Part | What it holds |
-| --- | --- |
-| Manifest | Name, version, publisher, protocol, the transports it asks for, its point address schema, its settings schema, the contract version it was built for |
-| Component | The driver logic, exporting the contract’s calls |
-| Simulator | A second component or a recorded exchange that plays a device, required for acceptance |
-| Signature | The publisher’s signature over all three |
-
-### What the node lends a plugin
-
-A plugin receives only these capabilities, each scoped by its manifest and by the network row a person configured.
-
-| Capability | Scope |
-| --- | --- |
-| Datagram channel | One UDP port on one interface, with or without broadcast, as configured |
-| Stream channel | TCP or TLS to the hosts and ports on the network row, opened by the node |
-| Serial channel | One named serial port with its settings |
-| HTTP channel | Requests to the one server on the network row, with credentials injected by the node and never shown to the plugin |
-| Timer | Wake me at a deadline. No wall clock that can be set |
-| Sample sink | Publish a sample for a point the plugin owns |
-| Health and log sinks | Report status and write log lines, both rate limited |
-
-The node, not the plugin, enforces the request budget on every channel. A plugin that tries to flood a network is slowed by the same pacing a built-in driver gets, which is what keeps the rules for sharing a site with a BMS true for code nobody on the project wrote.
-
-A plugin gets no filesystem, no general network, no access to the point table beyond its own points, no access to other drivers and no way to call command authority.
-
-### The contract, one definition
-
-The contract in the driver model above is written once as an interface description (WIT, the component model’s interface language). The Rust trait the built-in drivers implement is generated from the same file. A built-in driver and a plugin therefore answer the same calls with the same types: scan, inventory, watch, unwatch, read now, health on the read half; apply, release and inspect on the write half.
-
-The write half stays with command authority. For a plugin this means the node calls its `apply` only with a committed claim, and the plugin can do nothing with it except send frames on its own channel. The node cannot prove that a plugin’s write does what it says, so three existing gates carry the trust: a plugin’s points start off the allow list, each needs the on-site test write, and the read back after every write is checked by command authority against the claim.
-
-### Points from a plugin
-
-A plugin declares its point address as a schema in its manifest. Its points are stored in one table, `point_plugin`, with the address as a document checked against that schema on every write. This is the one place a typed column gives way to a checked document, and it is confined to plugin drivers. Kind, unit, direction, poll class and everything else stay in the typed `point` table, so consumers never see the difference.
-
-### Limits and failure
-
-- **CPU and memory.** Each plugin instance has a memory ceiling and a time slice per call. A call that overruns is interrupted and counted.
-- **Crash.** A trap ends the instance. The supervisor restarts it with a backoff, as it does a built-in driver task, and its points go stale by time.
-- **Misbehaviour.** A plugin that publishes samples for points it does not own, exceeds its log or sample rate, or keeps trapping is disabled and reported. Its claims are handed to command authority as a device loss.
-- **Upgrade.** A new plugin version is a new revision. It is checked against the simulator and the acceptance suite before it replaces the running one.
-
-### Trust and signing
-
-A site installs a plugin deliberately. The node runs signed plugins from publishers the site has accepted and refuses the rest; an unsigned plugin runs only in a development mode that is visible on every status page. At least one BMS platform is making module signing mandatory, so integrators will expect it.
-
-The sandbox limits what a plugin can reach. It does not make a plugin correct, which is why a plugin’s points pass the same gates as any other before they are commanded.
+- A plugin is one signed WebAssembly file with one step function: an event goes in, actions come out. It owns no socket, no address and no clock.
+- It runs in a separate locked process beside the node, not inside the node binary as this note first said.
+- The node owns every channel and checks each frame in a gate before it leaves. A plugin only reads at first.
+- BACnet and Modbus stay compiled in, on the base they share ([driver-model.md](driver-model.md), “The shared driver base”).
+- The loader has no date. It starts after the first release when three organisations need it, one of which has to keep its driver private (owner, 2026-12-23), and ships when its exit tests pass.
 
 ### The acceptance suite
 
@@ -157,50 +107,60 @@ The suite, the simulator harness and a template driver are the developer kit. Th
 
 ### How the built-in drivers follow this
 
-The owner maintains all three protocol stacks, so they can be shaped to fit this contract instead of being worked around. The three first drivers are compiled in and written against the generated trait, and each stack moves toward node-owned I/O on its own schedule.
+The owner maintains all three protocol stacks, so they can be shaped to fit instead of being worked around. The first three drivers are compiled in, and each stack moves toward I/O that the node owns on its own schedule.
 
-| Stack | Where it stands | Path to the plugin shape |
+| Stack | Where it stands | What the node's driver does |
 | --- | --- | --- |
-| BACnet | The most mature. Its codecs, the MS/TP master, the B/IP node, the router and the device core are already free of I/O. The client’s timers, retries, segmentation and COV renewal, and `bacnet-ops`, still live in tokio crates | The stack’s own track for I/O-free cores (RB-2995, in progress) plans a client core for 0.18.0 and names WebAssembly with host-supplied sockets as a target. The node’s driver uses `bacnet-ops` over tokio now and moves onto the cores as they land |
-| Modbus | Codec and types are free of I/O and need no allocator. Client, pool and transports are tokio | The smallest step to a full plugin-shaped driver, and the proposed first proof of the contract. Needs register maps and typed decoding first |
-| Haystack | An HTTP client | Fits the HTTP channel directly once the client can take a host-supplied transport |
+| BACnet | The most mature. Its codecs, the MS/TP master, the B/IP node, the router and the device core are already free of I/O. The client’s timers, retries, segmentation and COV renewal, and `bacnet-ops`, still live in tokio crates | Uses `bacnet-ops` over tokio and stays compiled in. It moves onto the I/O-free cores (RB-2995) as they land, for the tests' sake and not to become a plugin |
+| Modbus | Types, codec, client core and registers are free of I/O, need no allocator and build for `wasm32` (tried at `dev` 28d8ce3). Client, pool and transports are Tokio crates | Written on that core as a step function at v0.11.1 (design lead, 2026-12-23), compiled in, and later the first driver tried in the loader (owner, 2026-12-23) |
+| Haystack | An HTTP client. 0.10.1 always brings `reqwest` and `tokio-tungstenite`, and with them certificate bundles whose licence `deny.toml` refuses (checked 2026-12-23) | Compiled in, over a transport the node supplies once the client can take one, which also clears the licence |
 
-So the rule for a built-in driver in the first release is the contract and the acceptance suite, with no access to the database, the point table or command authority except through the contract. Node-owned I/O is required of plugins from the start and is adopted by the built-in drivers as their stacks allow. The node’s channel interfaces are written with RB-2995’s adapter rules in mind, so the BACnet cores and the node’s channels meet without a translation layer.
+So the rule for a built-in driver is the contract, the shared base and the acceptance suite, with no access to the database, the point table or command authority except through the contract.
 
 ### Compared with drivers inside a BMS
 
 |  | The studied BMS, as the [coexistence note](bms-coexistence.md) calls it | Kelva |
 | --- | --- | --- |
-| Unit | A module inside the BMS’s own process | WebAssembly component in the node |
-| Reach | The BMS’s object model and, with granted permissions, the host | Only the channels and sinks in its manifest |
+| Unit | A module inside the BMS’s own process | A crate in the node, or later a WebAssembly file in a locked process beside it |
+| Reach | The BMS’s object model and, with granted permissions, the host | Only the devices on its network row, through a gate in the node |
 | Framework | Base classes for networks, devices, points, tuning and polling | One contract: network, device, point, with pacing, polling and health supplied by the node |
-| Signing | Required, or becoming so | Required outside development mode |
+| Signing | Required, or becoming so | Required for a plugin outside development mode |
 | Writes | The driver writes when its own copy of a point changes | The driver writes only when command authority calls it |
 
 The biggest differences are reach and writes. The author of such a module has to get polling, tuning and write behaviour right. Here the node supplies them, so a new driver is mostly a codec and a register of what its device offers.
-
-### Open for a later note
-
-These are deliberately left open and are not owner questions today: the contract’s first frozen version, whether plugins may serve a protocol as well as speak one, how plugins are distributed, and whether the stream and datagram channels are the standard WASI socket interfaces or node-defined ones.
 
 ## Device discovery and point import
 
 Import has four steps, and each one leaves a record. Nothing is read on a cycle and nothing is commandable because a scan found it.
 
-1. **Scan.** A person or an agent with the right starts a scan with a stated scope: the local network, one BACnet network number, an instance range, one address, one Haystack filter, or one Modbus unit id. A global BACnet Who-Is needs an explicit choice. Scans are paced by the network’s request budget and can be scheduled for quiet hours.
+1. **Scan.** A person with the Capture right ([settings-and-rights.md](settings-and-rights.md)) starts a scan with a stated scope; an agent proposes a scan plan (its scope, budget and time) and a person approves it, as for the toolbox's surveys ([device-onboarding.md](device-onboarding.md), design lead, 2026-12-21). The scope is the local network, one BACnet network number, an instance range, one address, one Haystack filter, or one Modbus unit id. A global BACnet Who-Is needs an explicit choice. Scans are paced by the network’s request budget and can be scheduled for quiet hours.
 2. **Record.** The scan writes a discovery record per device: what was asked, what the device offered, what it refused and what failed. The four outcomes not asked, not offered, failed and withheld stay distinct, so a missing property is never mistaken for an absent one.
 3. **Review.** The workspace shows candidate devices and points beside what the node already has. A person accepts devices and chooses points, singly, by filter or by a device profile. An agent may prepare the selection as a proposal; a person accepts it.
-4. **Enable.** An accepted point, which has had its stable id since import, gets its settings and its enabled flag. It is collected from the moment it is enabled. Only enabled points are collected; a point that was imported and not enabled is a record and causes no traffic (owner decision 3).
+4. **Enable.** An accepted point, which has had its stable id since import, gets its settings and its enabled flag. Accepting a device and enabling a point are drafted changes of the `drivers` section, so they need Edit drafts and Publish, and the point is collected from the publish that enables it (AIO-897, AIO-898). Only enabled points are collected; a point that was imported and not enabled is a record and causes no traffic (owner decision 3).
 
 ### What a BACnet inventory brings
 
-`Device::inventory` returns one record per object: name, description, units, state texts, number of states, whether it takes commands, relinquish default, COV increment, minimum and maximum present value, polarity, status flags, reliability, event state and the priority in control. A value of the wrong type is kept as a problem on its row and stays out of the record. The node copies these into the point row as device facts, each marked with the scan that read it.
+`Device::inventory` returns one record per object: name, description, units, state texts, number of states, whether it takes commands, relinquish default, COV increment, minimum and maximum present value, polarity, status flags, reliability, event state and the priority in control. A value of the wrong type is kept as a problem on its row and stays out of the record. One read of the whole object list ends after the longest time of one call, because an order may stand behind it. So a list that takes longer is read in pieces, several elements in one request, and one by one only from a device that refuses that. A read without an answer is repeated twice at most. An inventory that ends early leaves no rows, and says how many objects it had read of how many and why it ended (design lead, 2026-12-23, AIO-646). The node copies these into the point row as device facts, each marked with the scan that read it.
 
 ### Device profiles
 
 A device profile is a schema-checked text file that names a kind of device and says how its points are selected, named and typed. For Modbus it is the register map and is required, since the protocol describes nothing. For BACnet and Haystack it is optional and saves repeated review: thirty identical VAV controllers are imported with one profile and an exception list.
 
 Profiles are data in the site’s configuration, shareable between sites. A profile proposes; the import still shows what will be created before it is accepted.
+
+**One profile, one file** (owner, 2026-12-23, AIO-864). From v0.11.1 a person exports a profile as one file and imports it at another site, without waiting for the file packs of v0.17 (AIO-260). The file is the profile’s own text under the head that every exchange file has, its layout number and the node version ([configuration-identity.md](configuration-identity.md)). It holds no address, no site name and no credential. The import reads it as hostile input under the profile limits, in the parser child ([supervision-recovery.md](supervision-recovery.md), “Untrusted heavy work”), checks it against the schema, shows its digest, which covers the profile and not the head of the file, and puts it in a draft. Export needs the Export site configuration right and import the Edit drafts right ([settings-and-rights.md](settings-and-rights.md)). A profile of the same name with other content is shown as a difference and replaces nothing until a person accepts it. It creates no point. It carries no signature, so the screen shows who imported it and claims nothing about who wrote it. A pack carries the same file unchanged, so there is one format and one reader. The repository’s public folder of profiles, from v0.5.1, holds the same text (owner, 2026-12-23, AIO-1107; [driver-plugins.md](driver-plugins.md), “Upstream first”).
+
+**How a profile enters a site before v0.11.1** (design lead, 2026-12-23). From v0.5.1 a profile enters a site as a naming rule does: as text on the Drivers pages (AIO-232), or through the operation behind them (AIO-887), into a `drivers` draft. That text is read in the parser child too (AIO-544). Until then the node file is the only way in (AIO-452).
+
+**What a profile can set, and what it cannot** (design lead, 2026-12-23). The schema is a closed list, and a file with any other field is refused whole.
+
+- It may set what it is for (the maker, the model and how such a device is recognised), which objects to enable and, for each point, its name, kind, direction, unit, state texts, plausible range, poll class, stale-after time and COV increment. For a protocol that describes nothing, an entry also has the fields that the protocol’s own section names: for Modbus the largest gap that a read may span and the columns of `point_modbus`, but not the unit id, because a profile sets no device address, nor the accepted multiplier, which belongs to one device; for SNMP those of its note ([snmp-driver.md](snmp-driver.md), “Profiles: how MIBs become points”). It may ask for smaller requests than the node would send. A class in it is a proposed fact. Each protocol’s schema is closed in the same way.
+- It sets no allow list entry, no command level, no limit on a command, no behaviour on loss, no network and no device address, no request budget and no timeout, and no request size above the site’s.
+- **So it opens no way to a write, and the harm it can do is indirect.** A wrong unit, scale or word order gives a wrong value to a rule or a sequence, and a wrong class can keep a freeze protection point off the list that no agent grant may include. That point is still closed to agents until a person opens it ([command-authority.md](command-authority.md), “Points that agents keep off”). Where the device reports a unit and the profile says another, the point is an exception in the review and is not enabled until a person has chosen. A profile never changes the unit, kind or range of a point that is already enabled: it shows a difference.
+- **A review looks first** at unit, scale, range and class, and at every point whose class protects something. That holds for a profile in the public folder and for one a person imports.
+- One that puts every point in the fast class meets the request budget like any plan: the publish is refused above 100 %.
+
+A profile has at most 256 KiB and 2,000 entries (guesses). It is kept as one record for the profile itself and one for each entry, because a record of a section has at most 64 KiB ([configuration-identity.md](configuration-identity.md)). A profile has an id of its own, and an entry is `<profile>/n`, so all entries of one profile stand in one part and the profiles of a site spread over the parts ([data-and-service-patterns.md](data-and-service-patterns.md)).
 
 ### Scanning again
 
@@ -210,7 +170,7 @@ A BMS can renumber the objects of its BACnet export when someone edits the expor
 
 ### With AI off and with AI on
 
-With AI off, import is scan, filter, profile and review by a person. With AI on, an agent may propose which points to import, their kinds and units, and candidate bindings to equipment. The node checks each proposal against the device facts and a person confirms. An agent cannot enable a point or accept a device.
+With AI off, import is scan, filter, profile and review by a person. With AI on, an agent may propose which points to import, their kinds and units, and candidate bindings to equipment. The node checks each proposal against the device facts and a person confirms. An agent at level 4 with the Publish right may accept a device and enable points itself, in a draft it wrote (owner, 2026-12-21, AIO-894; [agent-tools.md](agent-tools.md), “Publishing”).
 
 ## The point database
 
@@ -221,12 +181,12 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 | Table | One row per | Main columns |
 | --- | --- | --- |
 | `network` | Way of reaching devices | driver, connection settings, request budget, default poll classes, enabled |
-| `device` | Accepted device | network, protocol identity, vendor and model as read, last scan, overrides of the network defaults, enabled |
+| `device` | Accepted device | network, protocol identity, vendor and model as read, last scan, overrides of the network defaults, enabled. Its physical place (a space and a free "mounted in" label, such as a panel) is a site model relation, `device_place`, changed through a draft ([site-model.md](site-model.md), [device-onboarding.md](device-onboarding.md)) |
 | `point` | Accepted point | stable point id, device, name, kind, unit, direction, poll class, stale-after, enabled, lifecycle state |
-| `point_bacnet` | BACnet point | object type, object instance, property, array index, commandable as read, relinquish default as read |
+| `point_bacnet` | BACnet point | object type, object instance, property, array index, commandable as read, relinquish default as read, and the Trend Log object that logs it where one does (set by hand at review until the stack's inventory reports what each Trend Log logs, then proposed from it; read by device log backfill, [histories.md](histories.md)) |
 | `point_haystack` | Haystack point | record id on the server, `cur`, `writable` and `his` markers as read |
-| `point_modbus` | Modbus point | unit id, table, address, length, data type, word order, byte order, scale, offset, bit mask |
-| `discovery_record` | Scan of one device | scope asked, time, who started it, rows offered, rows refused, rows failed |
+| `point_modbus` | Modbus point | unit id, table, address, length (text only), data type, word order, byte order, scale, offset, scale register (kind, table, address, data type, both orders, not-available value, plausible range), accepted multiplier (empty until a person accepts one), not-available value, bit mask, plausible range (in the point’s unit, after scale and offset). Complete for reading; new at v0.11.1, before the first release, so it is part of the first frozen layout, and the columns a write needs come with a layout conversion at the minor version that adds writes |
+| `discovery_record` | Scan of one device | scope asked, time, who started it, state (complete, or not read with the reason: scan stopped, device lost, budget spent, time over, device changed during the inventory), how many objects it had read of how many, rows offered, rows refused, rows failed; a record that is not complete offers no rows, so a device is complete or absent ([device-onboarding.md](device-onboarding.md)) |
 | `device_fact` | Fact read from a device | point or device, property, value as read, the scan it came from |
 | `binding` | Entry of an immutable binding revision (bn\_ id): one point used by one consumer | point id, consumer (deployment input, deployment output, fault rule input), conversion, promised refresh, maximum age, plausible range, reaction to a bad value (hold; for a sequence’s input also last good with a limit, or a fallback value) and who approved it, what the device’s fault flag does (hold by default, or pass, with a reason and who approved it, for a sequence as for a fault rule), what out of service does (pass by default, or hold), how the binding was made, by whom |
 
@@ -255,14 +215,14 @@ For every enabled point the point table holds the latest sample:
 | value | Typed by the point’s kind, in the point’s unit |
 | quality | ok, stale, bad, down, disabled or never read. “Fault” is kept for fault rules and cases (AIO-16) |
 | flags | What the device says about the value: in alarm, fault, overridden, out of service |
-| source time | The node’s receive time, with the boot counter and a sequence number. It is the time at which the answer arrived, which the driver reads from the clock port, so a sample that waits in a queue is as old as it is. The device’s own time, where the protocol gives one, is kept for logs only |
+| source time | The node’s receive time, with the start counter and a sequence number. It is the time at which the answer arrived, which the driver reads from the clock port, so a sample that waits in a queue is as old as it is. The device’s own time, where the protocol gives one, is kept for logs only |
 | age | From the node’s monotonic clock, so a clock change cannot make an old value look fresh |
-| via | First read, notification, poll or check read |
+| via | First read, notification, poll, check read, or read-back after a command. The last is what the driver read after a write, and it says nothing about how often the point is collected; the panel, history and the audit show it in those words (design lead, 2026-12-22, AIO-920) |
 | reason | Why the quality is not ok, in the driver’s words |
 
 Quality is the node’s judgement. Flags are the device’s statement. They are kept apart: a point can be ok in quality and overridden at the device, and a rule or a person needs to see both. The runtime’s input gate reads the device’s fault flag and holds the input by default (AIO-7); the point’s quality is unchanged by it. A BACnet object whose reliability is not good is reported the same way, through its fault flag.
 
-A value that fails its kind check, falls outside the range the point declares, or decodes to a value that is not a number is given the quality bad, with its cause, and is not handed on as a value. The last good value stays beside it, marked as such and with its own age, for a person to see. Only a point whose quality is ok holds a value to act on. A Modbus point read with the wrong word order usually lands far outside its declared range, which is how the node catches it; a register map entry without a declared range is flagged at import for that reason.
+A value that fails its kind check, falls outside the range the point declares, decodes to a value that is not a number, or is the one that the register map names as “not available” is given the quality bad, with its cause, and is not handed on as a value. The last good value stays beside it, marked as such and with its own age, for a person to see. Only a point whose quality is ok holds a value to act on. A Modbus measurement read with the wrong word order usually lands far outside its declared range, and that catches it; a register map entry without a declared range is flagged at import for that reason. A running total is different: any value from zero to its modulus is a possible reading, so a range catches nothing there, and “Modbus” states the two checks that do.
 
 ## Polling and COV
 
@@ -297,9 +257,22 @@ The node adds two rules on top:
 
 The node does not write COV\_Increment on a device it does not own. Where a finer increment is needed it uses SubscribeCOVProperty with its own increment if the device supports it, and polls otherwise.
 
+### Many devices on one BACnet network
+
+The v0.1 driver reads one device on its own network. From v0.3 Collect one network task collects every enabled device on its network, on the local link or behind a router (AIO-585). It is built on the watch hub, after the driver returns to it (owner decision on AIO-592, AIO-767), so the hub's per-device work is not written twice.
+
+- **On the network, a device is its configured address.** In the site configuration it is its id, so an edit of the address makes no other device ([configuration-identity.md](configuration-identity.md), “Sections of the site configuration”). A device on the node's own network is its B/IP address and port. A device behind a router, such as an MS/TP station, is a network number and its MAC on that network. The stack's address rules hold: no broadcast or group form, no network 0 or 65535 for a routed device. The driver watches a device's points on a handle pinned to that address, never on one that follows an instance. An instance alone never chooses a device. Until following a move is built (AIO-768), an I-Am never moves a device to a new address.
+- **What happens to one device changes no other.** The hub runs one scheduler per device address, so each device has its own reads, misses, backoff and replaced state, and its own health: online, slow, offline, replaced, changed, moved, no route or disabled. Network health rolls up from them. The devices share only the network's request budget. A lost device spends its probes in that budget and nothing more, so the other devices read on time and their writes go out. Every sample carries its device, and a value from one device is never published for a point of another.
+- **One device state across hubs.** One hub runs per settings group, so a device whose points sit in several poll classes has a scheduler in each hub, and the hubs can disagree for a while. A device that is disabled is disabled whatever the hubs say. Otherwise its state is the worst of them, in the order replaced, moved, no route, offline, changed, slow, online: one hub that finds another device at the address puts every point of the device down and refuses every write to it, whichever hub its points are in.
+- **Routes, and whose table.** The driver's client learns which router serves a network only from the field port: the Who-Is-Router-To-Network it sends, which the gate lets out, and the I-Am-Router-To-Network answers it receives there. It does not share a table with the node's own router for routing sessions and tunnels, whose field port is a B/IP port of its own (remote-administration.md), so nothing that arrives from a service or tunnel port can teach the driver a route. On a hosted BACnet/SC network the driver takes a route only from the VMAC of the enrolment that lists that network, and alarms on any other (amended 2026-12-20, [sc-integration-hub.md](sc-integration-hub.md)). When no router is known (the hub's `Missing`), or a router answers with Reject-Message-To-Network for that network with reason 1 (no route to the network) or 2 (router busy), the device's points are down with `NoRoute`, never `NoAnswer`. Any other reason (message too long, unknown message type) is the failure of that one request. When the route returns, every point is read once before it is current again, as for a device that returns.
+- **The write gate checks where a frame goes.** With one device on the link, the gate did not need to. With several, it holds at most one opening per device, and one device's opening never delays another's: an opening for a device that does not answer holds up only that device. An opening names the order's device and the port the frame must leave by, the field port. For a local device: its MAC on the link, and a network header with no destination network, so a frame for a station behind a local controller that is also a router never passes as one for the controller. For a routed device: the network number and MAC in the frame's network header, and the router MAC the driver's client held for that network when the gate opened. A write frame goes out only when all of these match. A broadcast write never goes out. A routed write is not sent when no router is known as the gate opens, or when the route changed between the opening and the frame; the next order asks again.
+- **The node file lists the devices.** Each device has its id, its instance and either an address or a network number and MAC. Every point names its device. Two devices with one instance or one address are refused, and so are a point whose device is not in the file and two points on one property of one object of one device. Every local address is on loopback, or none is; a routed device counts with the network's own address for that rule. A file with any refusal is refused whole. Stored configuration replaces the file later. In v0.3 the file can also give a network or a device its own limits (AIO-550); until the operations for drafts arrive at v0.5.1 the file stays the author of devices and enabled points ([device-onboarding.md](device-onboarding.md), “Before the pages”).
+
+A device that the hub reports moved is down with the cause “moved” until following a move is built, under “Replaced and moved devices” (AIO-768).
+
 ### Haystack and Modbus
 
-Haystack points are collected through a server watch, polled by the driver at the class’s refresh, with the watch’s lease renewed by the driver task. Modbus has no subscription: the driver groups registers that are adjacent in one table into one request, within the gap and length limits of the device profile, and reads each group at its class’s refresh.
+Haystack points are collected through a server watch, polled by the driver at the class’s refresh, with the watch’s lease renewed by the driver task. Modbus has no subscription: the driver groups registers that are adjacent in one table into one request, within the gap and length limits of the device profile, and reads each group at its class’s refresh. A point and its scale register are read in the same refresh. “Modbus” below says what happens when a device refuses a group.
 
 ### Staleness
 
@@ -307,7 +280,7 @@ Every point has a stale-after time, derived from how it is really collected: thr
 
 ### Request budgets
 
-Every request is paced. The BACnet driver uses the limits `bacnet-ops` has: a global request rate, one outstanding confirmed request per device, and optional rates per network. A site sets the budget on the network row. When the plan of enabled points cannot be met inside the budget, the node says so at enable, with the numbers, and slows the lowest class first. It does not silently fall behind.
+Every request is paced. The BACnet driver uses the limits `bacnet-ops` has: a global request rate, one outstanding confirmed request per device, and optional rates per network. A site sets the budget on the network row. The publish plan shows each changed network's request rate against its budget: it warns from 85 % and the publish is refused above 100 %, with no override ([driver-model.md](driver-model.md), “The node owns the budget”; owner, 2026-12-21, AIO-869). Slowing the lowest class first is only for load the plan could not foresee, such as a slow device, and it is reported with the numbers. The node never silently falls behind.
 
 ## How values reach the runtime host and the site model
 
@@ -330,13 +303,13 @@ This boundary is agreed with the runtime host note (AIO-7) and both notes carry 
 | Rule | Detail |
 | --- | --- |
 | The host never calls or subscribes to a driver | It samples the latest-value table at the start of each frame. There is no queue from a driver to the engine thread |
-| What each input carries | Typed value in the point’s unit, quality (ok, stale, bad, down, disabled, never read), device flags kept apart from quality, the receive stamp (receive time, boot counter, sequence number), and the monotonic receive time. Staleness is judged on the receive time |
+| What each input carries | Typed value in the point’s unit, quality (ok, stale, bad, down, disabled, never read), device flags kept apart from quality, the receive stamp (receive time, start counter, sequence number), and the monotonic receive time. Staleness is judged on the receive time |
 | Who decides what | This layer decides when a point is stale and reports it. The host decides what a sequence or rule sees for an input that is not ok. The driver layer never substitutes a value |
 | What the binding carries | Point id, unit and type conversion, the promised refresh, maximum age, a plausible range and the reaction to a bad value. The reaction is hold by default (owner decision on the runtime host note). Last good value with a limit, or a fallback value, applies only where the binding names it and records the person who approved it. A fault rule input offers hold only. The binding also carries the two settings for device flags (fault: hold by default; out of service: pass by default). The host executes these checks in its one input gate; the binding defines them. The binding’s plausible range may narrow the point’s declared range, never widen it |
 | Maximum age | A binding may tighten the point’s limit and never loosen it. A freshness no class can meet is refused when the binding is made |
 | Refresh | The host registers interest (point, needed refresh) when a deployment is admitted and withdraws it at retirement. The poll plan belongs to this layer |
 | Coherence | There is no atomic read across points. Coherent means every input is within its maximum age at frame start |
-| Addresses | A binding names a point id. Re-addressing a point keeps its bindings. A suspended binding reads as not ok, so the instance holds |
+| Addresses | A binding names a point id. Re-addressing a point keeps its bindings, and somebody has to look at them again, because another object can be another thing. A suspended binding reads as not ok, so the instance holds |
 | Start | After node start every point is never read until a sample arrives, or is down once its device is found not to answer. An instance stays warming until each required input has been ok once, and is reported as unable to start after a time limit |
 | Outputs | The host sends outputs to command authority as leased claims, to the divergence recorder in shadow, or to the fault service. Read backs return as ordinary points |
 | Host values | The host publishes deployment outputs, instance state and host-provided inputs as published points (AIO-194) in the same table: one named publisher, no command levels, quality set by the publisher |
@@ -345,7 +318,7 @@ Frame periods come from a closed set of 1, 2, 5, 10, 15, 30 and 60 s, plus 150, 
 
 ### Units
 
-The closed unit list and its conversion table live in `kelva-points`, since every consumer of a point needs them. A conversion is applied at the binding, at the API and in the workspace, never in the driver and never to the stored value. Absolute and difference temperatures do not convert into each other. Every stored number tied to a point (a sample, an alarm limit, a gate threshold, a node-held range, a schedule value) is stored in the point’s unit with the unit recorded; display units convert only at the API and the workspace.
+The closed unit list and its conversion table live in `kelva-points`, since every consumer of a point needs them. A conversion is applied at the binding and in the workspace, and at the API only when the caller asks for a display value (decided in [units-locale-time.md](units-locale-time.md), owner question 1), never in the driver and never to the stored value. Absolute and difference temperatures do not convert into each other. Every stored number tied to a point (a sample, an alarm limit, a gate threshold, a node-held range, a schedule value) is stored in the point’s unit with the unit recorded; display units convert only at the API and the workspace.
 
 ### The site model
 
@@ -379,7 +352,7 @@ A driver changes a device only when command authority calls its write half with 
 2. Converts the value to the device’s type. A value the device’s type cannot hold is refused before anything is sent.
 3. Sends one write. It does not send again after a timeout: the outcome is unknown, and the driver reads the point to find out.
 4. Reads back and returns one of applied, shadowed (written, but a stronger slot is in control), refused by the device, or failed, with what it read.
-5. Publishes the read back as an ordinary sample, so the point table shows the new value without waiting for the next poll.
+5. Publishes the read back as an ordinary sample that came by read-back, a test write's included, so the point table shows the new value without waiting for the next poll.
 
 The driver writes only when the value differs from what it last confirmed at that slot, so a sequence renewing its lease every frame causes no traffic.
 
@@ -389,25 +362,32 @@ The driver writes only when the value differs from what it last confirmed at tha
 | --- | --- | --- | --- |
 | BACnet | WriteProperty at the claim’s priority, through `Device::write` | Read the slot; write NULL only if it still holds the node’s value; read back | `Device::priority_array`: sixteen slots, the slot in control, relinquish default, present value |
 | Haystack | `pointWrite` at the mapped level with the node’s name as `who` | `pointWrite` of null at the same level, after reading the write array | The point’s write array |
-| Modbus | Write the register or coil | Restore the recorded prior value only if the register still holds the node’s value | Read the register |
+| Modbus, and every other virtual array (a BACnet property with no priority array, OPC UA, readable KNX, MQTT with a state topic, echoed Sparkplug) | Write the value the virtual array resolved to, only if the device holds one of the node’s values; a mask write for packed bits | The same write of the new resolved value: the next slot or the relinquish default; nothing when the point has no relinquish default | Read the value; command authority adds its virtual array |
 
-`bacnet-ops` refuses priorities 1, 2, 5 and 6 by default through its write policy. The node keeps 1, 2 and 6 refused. It keeps 5 refused too, except on a single device where the slot survey shows slot 5 unused and the site maps Emergency to it; the shipped default for Emergency is 7 (decided 2026-12-19, command authority). Its `relinquish` writes NULL without reading first, so the read before release is composed in the driver. Telling the node’s own command from another writer’s at the same priority needs the value source properties (RB-3123).
+`bacnet-ops` refuses priorities 1, 2, 5 and 6 by default through its write policy. The node keeps 1, 2 and 6 refused. It keeps 5 refused too, except on each device where the slot survey shows slot 5 unused and the site maps Emergency to it; the shipped default for Emergency is 7 (decided 2026-12-19, command authority). Its `relinquish` writes NULL without reading first, so the read before release is composed in the driver. Telling the node’s own command from another writer’s at the same priority needs the value source properties (RB-3123).
 
 ### What a driver refuses to do
 
-The driver has no call for these, whoever asks: writing device configuration (COV\_Increment, units, limits), DeviceCommunicationControl, and writes to any property other than the one named on the point row. Device actions are the one exception, met by command authority’s device action entry (AIO-15): the write half gains one-shot calls for TimeSynchronization, ReinitializeDevice, acknowledging an alarm on the controller (AIO-10) and writing a field schedule (AIO-56). Each is called only by command authority, needs its own right, is audited, is read back where the protocol allows, and is off by default per network or device.
+The driver has no call for these, whoever asks: writing device configuration (COV\_Increment, units, limits) and writes to any property other than the one named on the point row. Two exceptions exist, and both are calls that only command authority makes:
+
+- **Device actions.** The write half gains one one-shot call for each device action in the rights register's “Each device action” row ([settings-and-rights.md](settings-and-rights.md), “The rights register”). That row owns the list, communication control among it, and this note does not repeat it. Each has its own right, is audited, is read back where the protocol allows, and is off by default per network or device ([command-authority.md](command-authority.md), “One path, checked by the build”; AIO-15).
+- **Engineering writes.** Engineering mode's writes of other writable properties, objects and files, under the Engineering write right ([remote-administration.md](remote-administration.md), “Toolbox engineering mode”). They are off by default and enabled like a device action: by an Administrator, per network or device, and per device only at a site with a BMS. That section also says which device actions need engineering mode and which need only their own right.
+
+The build lint that keeps every device-changing call in one module is written from those two lists.
 
 ### The on-site test write
 
-Before automation or an agent may command a point, a person runs a test write on site. The driver performs it as an ordinary claim at the Operator level with a short expiry: inspect, apply, read back, release, read back. Command authority records the result on the point’s allow-list entry. A point whose release does not return it to its earlier state fails the test.
+Before automation or an agent may command a point, a person runs a test write on site. The driver performs it as an ordinary claim at the Operator level with a short expiry: inspect, apply, read back, release, read back. Command authority records the result on the point’s allow-list entry. The release must return the point to what its priority array then resolves to, read back: on a device array, the device’s lower slots or its own relinquish default; on a virtual array, the next node claim or the relinquish default, which the person sees before the test because it may differ from the value the device held before. On a virtual array with no relinquish default the test is two claims, the test value and then the value read before the test, each read back; the release then writes nothing and the point is “left at” its earlier value, which passes. A point whose release does not reach that state fails the test (AIO-817).
+
+Where a field schedule or another writer holds the Operator level’s slot on the point, the test is not offered: every node level below that slot would be shadowed while it holds a value, so automation could never take effect there. The point stays unqualified with that reason, and the way forward is a person’s: have the controller’s owner move the field schedule’s Priority\_For\_Writing below every node level (16), or change the other writer. The node does not edit Priority\_For\_Writing in the first release (schedules-calendars.md).
 
 ## Beside an existing BMS on the same BACnet network
 
-At the target pilot site a BMS is already the BACnet client of every controller. The node arrives second and must not degrade what works. These rules are defaults a site can relax per network, never silently.
+At the site this design aims at, a BMS is already the BACnet client of every controller. The node arrives second and must not degrade what works. These rules are defaults a site can relax per network, never silently.
 
 ### Joining the network
 
-- **A unique device instance, checked.** The node’s own Device object instance is configured, and the node sends a Who-Is for it before it goes online. It refuses to start the network if another device answers.
+- **A unique device instance, checked.** The node’s own Device object instance is configured, and the node sends a Who-Is for it before it goes online. If another device answers, the node does not announce itself and serves nothing on that network, and it raises a device event; its own reading goes on (AIO-191; corrected 2026-12-26, this line said that the network does not start). If the one that answers is a node of the same site, a node that starts also commands nothing and releases nothing until an administrator confirms ([configuration-identity.md](configuration-identity.md), “A store that starts in another box”; AIO-1275).
 - **Foreign device, not a second BBMD.** On a routed IP site the node registers as a foreign device with the existing BBMD. It does not act as a BBMD or a router unless a person turns that on.
 - **A minimal device.** The node answers as a BACnet device with a Device object and what a client needs to receive notifications. It serves none of its points in the first release (owner decision 5); serving them, and the Load Control object that demand response needs later, are designed with the coexistence note (AIO-19).
 - **No MS/TP in the first release.** The node reaches MS/TP devices through the routers already on site. It does not take a serial port on a trunk. A serial port on a trunk comes in a later release (owner decision 2).
@@ -417,7 +397,7 @@ At the target pilot site a BMS is already the BACnet client of every controller.
 - **Paced requests.** One outstanding request per device, a rate per network, and a global rate, all set low by default. The first full inventory of a site is spread over time.
 - **Few subscriptions.** The per-device subscription budget above. A full table is met with polling, not retries.
 - **Scoped scans.** Discovery uses instance ranges and network numbers. A global Who-Is is a deliberate act.
-- **Nothing that changes a device’s behaviour.** No configuration writes and no communication control. Device actions (time synchronisation, field schedule writes, acknowledging on the controller) stay off at a site with a BMS unless enabled per device.
+- **Nothing that changes a device’s behaviour by itself.** No configuration writes, other than a person's device action or engineering write. At a site with a BMS every device action and every engineering write stays off unless an Administrator enables it for that one device.
 - **Its own subscriber process identifiers.** The hub takes a range clear of the small numbers other clients tend to use, so cancelling its own subscription cannot cancel another client’s.
 
 ### Reading the BMS itself
@@ -428,7 +408,7 @@ The same physical point can be reachable twice: directly on its controller and t
 
 ### Writing where the BMS also writes
 
-Command authority’s rules apply unchanged: the site’s level table maps each node level to its own BACnet priority and is confirmed on site before any write; the node never writes into a slot that holds another writer’s value and never fights for one. The driver’s contribution is the inspect call before every first write and every release, and the read back after.
+Command authority’s rules apply unchanged: the site’s level table maps each node level to its own slot and is confirmed on site before any write; the node never writes into a slot that holds another writer’s value and never fights for one. The driver’s contribution is the inspect call before every first write and every release, and the read back after.
 
 A BMS that commands the same point may show the node’s write as a changed input, and may raise an override alarm of its own. That effect is site specific and is part of the on-site test write.
 
@@ -439,7 +419,7 @@ Health is kept at three levels, and the lower levels roll up. A lost device show
 | Level | States | Set by |
 | --- | --- | --- |
 | Network | starting, up, degraded, down, disabled | The driver task: socket or connection state, restart count, budget pressure |
-| Device | online, slow, offline, replaced, changed, moved, disabled | Answers and timeouts, the device’s own identity when asked |
+| Device | online, slow, offline, replaced, changed, moved, no route, disabled | Answers and timeouts, the device’s own identity when asked |
 | Point | The quality on its latest sample | The point service, from samples, check reads and stale-after |
 
 ### When a device stops answering
@@ -458,16 +438,17 @@ The driver reads each point once before calling it ok, renews subscriptions at t
 
 `bacnet-ops` tells a moved device from a replaced one. The node keeps four cases apart and visible.
 
-- **Moved.** The same device instance answers at a new address. Reads follow it and the device row records the move.
+- **Moved.** The same device instance answers at a new address. Once following a move is built (AIO-768), reads follow it and the device row records the move. Until then the device is down with the cause “moved”.
 - **Replaced: another device answers at the known address.** Every point of the device goes down with the cause “replaced”, until the right device answers again or a person confirms the new one (decided by the owner, 2026-12-19). A value from another device is not a reading of this one. Every write to the device is refused, a person’s included, because it would land on the wrong device. One alarm for the device, “another device answers at this address”, names both identities.
-- **Changed: the same instance answers with a different vendor or model.** Reads continue with the points flagged. Whether this case should follow the one above goes to the owner with the issue that builds the check.
+- **Changed: the same instance answers with a different vendor or model.** Reads continue with the points flagged “device changed”, so a firmware update that renames the model does not blank them (owner, 2026-12-19, confirmed 2026-12-22, AIO-445).
 - **Objects changed: the device’s database revision is new, and vendor and model are the same.** The node reads the point set again. The device is not replaced and nothing is suspended for it; a point whose kind or unit changed follows its own rule above.
 
-For a replaced and for a changed device, bindings and automation writes are suspended until a person confirms the device. Confirming the device also asks for a new on-site test write of its commandable points (owner decision 4).
+For a replaced and for a changed device, bindings and automation writes are suspended until a person confirms the device. Confirming the device also asks for a new on-site test write of its commandable points (owner decision 4) and closes them to agents until an Administrator opens them again ([command-authority.md](command-authority.md), “Points that agents keep off”).
 
 ### The node’s own failures
 
 - **Driver task crash.** The supervisor restarts it. Its points become stale by time, not by a signal the crash might fail to send.
+- **The link stops receiving.** When the BACnet stack says its receive side ended and nobody asked for it (the link failed, or the client's own task ended; RB-3147), the supervisor rebuilds the network's client with the same backoff as a crash. Open requests fail at once instead of waiting out their timeouts, and the points go stale by time. An end the node asked for is not a failure: stopping or disabling a network, or closing a router or link the node owns, starts no rebuild.
 - **Node restart.** Every point starts as never read. Nothing is restored from disk as a current value. A point whose device does not answer goes from never read to down, with the reason and no value.
 - **Clock change.** Ages use the monotonic clock, so stepping the wall clock never makes a value look fresh. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is possible lost time, as after a hypervisor pause: every age is then unknown, and every point is stale until it is read again, by a read made after the loss was reported (AIO-405; the runtime host note, “Late and missed frames”).
 - **Overload.** When the request budget cannot carry the plan, the slow class is stretched first and the network reads degraded, with the shortfall in numbers.
@@ -489,13 +470,54 @@ The Haystack driver is a client of a Haystack server, often a BMS with a Haystac
 
 ### Modbus
 
-Modbus describes nothing, so every Modbus point comes from a register map in a device profile. The map states table, address, length, data type, word order, byte order, scale, offset and a plausible range for each point.
+Modbus describes nothing, so every Modbus point comes from a register map in a device profile. The map states table, address, data type, word order, byte order and a plausible range for each point and, where it applies, the length of a text, a scale and offset, a scale register, a not-available value and a bit mask. Tables, types and orders are spelled as the stack spells them (`holding_register`, `u32`, `low_word_first`), and the driver module runs the stack’s own check of each point at import.
 
 - **Addresses are written one way.** The profile uses zero-based protocol addresses with the table named, and the workspace shows the conventional numbered form beside it. The off-by-one mistake is caught at the keyboard, not on site.
-- **Decoding is checked.** A profile entry without a plausible range is flagged. A value outside its range has the quality bad.
-- **Gateways and serial lines.** A TCP gateway or a serial line is one network with one request at a time and a pause between requests set on the network row. Unit ids behind it are devices.
-- **Writes.** Command authority’s Modbus rules apply: record the prior value, restore only if the register still holds the node’s value, never replay after a timeout. A register with no read function cannot be made commandable.
+- **Decoding is checked.** A profile entry without a plausible range is flagged. A value outside its range has the quality bad. The stack owns typed decoding: the driver passes the type and the orders and checks the result, and the node writes no decoder of its own.
+- **Neither order has a default** (design lead, 2026-12-23). Every entry in a register table states its word order and its byte order, also for a single register, because the stack refuses an entry without them and a guess would be the very mistake that no range catches. An integer without a scale that the contract’s number cannot hold exactly is bad, never rounded; a scaled one is computed in 64-bit floating point.
+- **A scale can stand in a register of its own** (design lead, 2026-12-23). Some devices report a raw number and put its power of ten, or a current transformer ratio, in another register. The entry names that register, in the same unit as its point, and its kind.
+  - **What counts as a scale.** A power of ten is a whole number from -10 to 10. A multiplier is finite, above 0 and inside the range that the entry gives the register; an entry for a multiplier without that range is flagged like one without a plausible range. The driver decodes the scale register as a point of its own before the stack applies it, so a scale that was not read, that the entry marks as not available or that breaks these limits makes the point bad with the cause “no valid scale”. An older scale is never used.
+  - **One refresh.** The value and its scale are read in the same refresh, in one request where the limits allow it. Where they come in two, a scale that differs from the last refresh makes the point bad for this one, since the device may have moved it in between. The value is read first and its scale after it. Where the grouping cannot give that order, the scale register is read once more at the end, and that reading counts. The other way round, a scale that moves between the two would leave a value that is wrong by a power of ten and looks good. The first refresh after a start counts as one that differs.
+  - **A multiplier is a fact that a person accepts** (build lead’s recommendation, 2026-12-23). The accepted value is part of the point (`point_modbus`), so it holds across a restart. Until a person has accepted one, the field is empty and the point is bad with the cause “no multiplier accepted yet”, with the value read shown. The review reads the register once, where the device answers. An agent may enable the point with the field empty; a draft that sets or changes the field, also on a new point, is a person’s to publish ([configuration-identity.md](configuration-identity.md), “Change classes”). While the register holds another value the point is bad with the cause “the multiplier changed”, with both values shown, until the register holds the accepted one again or a person accepts the new one through a draft like any change of a point. Anyone on the network can write a holding register, so a changed ratio must never reach a sequence as a number that looks right. Any publish that changes the accepted value, a rollback included, ends the sensor check and starts a new series epoch; the change in the register alone does neither, so a forged write cannot undo a check. A change of the scale register’s table, address, type, orders or kind empties the field, unless the same draft sets it. Two multipliers are the same when they differ by less than one part in a million (a guess), always measured against the accepted one, because 1.2 in a 32-bit register is not exactly 1.2.
+  - **A power of ten may move**, because some devices move it in normal operation. The range and, for a running total, the highest plausible rate stand behind it. A change is counted and shown at the point and ends no sensor check.
+  - A point scaled this way is in engineering units, so its binding records that the source’s multiplier is already applied ([metering-energy-emissions.md](metering-energy-emissions.md), “Multiplier, raw or applied”).
+- **“Not available” is not a reading** (design lead, 2026-12-23). Many maps set one value aside for a quantity that the device does not measure. The entry names it as the raw number in the entry’s data type, compared after both orders and before mask, scale and offset; with a mask, the whole register is compared. That value makes the point bad with the cause “the device gives no value”. A floating-point value that is not a number is bad in the same way and needs no entry. The number is kept as text, as the map writes it, because the largest 64-bit numbers fit neither SQLite’s integer nor a JSON number that is read as a float.
+- **A bit mask** is one run of neighbouring bits in one unsigned register. The stack also takes a mask over two or four registers. The profile does not, and a run that crosses from one register into the next is not supported; no map of ours has one, and a later masked write covers one register only.
+- **A counter needs more than a range.** A running total read with its words swapped can still look like a total. Two checks catch it. The first is the sensor check of [engineering-commissioning.md](engineering-commissioning.md) (“Sensor checks”), with the meter’s own display as the instrument: the same record (`sk_`), right, local session and fresh read, and a tolerance for meter registers. There is no second mechanism. The second is the meter’s highest plausible rate, which bounds every rise. The energy ledger takes a register read over Modbus only when both are in place ([metering-energy-emissions.md](metering-energy-emissions.md), “A register read over Modbus”).
+- **Gateways and serial lines.** A TCP gateway or a serial line is one network with one request at a time and a pause between requests set on the network row. Unit ids behind it are devices: 1 to 247, or 255 for a device that answers at its own IP address, and never 0, the broadcast address. The first release reads through TCP gateways and devices only; a serial line wired to the node comes later (owner, 2026-12-21).
+- **Writes** come after the first release, which only reads Modbus (owner, 2026-12-21). Until then a Modbus point has no write half and nobody is offered a command on it; “Read only by structure” below says what holds that. When they come, command authority’s rules for a virtual array apply: write the resolved value only if the register holds one of the node’s values, fall to the next slot or the relinquish default on release, never replay after a timeout. A register with no read function cannot be made commandable. More rules come from the protocol and from the stack as it is (design lead, 2026-12-23; AIO-866):
+  - **The stack never resends a write for the node.** It does not resend after a timeout, but with retries on it resends a write that the device refused with exception 6 (busy). So its retries are off and each write also carries the stack’s own “never repeat” mark. A second attempt is a new checked write that passes the gate again.
+  - **“Not sent” is told apart from “no answer”.** A write whose sending never began is not sent, and the stack says so. A frame that the gate stopped was not sent either, whatever the stack says, because the stack counts an attempt from the moment it hands out the frame. A write that began and has no answer is unconfirmed: the node reads on the new connection and looks once more a little later. Until that second look no other value is written to the register ([command-authority.md](command-authority.md), “A write with no answer is unconfirmed, not failed, at first”). A gateway can hold the request for its serial line, so the second look waits longer than a gateway may hold one; AIO-866 sets that time.
+  - **An exception is not always a refusal.** 1, 2, 3, 6 and 10 say that nothing was done. After 4, 5, 11 or any other code the write may have landed: it is unconfirmed, like one with no answer.
+  - **A connection with an unanswered write is aborted, not closed.** After an ordinary close the operating system goes on delivering what was handed to it. In a test, a write was reported as timed out, the connection was closed, the network came back 2 seconds later and the device then received the write; with an abort it received nothing. So the shared base turns the abort on before it hands a write to the link, and off when the device’s answer has come; a timeout, a mismatch or a cancelled request is no answer. Set that early, it also holds when the task is cancelled or the process ends. **It takes back only what has not left the node.** A frame on its way, or held by a gateway, can still land, so the write stays unconfirmed until the second look. After a read the close is an ordinary one, because an abort that is lost leaves the device holding a dead connection. The same can happen after a write: until the device lets go of it, the claim stays unconfirmed or ending, and health says “the device took no connection”.
+  - **A point with a scale register cannot be commanded** until AIO-866 says how its scale is held: the stack encodes with the scale that it read, so a forged one would make the node write a wrong number.
 - **Discovery** is limited to probing a stated range of unit ids with one harmless read each. There is no point discovery.
+
+**Read only by structure.** Five things hold it, the same way SNMP is held ([snmp-driver.md](snmp-driver.md)), so a mistake in one does not open a write:
+
+- The Modbus manifest declares write model “none”, so no write half exists and conformance scenario 9 applies ([driver-model.md](driver-model.md)). It becomes “virtual array” in the change that adds writes.
+- Only the driver module names the stack’s crates, and only an allowed list of their items, kept by a source check, which joins the hygiene part of `.agents/gate.sh` with the driver crate (AIO-863). The list names the client core, the registers crate, the `types` crate, and of the codec the four read requests, the device identification request and the answers to those five. The driver’s tests may also name the server core. The list leaves out every other request, the Tokio client, the pool and the transports.
+- The client core has no write call to forbid: it sends the bytes it is given (tried at 28d8ce3, where it took a write request like any other). So one function in the driver module builds every request, from a closed type with those five kinds, and the codec’s write requests are disallowed in the root `clippy.toml`. The Tokio client, the pool and the transports are banned as dependencies in `deny.toml`. The TCP transport is allowed only under the stack’s server crate, for the bench, because its simulator uses it and `cargo deny` reads the dependencies of tests too. AIO-862 sets the names at the release it takes in.
+- Only function codes 1 to 4 and the device identification read (43, type 14) leave the node. A manifest test proves the write model, and a bench test records every frame a simulated device receives through scan, enable, polling, errors and restart, and fails on any other code.
+- The frame gate of the shared driver base decodes every request before it goes on the connection and refuses any other function code ([driver-model.md](driver-model.md), “The shared driver base”). It and the manifest’s “none” also hold when Modbus is tried as a plugin; the source checks do not.
+
+**What a hostile or broken device can do.** Modbus TCP has no authentication, so a device, a gateway or anyone on its network can answer anything. The driver bounds what that costs:
+
+- **Requests** ask for at most 125 registers or 2,000 bits, the protocol’s own limits; a profile may set a lower limit, never a higher one. Import refuses an entry whose length does not fit its data type, a bit mask on more than one register, and a profile over 256 KiB or 2,000 entries (guesses).
+- **Answers** are checked against the request for transaction id, unit id, function code and exact byte count. An answer that fails one is dropped and counted in the network’s health, and never decoded. The stack’s client core makes these checks in its strict mode, which the driver always sets, and the driver’s tests prove them, so a later pin cannot lose one unseen. An answer with a transaction id that nobody waits for is dropped and counted, and the request under way goes on waiting inside its own timeout (design lead, 2026-12-23, as the stack does it). More than 16 such answers since the last good one (a guess) close the connection like any mismatch, also between two polls, so a device cannot keep the node decoding for nothing. The count is per connection and starts at 0 on each. A timeout during which one came counts as a mismatch for the three in a row below. Any other mismatch is handled like a timeout: the connection is closed and opened again under the rules below, because what follows on it cannot be trusted to line up. On a gateway the other units lose that moment and nothing else. Three mismatches in a row on one endpoint show “answers do not match the requests” in its health, with the unit that was asked.
+- **Timeouts and late answers.** Each request has a timeout, 1 second by default, and the driver owns retries: the stack is set to one request in flight, its retries off and strict mode on. The timeout runs from the moment the frame was handed to the link. A read is not tried again inside its refresh; the next refresh is the retry. An answer that comes after its timeout must never be taken for the next request’s, so a timeout closes the connection, and the next request goes out on a new one after the pause plus one more timeout. One risk stays: a gateway that hands an old serial answer to the new connection, for the same unit and length and with a transaction id that matches. It can match because the stack’s client counts from 1 again on every connection; a start number that the host sets is asked for. A gateway that puts the new request’s id on an old answer would still pass. Only the range, the display check and the highest plausible rate stand behind that case.
+- **Connections.** One per endpoint, opened again after 1 second, doubling to 5 minutes. Only a refused or lost connection doubles the wait, never one that the driver closed ([driver-model.md](driver-model.md), “A driver that closes its connection has not failed”). Many meters take only one or two connections, and a building management system (BMS) may hold them. “The device took no connection” is its own health reason, and the node never opens a second connection to win a place.
+- **One silent unit must not take the gateway.** A timeout costs about 2 seconds of the endpoint’s time, 40 % of a 5 second poll. So after one timeout the driver skips that unit’s other requests until the next refresh. After three missed refreshes the unit is tried with one read every 30 seconds, or at its own poll class where that is slower, doubling to every 5 minutes, until it answers. Its points are down by then, by the ordinary staleness rule, and the other units keep their refresh.
+- **What a gateway says about a unit.** Exception 6 (busy) is a missed refresh. Exceptions 10 (no path) and 11 (the target did not respond) are a miss of that unit, counted like a timeout with the gateway named as the witness. None of the three closes the connection, because the request was answered.
+- **One missing register must not take its neighbours** (design lead, 2026-12-23). Some devices refuse a whole request that touches an address they do not have. The largest gap of a profile is 0 where it names none, so nothing that nobody asked for is read.
+  - **Only exceptions 2 and 3 split a group.** 6, 10 and 11 never do, and any other is a miss of that group.
+  - **A refused group is halved** between two points, and so on, until each part is read or is one point. The next halving goes out when the endpoint’s budget has room, at the latest at the next refresh. One missing register among 125 costs about 7 more requests in each refresh, not 124. Parts that were read stay as they are, and a value is never read in two requests. The split stays until it ends by the rule below, the points or the profile change or the driver starts again.
+  - **A point refused alone** is down with the cause “the device refuses this address” and is asked again every 5 minutes. Until its part is read, a point keeps its last value and goes stale by the ordinary rule.
+  - **A split ends by itself,** because a device may refuse everything while it starts. When a point that was refused alone is read again, the split of its group ends, and the next refresh asks for the whole group. When no part of a group could be read, its points are down and only the whole group is asked, every 5 minutes. When all parts are read, as after a start in the middle of the halving, the whole group is asked once every 5 minutes: an answer ends the split, and after another refusal the parts stay as they are, because some devices refuse only the size.
+  - The plan counts whole groups. What a split adds is live load, like a timeout: health shows it, and it never refuses a publish. Where it takes the endpoint’s share above 100 %, the slowest class is stretched first and health says so, with the refused addresses (“The node’s own failures”, overload).
+- **Budget.** The cost of a Modbus plan is time on the wire, because a gateway does one thing at a time: each request’s round trip plus the pause, over its refresh, summed as a share of the endpoint’s time. Until round trips are measured, the plan estimates them from the serial line speed set on the network row, or 300 ms where none is given (a guess); the default pause is 50 ms (a guess). The plan also sets aside one silent unit at 30 seconds, about 7 % of the endpoint’s time, and live timeouts are charged to the same share, so health shows what they cost. The 85 % warning and the refusal above 100 % apply to that share ([driver-model.md](driver-model.md), “Requests, budgets and time”).
+
+Tests: truncated, oversized, wrong-unit and wrong-function answers; an answer after its timeout, with the next request asking for the same length; a mismatch on a gateway, with the other units read again on the new connection; a hostile profile; a device that takes no connection; one unit of three that goes silent, with the others’ refresh held; the three gateway exceptions; a group of 125 with one missing register, with the number of requests counted and the endpoint’s other units kept fresh; a device that refuses everything while it starts and then answers, from the first request on and in the middle of the halving, which is back at whole groups within 5 minutes; a device that refuses only the size of a group; a split that takes the share above 100 % while an unrelated change is published; a scale register that is not read, not available, 0, negative, out of its range, and moved between two requests, in both orders; a multiplier that nobody has accepted, one accepted as 1.2 and read as a 32-bit number, a rollback of an accepted one, and an agent’s draft that sets one on a new point, refused; a multiplier that changes while the driver runs, that changed while it was stopped, and that returns; a power of ten that moves; a not-available value; an entry with no order; an answer with an unknown transaction id, with the right one after it; 17 such answers during a request and between two polls, after which the next connection opens without a longer wait; a device that always answers with a wrong id; plans at 84 %, 85 % and 101 % through a gateway; and a counter with swapped words, failed by the sensor check and, with that check waived, caught at its first implausible rise. The well-behaved device needs no network: the stack’s server core answers a request in one call, so the conformance kit can run it on the paused clock. The hostile answers come from a scripted TCP peer of our own: a dev-only crate beside `kelva-bench-device` that sends exactly the bytes a test gives it and names no stack crate (AIO-863). Suite S8 uses the same peer.
 
 ## Options rejected
 
@@ -517,19 +539,43 @@ These were filed on 2026-12-19 after the owner’s answers. Issues in `RB`, `OCE
 | Where | Ask | Status |
 | --- | --- | --- |
 | rusty-bacnet | Read who holds each priority slot (Value\_Source\_Array, Current\_Command\_Priority) through `bacnet-ops`, with guidance on releasing only one’s own value | Filed: RB-3123 |
-| rusty-bacnet | An optional periodic read of subscribed points in the watch hub, reported as its own kind of sample | Filed: RB-3124 |
-| rusty-bacnet | A cap on subscriptions taken per device, and a client COV increment for property subscriptions | Filed: RB-3125 |
+| rusty-bacnet | An optional periodic read of subscribed points in the watch hub, reported as its own kind of sample | RB-3124, merged on its dev on 2026-12-21; reaches the node with the pin move of AIO-766 |
+| rusty-bacnet | A cap on subscriptions taken per device, and a client COV increment for property subscriptions | RB-3125, merged on its dev on 2026-12-21; reaches the node with the pin move of AIO-766 |
+| rusty-bacnet | One object that never answers, or a request too large for a device, must not stop the watch hub’s values for the other points of that request | Filed as #3188 (RB-3170); AIO-767 waits on it |
 | rusty-bacnet | Keep a host that supplies the I/O as a named user of the client core and COV upkeep | Comment on RB-2995 |
-| rusty-modbus | Typed register decoding (data types, word and byte order, scale) and request grouping as a library crate, with the simulator covering wrong-order cases | Filed: [rusty-modbus #152](https://github.com/jscott3201/rusty-modbus/issues/152) |
-| rusty-modbus | An I/O-free client core, drivable by host-supplied bytes and timers | Filed: [rusty-modbus #153](https://github.com/jscott3201/rusty-modbus/issues/153) |
-| rusty-haystack | Confirm `pointWrite` and write-array reads in the client; a client that takes a host-supplied transport; an ARM Linux test run | Noted on AIO-60; the repository is not reachable from this project |
+| rusty-modbus | Everything Modbus | “What Kelva needs from rusty-modbus” below is the one list |
+| rusty-haystack | A client that takes a host-supplied HTTP client, with `reqwest` and `tokio-tungstenite` left out then (their certificate bundles fail the node's licence rule). The `Transport` trait of 0.10.1 is not enough: it works on whole grids, so the host would write sign-in, encoding and status handling again, and both libraries are still built in | The driver needs it (AIO-193). Sent to the stack’s design lead on 2026-12-23. Its [design note](https://github.com/jscott3201/rusty-haystack/blob/92d8048e579e3dcefa3fda255f6fa8e1d0e44f80/docs/design/host-http-client.md) was merged the same day, and it fits this driver. The note plans the errors, which say whether a request may have arrived, for its 0.11.0. The client itself is planned for 0.12.0, by the plan that the stack sent on 2026-12-23. Neither has a date. A host’s client must make five promises, or it gets plain reads only: no watches, no writes and no HTTP Basic sign-in. The node’s client is to make them ([threat-model.md](threat-model.md), F6) |
+| rusty-haystack | Watch calls that follow Haystack 4: `watchDis`, a `lease` that is a number with a unit and `refresh` (H1 to H3 in [haxall-bench.md](haxall-bench.md)), then adding points to a watch and closing one over HTTP | The driver needs it (AIO-193). Sent on 2026-12-23 |
+| rusty-haystack | An error that says what the server refused (today every error grid gives the same text); an ordinary `hisRead` reply in bounded batches; an ARM Linux test run; before Haystack writes, a `pointWrite` that takes `who` and `duration` (0.10.1 sends neither, and without the name another writer cannot see that the node holds the level), and a typed read of the write array with `val` and `who` | Wanted; the two write asks are needed before Haystack writes are built. Sent on 2026-12-23 |
 | Engine | Binder decisions for outputs | Filed: OCE-1222 |
 | Site model note | Binder request built from the site model, including how manual bindings and rebinding are stored | Filed: AIO-61 |
-| All three stacks | One Rust toolchain floor for the node: the stacks pin 1.95, 1.99.0 and 1.99.1, the engine 1.97.1 | For AIO-22 |
+| All three stacks | One Rust toolchain floor for the node: the highest of the set. rusty-modbus needs 1.100 since its 0.2.0, above the node’s 1.99.1 | The node’s toolchain moves with the intake of rusty-modbus (AIO-862) |
 
-The owner expects the Modbus and Haystack stacks to get a technical refresh soon, to match the work in rusty-bacnet. The Modbus and Haystack asks above are inputs to that refresh, not separate work ahead of it, and the driver contract is the target the refresh can aim at.
+The owner expects the Haystack stack to get a technical refresh, to match the work in rusty-bacnet. The Haystack asks above are inputs to that refresh, not separate work ahead of it, and the driver contract is the target the refresh can aim at. The refresh of rusty-modbus is under way.
 
-The asks on RB-2995 and rusty-modbus #153 come from the plugin design pass: each stack’s client logic drivable by a host that supplies datagrams, streams and timers.
+The asks on RB-2995 and rusty-modbus #153 come from the plugin design pass of 2026-12-19: each stack’s client logic drivable by a host that supplies datagrams, streams and timers.
+
+### What Kelva needs from rusty-modbus
+
+This is the one list, with the reason for each need, so that the two projects can steer by it (design lead, 2026-12-23, AIO-862; the owner asked to check and track the changes of that project against our use case). A design pass or an issue that finds a new need adds a row here and nowhere else. Checked against `dev` at 28d8ce3 on 2026-12-23, by reading and with small tests against its crates.
+
+| What we do with it | What it needs from the stack | State at 28d8ce3 |
+| --- | --- | --- |
+| Read energy meters, directly or behind a TCP gateway (v0.11.1) | Typed decoding with stated orders, a scale from another register, a not-available value, grouping ([#152](https://github.com/jscott3201/rusty-modbus/issues/152)) | On `dev` in `rusty-modbus-registers`, unreleased. Tried: it fits. It gives one “not available” for a marked value and for a missing or invalid scale, so the driver decodes the scale register by itself |
+| Run the driver as one step function, with the node’s own connection, clock and frame gate | A client core with no I/O that checks every answer strictly, keeps one request in flight with a pause, and leaves retries to the host ([#153](https://github.com/jscott3201/rusty-modbus/issues/153)) | On `dev` in `rusty-modbus-core`, unreleased. Tried: it fits |
+| The same, on a network where answers come late | A start for the transaction ids that the host sets, so that a new connection does not count from 1 again | Open ask. The driver works without it |
+| Never send a write from a node that only reads | Requests of the client core that can only be reads. The planned read-only type is one of the Tokio client | Open ask. Until then our own closed type and the frame gate hold it |
+| Read coils and discrete inputs of devices that fill a byte carelessly | The bits, with a mark, when the unused bits of the last byte are not zero. Today that answer is refused every time, so such points could never be read | Open ask, low: no such device is known to us yet |
+| Prove the driver on the bench | A device double with several units that goes silent, answers slowly, returns exceptions, restarts and swaps its word order, on a paused clock ([#154](https://github.com/jscott3201/rusty-modbus/issues/154)) | In progress. At this commit a simulator serves one unit; several units behind one address are in the stack’s server crate |
+| Pin one build | A release with the core and registers crates in it | Planned as 0.3.0, with no date. The node builds nothing for Modbus before v0.11.1, so nothing of ours waits today |
+| Command a register, after the first release (AIO-866) | No resend of a write that the host did not ask for, and a plain answer to whether sending had begun | Both are there |
+| The same, when the frame gate stops a frame | A way to give a frame back that the core handed out and that never left. Today the core counts it as begun, and the only call for it closes the connection | Open ask, for the writes. Until then the driver keeps its own mark |
+| A serial line wired to the node, later | Framing from the pending request, a quiet time after a bad frame, adapters that echo, and a test on a real RS-485 line | Framing and quiet time are on `dev`; echo and hardware are planned after 0.3.0 |
+| Toolbox tools and a tap, later (AIO-867) | Decoding of any frame, serial diagnostics limited to the sub-functions that only return data | The codec decodes them. Serial diagnostics also need a rule of their own in the frame gate, which today passes function codes 1 to 4 and 43/14 only. Tap, counters, outcome hook, probe and pool of its Tokio client are of no use to the node, whose base has its own; the owner dropped the ask for the outcome hook on 2026-12-23 (AIO-317) |
+
+**What this means for their order of work.** The driver takes `types`, `codec`, `core` and `registers`. Of what 0.3.0 still lacks, only the controls of the device double and the release itself are ours. The changes to the Tokio client neither help nor hold us.
+
+**What is not asked for.** Types that some meters use and no map of ours needs yet, such as decimal digits packed in a register or registers that count to 9,999, wait until a real register map needs one. Modbus over TLS and Modbus ASCII are in no plan of ours.
 
 ## Owner decisions needed
 
@@ -542,7 +588,7 @@ Each question went to the owner as one decision card with the recommendation, on
 | 3 | Is every imported point collected, or only the ones enabled? | Only enabled points. Import records everything a device offers; profiles and filters enable in bulk | Decided 2026-12-19, as recommended |
 | 4 | When a device is replaced, do its bindings and automation writes carry on? | No. Bindings and automation writes are suspended until a person confirms the device. When another device answers at the known address, its points are down and every write is refused; when the same instance has a new vendor or model, reads continue and are flagged | Decided 2026-12-19, as recommended. Changed by the owner on the evening of 2026-12-19 for another device at the address; reads continued there before |
 | 5 | Does the node serve its own points as BACnet objects in the first release? | No. A minimal Device object only. A read-only mirror is designed with the BMS coexistence note (AIO-19) | Decided 2026-12-19, as recommended |
-| 6 | How do other people add a driver in the first release? | As a Rust crate compiled into the node, with a simulator. Anything else connects from outside through the API. No plugin loader yet | Decided 2026-12-19: compiled-in crates in the first release, and the driver contract is designed now so that sandboxed plugins can follow |
+| 6 | How do other people add a driver in the first release? | As a Rust crate compiled into the node, with a simulator. Anything else connects from outside through the API. No plugin loader yet | Decided 2026-12-19: compiled-in crates in the first release, and the driver contract is designed now so that sandboxed plugins can follow. Added 2026-12-23: how they follow is decided in [driver-plugins.md](driver-plugins.md) |
 
 ## Amendments after the cross-feature reviews
 
@@ -551,12 +597,12 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 1. pt\_ ids are minted at import; enable is a flag (DF4; AIO-109, AIO-201).
 2. Three point source kinds in one id space: field, published (AIO-194) and writable node-held (AIO-165). Host outputs and host-provided inputs are published points (boundary items; DF13).
 3. The quality state is “bad” with its cause; “fault” is kept for fault rules and cases; flags stay apart from quality (DF6, DF9; AIO-179).
-4. Each sample carries the node’s receive time, the boot counter and a sequence number; device time is for logs only (DF10; AIO-118).
+4. Each sample carries the node’s receive time, the start counter and a sequence number; device time is for logs only (DF10; AIO-118).
 5. Readers that judge state re-read the latest-value table after a stream overflow and record the gap (DF15; AIO-81, AIO-179).
 6. Stored numbers tied to a point are in the point’s unit; display units only at the edge (DF11).
 7. The binding range narrows the point range and never widens it; the host’s gate is the one gate (DF7).
 8. Bindings cite the program key (SHA-256 of the CXF source); a binding revision is a minted, immutable bn\_ id; suspension and rebinding are runtime state (DF1, DF2; AIO-203).
-9. Device actions (time sync, reinitialise, acknowledge on controller, field schedule writes) join the write half, held only by command authority, off by default and off at a site with a BMS unless enabled per device (C3; AIO-85, AIO-192). The note’s “a later feature brings its own design note” is met by command authority’s device action entry.
+9. Device actions (the list is the rights register's, “Each device action”) join the write half, held only by command authority, off by default and off at a site with a BMS unless enabled per device (C3; AIO-85, AIO-192). The note’s “a later feature brings its own design note” is met by command authority’s device action entry.
 10. Fault rule frame periods also include 150, 180 and 300 s (AIO-7 amendment).
 11. The binding carries what the device’s fault flag and out of service do to an input (design lead, 2026-12-19; AIO-7, AIO-69). A sequence’s binding may pass the fault flag too.
 12. Another device at the known address takes the points down (owner, 2026-12-19; AIO-68), and no write goes to it, a person’s included (design lead; AIO-71). A change of the object list alone no longer counts as a replacement (design lead). How fresh a fault rule’s inputs must be is checked when the binding is made (AIO-189, AIO-208).
@@ -571,23 +617,25 @@ Made on 2026-12-19 from the engine lead’s review, checked against engine `7071
 
 ## Sources, and what was not checked
 
-Read in code on 2026-12-19: `rusty-bacnet` at commit `f7b6df9` (0.16.0, MIT, toolchain 1.99.0) and `rusty-modbus` at commit `70c8e50` (0.1.1, MIT, toolchain 1.95). Nothing was compiled or run.
+Read in code on 2026-12-19: `rusty-bacnet` at commit `f7b6df9` (0.16.0, MIT, toolchain 1.99.0) and `rusty-modbus` at commit `70c8e50` of `dev`. Nothing was compiled or run then. Read again on 2026-12-23 at `dev` 28d8ce3 (0.2.0 and what follows it; MIT OR Apache-2.0, Rust 1.100), and this time tried with small tests: the strict client core (timeout, wrong unit, function and length, unknown transaction id, exceptions, resending after exception 6), the registers crate (orders, scale register, not-available value, mask) and a `wasm32` build. The late write after a close was shown on Linux with a scripted peer and a network that dropped packets for 3 seconds.
 
 Verified in `bacnet-ops`: discovery scopes (local, one network, global, directed, instance range) and router discovery; the inventory record’s fields; the watch hub’s lifetime (default 300 s, at most 28,800 s), default poll interval of 10 s with a floor of 1 s, the 4,096 point cap per watch, polling fallback on refusal and on a full table, renewal after a device restart, moved and replaced device handling, and its own subscriber process identifier range; request limits (global rate, one outstanding request per device, per-network rates); `write`, `relinquish`, `priority_array` and `preview_write`. A receive-only B/IP socket and a receive-only MS/TP serial mode exist in `bacnet-transport`.
 
-Verified in `rusty-modbus`: a pipelined client with typed function codes, a connection pool with idle health checks, a simulator. A search found no register map, no word-order handling and no poll scheduler in the library crates.
+Verified in `rusty-modbus` at 28d8ce3: what the list “What Kelva needs from rusty-modbus” says of each row. It has no poll scheduler, and none is asked for.
 
-Taken from earlier notes and not read again: the Haystack client’s behaviour (its review), the engine binder’s rules (sequence deployment note), command authority’s write and release rules.
+Verified in `rusty-haystack-client` 0.10.1 on 2026-12-23, by reading and with small tests against a local stub: what the grids of its watch and `pointWrite` calls hold, that an error grid gives one fixed text, and that `his_read_stream` refuses an ordinary reply. `point_write` always sends a level, so reading the write array takes the raw `call`. Nothing was run against a Haystack server.
+
+Taken from earlier notes and not read again: the engine binder’s rules (sequence deployment note), command authority’s write and release rules.
 
 Not checked:
 
-- The watch hub’s settings show no per-device subscription cap, client COV increment or periodic read of subscribed points; RB-3124 and RB-3125 ask for them. Which rusty-bacnet test suites run on ARM Linux was not read; its workflows do name ARM runners.
-- Whether `rusty-haystack-client` implements `pointWrite` and reads the write array.
+- At f7b6df9 the watch hub’s settings showed no per-device subscription cap, client COV increment or periodic read of subscribed points. RB-3124 and RB-3125 added them; read in code at d43b24073 on 2026-12-23, not run. Which rusty-bacnet test suites run on ARM Linux was not read; its workflows do name ARM runners.
+- How a real Haystack server answers a write, and a read of the write array.
 - Foreign device registration from `bacnet-ops` end to end; the codec and core support it.
 - How a BMS assigns and changes object identifiers in its BACnet export. The note’s caution comes from field experience and should be confirmed on a real BMS.
-- Subscription table sizes of real field controllers. The default of 16 is a guess to be replaced by measurements at the pilot site.
+- Subscription table sizes of real field controllers. The default of 16 is a guess to be replaced by measurements at real sites.
 - The poll class defaults (5 s, 30 s, 5 min) against a real site’s request budget.
 - The text of the BACnet standard. Clause numbers quoted in the stack’s comments were not compared with it.
-- For the plugin design pass: wasmtime is at 51.0.2 on crates.io (2026-12-17). Nothing was prototyped. Not checked: the current state of the WASI socket and async interfaces, wasmtime’s size and speed on ARM node hardware, and the details of a BMS’s driver framework beyond what the earlier product study recorded.
+- For driver plugins: what was measured and what was not is in [driver-plugins.md](driver-plugins.md). The details of a BMS’s driver framework were not checked beyond what the earlier product study recorded.
 
 Related notes: [command authority](command-authority.md), [sequence deployment](sequence-deployment.md), rusty-haystack review, platform outline, ideas from archived prior work.

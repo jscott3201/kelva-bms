@@ -1,0 +1,124 @@
+{
+  "licence": "MIT OR Apache-2.0",
+  "symbols_drawn_by": "design lead",
+  "limits": {
+    "stray_mm": 2,
+    "stray_share": 0.004,
+    "piece_triangles": 3000,
+    "kit_triangles": 60000,
+    "kit_kb": 300
+  },
+  "pieces": {
+    "wall_panel": {
+      "source": "wall_panel",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [158, 50, 158],
+      "stray_mm": 0.1,
+      "stretches": ["x", "z"]
+    },
+    "door_leaf": {
+      "source": "door_leaf",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [158, 64, 158],
+      "stray_mm": 0.1,
+      "stretches": ["x", "z"]
+    },
+    "door_hinge": {
+      "source": "door_hinge",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [76, 23, 104],
+      "stray_mm": 0.4
+    },
+    "door_latch": {
+      "source": "door_latch",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [104, 15, 104],
+      "stray_mm": 0.4
+    },
+    "door_window": {
+      "source": "door_window",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [232, 20, 232],
+      "stray_mm": 0.4
+    },
+    "frame_post": {
+      "source": "frame_post",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [50, 50, 100],
+      "stray_mm": 0.4,
+      "stretches": ["z"]
+    },
+    "frame_corner": {
+      "source": "frame_corner",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [56, 56, 56],
+      "stray_mm": 0.2
+    },
+    "base_rail": {
+      "source": "base_rail",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [400, 78, 156],
+      "stray_mm": 0.4,
+      "stretches": ["x"]
+    },
+    "roof_sheet": {
+      "source": "roof_sheet",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [200, 252, 72],
+      "stray_mm": 0.4,
+      "stretches": ["x", "y"]
+    },
+    "roof_curb": {
+      "source": "roof_curb",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [460, 460, 300],
+      "stray_mm": 0.4,
+      "stretches": ["x", "y"]
+    },
+    "rain_hood": {
+      "source": "rain_hood",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [404, 260, 560],
+      "stray_mm": 0.4,
+      "stretches": ["y"]
+    },
+    "vent_louvre": {
+      "source": "vent_louvre",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [310, 23, 210],
+      "stray_mm": 0.4
+    },
+    "rating_plate": {
+      "source": "rating_plate",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [170, 6, 110],
+      "stray_mm": 0.4
+    },
+    "duct": {
+      "source": "duct",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [254, 264, 264],
+      "stray_mm": 0.4,
+      "stretches": ["x", "y", "z"]
+    },
+    "box_panel": {
+      "source": "box_panel",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [120, 11, 120],
+      "stray_mm": 0.1,
+      "stretches": ["x", "z"]
+    },
+    "box_hanger": {
+      "source": "box_hanger",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [50, 44, 218],
+      "stray_mm": 0.4
+    },
+    "box_control": {
+      "source": "box_control",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [258, 61, 201],
+      "stray_mm": 0.4
+    }
+  }
+}

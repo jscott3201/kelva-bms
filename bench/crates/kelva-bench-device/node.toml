@@ -52,7 +52,7 @@ stale_after_seconds = 60
 # The fan is commanded on and does not run, or runs without a command.
 [rule]
 library_id = "AHU-0039"
-program_key = "7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213"
+program_key = "482bacd889ba002194823cd71cc087b134d5fce31424534759a9ea2aebd798a2"
 equipment = "eq_01ma9z4tzgt1m2zwx278zwgm3z"
 
 [[rule.inputs]]

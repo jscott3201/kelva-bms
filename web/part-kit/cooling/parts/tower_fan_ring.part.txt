@@ -1,0 +1,13 @@
+partdown 2
+part "Tower fan ring" {
+  // The stack around the fan on a cooling tower, with a flared top. 0 is the middle of the blades; air leaves at +Z.
+  // why: a quarter is cut away toward -Y, and the guard on top is left off, so that the blades can be seen turning.
+  material "GRP" (density: 0.0018 g/mm3)
+  color "#8b97a1"
+  sketch wall_plan on xz { wall = polygon([[985, -200], [1100, -200], [1100, -180], [960, -150], [940, -90], [940, 170], [985, 330], [1030, 330], [1030, 350], [972, 350], [922, 174], [922, -96], [950, -180]]) }
+  wall = revolve(wall_plan, axis: y)
+  sketch window_plan on xy(400) { window = polygon([[-250, -500], [-1100, -700], [-1100, -1300], [500, -1300], [350, -500]]) }
+  window = cut(window_plan, depth: 480)
+  sketch rib_plan on xy(-180) { ribs = spin(rect(30, 16, center: [950, 0]), count: 8) }
+  ribs = extrude(rib_plan, 340)
+}

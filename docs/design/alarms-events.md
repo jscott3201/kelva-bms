@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline for the alarm service, with all eight owner decisions answered as recommended. Design only; nothing is built or measured. Thresholds and defaults in it remain proposals for a site to edit. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 as the baseline for the alarm service, with all eight owner decisions answered as recommended. Design only; nothing is built or measured. Thresholds and defaults in it remain proposals for a site to edit. The workflows people run with alarms (lifecycle, suppression causes, ownership, handover, metrics, work items) are in the later [alarm handling](alarm-handling.md) note, which wins where the two differ. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
 
 ## Summary
 
@@ -28,7 +28,7 @@ The design rests on these accepted decisions.
 | --- | --- |
 | Every single-site service is open (AIO-11) | The whole alarm service is open core. |
 | The node supervises existing controllers and coexists with a building management system (BMS) that is already there (AIO-8, AIO-19) | Controllers keep their own alarms. The node reads them and adds its own. |
-| No configuration writes to field devices (AIO-8) | The node does not edit a controller’s alarm setup or recipient lists. |
+| No configuration writes to field devices (AIO-8) | The node does not edit a controller’s alarm setup. Its own entry in a recipient list is the one exception, added or removed by the alarm recipient entry device action from v0.7 Diagnose ([remote-administration.md](remote-administration.md)). |
 | Samples carry a quality: ok, stale, bad (with its cause), down, disabled, never read; flags are kept apart from quality (AIO-8) | An alarm is never raised or cleared from a bad sample. |
 | Points and equipment have stable ids; relations such as feeds are accepted facts (AIO-9) | Alarm rules key on ids. Suppression follows accepted relations only. |
 | Nothing writes to equipment except through command authority (AIO-15) | Alarms have no outputs. Acknowledging on a device is a device action that only command authority sends. |
@@ -138,10 +138,12 @@ A service that owns a condition posts it with a stable key, and clears it itself
 | --- | --- |
 | Drivers | Network down, device offline, device replaced and awaiting confirmation, duplicate device instance, BMS override state unreadable for two BMS read periods (AIO-19, AIO-147) |
 | Command authority | Claim failed or refused on an active deployment, claim parked after repeated refusals, orphan priority slot found at boot, lease lapsed, either stop switch engaged |
-| Runtime host | Active sequence holding, instance parked after a second panic, instances shed under overload, fresh start after a long gap |
+| Runtime host | Active sequence holding, instance parked with its reason (a second panic, a frame that the engine's clock has no place for, an engine that cannot be made or whose making hung), instances shed under overload, fresh start after a long gap. None for an agent run, one that an agent started and nobody has taken over, made live or promoted: its report says it ([agent-tools.md](agent-tools.md), “Shadow runs of its own drafts”) |
 | Active sequences | Alarm outputs the program declares, with the level it declares |
 | Fault service | A case whose policy says a person must act within a day |
-| Node | Disk filling, history recording stopped for want of disk, clock jump, node clock not trusted (the one clock trust gate, AIO-83), a virtual machine without the clock profile (High, AIO-405), configuration drift found by the configuration service (Low by default, AIO-90), backup failed, certificate near expiry, notification destination failing |
+| Node | Disk filling, history recording stopped for want of disk, clock jump, node clock not trusted (the one clock trust gate, AIO-83), a virtual machine without the clock profile (High, AIO-405), a memory limit that is set and not in force, resident memory over the `MemoryHigh` figure (both Medium, AIO-263), node store damaged and journal chain broken (both High, AIO-448, AIO-1117), the head site revision damaged (High) or an older one (Medium, AIO-1270), the node store not checked whole for more than 7 days (Medium, AIO-266), ended access not yet carried over into an older store, so remote access is closed and, where the alarm says so, automation is stopped (High, AIO-1092), nobody left who can administer after going back (High, AIO-1065), configuration drift found by the configuration service (Low by default, AIO-90), backup failed, certificate near expiry, notification destination failing |
+
+What a start of the node found out about overrides (lost, not confirmed, sent, or brought into control) is an event of command authority and no condition, since nothing clears it ([command-authority.md](command-authority.md), “What a start does with each claim”; from v0.6, AIO-1284).
 
 Only active deployments post sequence alarms. A shadow instance’s alarm outputs are recorded in its divergence report.
 
@@ -167,7 +169,7 @@ A BACnet controller alarms in two ways. With intrinsic reporting the object itse
 
 The node asks each BACnet device for its event information on a slow cycle, proposed at 60 seconds, paced with the rest of that device’s requests. A device that does not support the service falls back to the alarm summary, then to reading event state on the enabled points. The poll is the truth, because it is complete after any outage and needs nothing changed on the controller.
 
-A controller sends notifications only to recipients in its Notification Class. Adding the node there is a configuration write to the controller, which the driver binding note rules out. So in the first release a person adds the node as a recipient with the controller’s own tool, where they want faster alarms. When a notification arrives the node uses it to poll that device at once and to keep the message text. It never raises or clears an alarm from a notification alone: an unconfirmed notification can be lost, and the confirmed kind only proves receipt.
+A controller sends notifications only to recipients in its Notification Class. Adding the node there is a configuration write to the controller, which the driver binding note allows only as a device action. So a person adds the node as a recipient where they want faster alarms. From v0.7 Diagnose that is the alarm recipient entry device action, a guided act per device in the toolbox's engineering mode that changes only the node's own entry ([remote-administration.md](remote-administration.md), item 7), off by default and refused at a site with a BMS unless enabled for that device; before then, and for any controller the act cannot reach, the person uses the controller's own tool (owner, 2026-12-21, [device-onboarding.md](device-onboarding.md), question 2). When a notification arrives the node uses it to poll that device at once and to keep the message text. It never raises or clears an alarm from a notification alone: an unconfirmed notification can be lost, and the confirmed kind only proves receipt.
 
 No double alarms: where a point has a mirrored alarm and the site also writes an evaluated rule on the same point, both exist and the list groups them under the point. The site can turn mirroring off per device.
 
@@ -267,9 +269,11 @@ The thresholds are proposals drawn from common alarm management practice (ISA-18
 
 ### Who may change a rule
 
-Alarm rules are edited live by a person with the right, and each change is journaled with the values before and after and a reason. They are not part of the site model’s draft and publish cycle. A nuisance alarm at night has to be fixable at once, and an alarm rule commands nothing. Two rights split the work: operators may change limits, delays and deadbands; changing priority, class, algorithm or enable condition needs the engineering right. A site model publish that removes a point or unit lists the alarm rules it would orphan, as it does for bindings. In the configuration note’s terms (AIO-17), alarm rules and route steps are operated fields, edited live and journaled; the alarm classes themselves, with what each needs acknowledged, are configuration and change through the site revision stream.
+Alarm rules are edited live by a person with the right, and each change is journaled with the values before and after and a reason. They are not part of the site model’s draft and publish cycle. A nuisance alarm at night has to be fixable at once, and an alarm rule commands nothing. Two rights split the work: operators may change limits, delays and deadbands (Tune alarm limits); changing priority, class, algorithm or enable condition needs Engineer alarms ([settings-and-rights.md](settings-and-rights.md)). A site model publish that removes a point or unit lists the alarm rules it would orphan, as it does for bindings, and is refused when it would end an active Critical occurrence and the person lacks Shelve Critical ([alarm-handling.md](alarm-handling.md), “What an edit does to an active alarm”). This check lands with alarm rules themselves, at v0.5 (AIO-986): no release has both rules and publishing without it. The site model sits below this service, so `kelva-model` declares the small interface it asks before a publish and again at commit, `kelva-alarms` answers it, and `kelva-node` wires them, as the fault service does for posting a case. A publish with no answer is refused. No operation changes several rules in one act before its plan exists: bulk edit by filter (AIO-255, v0.7.1) refuses alarm rule fields, and template and bulk rule edits come with their plan at v0.10 (AIO-117). In the configuration note’s terms (AIO-17), alarm rules and route steps are operated fields, edited live and journaled; the alarm classes themselves, with what each needs acknowledged, are configuration and change through the site revision stream.
 
 ## Routing, escalation and notification
+
+Who is told, by which channel and when is now designed in the later [notifications and escalation](notifications-escalation.md) note (AIO-426), which wins where this section differs: on-call rotas are built in (v0.9 Notify), web push is sent by the node itself, routes can name people by place (“responsible for the place”), each delivery id is unique per recipient and cannot be guessed, and SMS, voice and chat stay behind a webhook.
 
 The list in the workspace is always the truth and needs no network beyond the site. Email and webhook are best-effort copies of it. The node never depends on a cloud service to alarm.
 
@@ -292,11 +296,12 @@ On-call rotas are not built in the first release. A role plus a calendar covers 
 
 | Channel | First release | Notes |
 | --- | --- | --- |
-| Workspace and API event stream | Yes | Read from the journal by sequence number, so a client resumes where it stopped |
+| Workspace and API event stream | Yes | Read from the journal by its id and a sequence number, so a client resumes where it stopped |
 | Email | Yes | Through the site’s mail relay. Plain text with a link to the alarm. No acknowledgement by reply |
 | Webhook | Yes | HTTPS POST of a JSON document, signed with a shared secret, with a timestamp and a delivery id |
 | Work item | Yes | A class can open a light work item on the node (FS-17) |
-| SMS, push, pager | Through a webhook | To a paging or messaging service the site already uses |
+| SMS, voice, chat, pager | Through a webhook | To a paging or messaging service the site already uses |
+| Web push | Yes, sent by the node | Changed by the notifications note: the node sends web push itself, off until a site turns it on |
 | BACnet notification out | Later | With the BACnet point mirror |
 
 ### Delivery
@@ -304,7 +309,7 @@ On-call rotas are not built in the first release. A role plus a calendar covers 
 Each destination has its own durable queue in the node’s database, so one slow mail relay never delays a webhook or the list. This takes the per-destination queue idea from an earlier private prototype.
 
 - A notification is written to the queue in the same transaction as the transition that caused it.
-- Delivery is at least once. Every message carries a delivery id made from the alarm, the occurrence and the transition, so a receiver can drop repeats.
+- Delivery is at least once. Every message carries a delivery id, so a receiver can drop repeats. Amended by the notifications note: the id is unique per recipient, step, repeat and channel, and random, so it cannot be guessed.
 - Retries back off from 10 seconds to 15 minutes. After 24 hours a message is marked undelivered.
 - A failing destination raises a Node alarm, shown in the workspace only, so a dead mail relay cannot cause a storm of mail about itself.
 - Each recipient has a rate limit, proposed at 10 messages in 10 minutes, then a digest.
@@ -316,7 +321,7 @@ The node sits on the building network, so a webhook is an outbound request from 
 
 ### A dead node sends nothing
 
-No alarm system can report its own death. A site can turn on a heartbeat: a signed webhook or an email on a fixed interval, so that an outside monitor notices silence. This is the one notification that goes out when nothing is wrong.
+No alarm system can report its own death. A site can turn on a heartbeat: a signed webhook or an email on a fixed interval, so that an outside monitor notices silence. Each heartbeat carries the newest audit chain head, one of its four senders ([threat-model.md](threat-model.md), F10). This is the one notification that goes out when nothing is wrong.
 
 ## Storage, crate and language
 
@@ -333,13 +338,13 @@ The service is Rust, in the `kelva-alarms` crate, inside the one node binary, an
 | `shelf` | Who, why, until when; also out of service records |
 | `alarm_class`, `route_step`, `destination` | Classes, routes and where messages go |
 | `outbox`, `delivery_attempt` | The per-destination queues and their history |
-| `event` | The journal, owned by `kelva-base` (AIO-79) and listed here because the alarm service writes to it and reads it |
+| `base_journal` | The journal, owned by `kelva-base` (AIO-611) and listed here because the alarm service writes to it and reads it |
 
 Current alarm state is also held in memory for evaluation, and is written before any notification is queued.
 
 ### The journal
 
-The journal is one append-only table for the whole node. Each entry has a sequence number, the node’s time, the source’s time where there is one, a subject id, an actor, a kind and a small body. Each entry carries a hash of the entry before it, so a removed or altered entry is detectable. This is the audit design the regulated-compliance decision asks for; no compliance claim is made.
+The journal is one append-only table for the whole node. Each entry has a sequence number, the node’s time, the source’s time where there is one, a subject id, an actor, a kind and a small body; [data-and-service-patterns.md](data-and-service-patterns.md), “One journal envelope”, has every field. Each entry carries a hash of the entry before it, so a removed or altered entry is detectable. This is the audit design the regulated-compliance decision asks for; no compliance claim is made.
 
 The journal lives in the bottom crate, and every crate appends its own entries in the same transaction as the record they describe (decided, AIO-79). The alarm service writes alarm transitions, acknowledgements, notes, shelving, rule changes, route changes and deliveries, and reads the rest like any other reader. Command claims, model publishes and deployment promotions are journaled by the crates that own them, so nothing is copied and there is still one source of truth per fact. Readers follow the journal’s one sequence number, so nothing is missed after a restart or a slow reader.
 
@@ -362,7 +367,7 @@ Crates only depend downward, so the core cannot call the alarm service.
 
 ### Libraries
 
-Candidates, to be checked against `deny.toml` when the build issues start: `rusqlite` for storage as elsewhere on the node, `lettre` for mail, `reqwest` with rustls for webhooks. Message text is built from fixed fields. There is no user template language in the first release, which removes a class of injection problems.
+Candidates, to be checked against `deny.toml` when the build issues start: `rusqlite` for storage as elsewhere on the node, `lettre` for mail, and the node’s own HTTP client behind the egress guard for webhooks ([threat-model.md](threat-model.md), F6). `lettre` 0.11.26 brings `quoted_printable`, whose licence, 0BSD, `deny.toml` does not allow yet: AIO-98 adds it. Message text is built from fixed fields. There is no user template language in the first release, which removes a class of injection problems.
 
 ## With AI off and with AI on
 
@@ -407,7 +412,8 @@ A missed alarm and a false all-clear are both hazards, so each case below is a r
 | Mail relay down for two days | Queue grows to its cap, oldest marked undelivered, Node alarm in the workspace, list unaffected |
 | Webhook target resolves to a private address | Refused unless allowed |
 | Site model publish removes a point with rules | Publish lists the orphaned rules; the rules stop evaluating and show as orphaned |
-| Journal row altered or removed | Chain check reports the first broken sequence number |
+| Site model publish would end an active Critical occurrence | Refused with the reason unless the person holds Shelve Critical; checked again at commit against the alarms as they are then |
+| Journal row altered or removed | The chain check names every break with its first and last number |
 | 1,000 transitions in a minute | Evaluation keeps up; notifications collapse to digests; no transition lost from the journal |
 
 ## Open core line
@@ -440,7 +446,7 @@ Reserved for a paid portfolio service, and not built in the open repository: one
 | Site model (AIO-9) | Equipment templates can carry alarm rules. Publish impact lists orphaned rules |
 | Fault detection (AIO-16) | The seven-point boundary above, agreed between the two notes |
 | Schedules (AIO-56) | Schedules and calendars that a route step and quiet hours can name. It posts four conditions: cannot evaluate, field schedule diverged, controller clock drift, schedule write refused. Node clock not trusted is posted once, by the node’s clock trust gate |
-| API (AIO-18) | Agreed with that note: the attention list is one read operation; the event stream resumes by journal sequence number, and the journal keeps one sequence space so a client holds one number; acknowledge, shelve and out of service are Invoke rights on named actions; a webhook body is the stream’s event shape |
+| API (AIO-18) | Agreed with that note: the attention list is one read operation; the event stream resumes by the journal’s id and a sequence number, and the journal keeps one sequence space so a client holds one such cursor; acknowledge, shelve and out of service are Invoke rights on named actions; a webhook body is the stream’s event shape |
 | Histories (AIO-55) | Occurrences can be drawn on a trend by subject id and time. History posts its status marks and capacity conditions to the alarm service and stores no alarms itself |
 | Beside an existing BMS (AIO-19) | BMS-only alarms are not reachable over BACnet. Whether to read them another way is that note’s question |
 
@@ -451,34 +457,39 @@ Each is brought as one decision card with the recommendation below, in this orde
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
 | 1 | Are point alarms a closed set of algorithms in the node, or graphs run by the engine? | A closed set of five in the node. Anything more is a fault rule or a sequence | Decided 2026-12-19: a closed set of five in the node |
-| 2 | How does the node learn of alarms in BACnet controllers? | Poll each device. Use notifications only where a person has added the node as a recipient. The node never edits recipient lists in the first release | Decided 2026-12-19: poll; never edit recipient lists |
+| 2 | How does the node learn of alarms in BACnet controllers? | Poll each device. Use notifications only where a person has added the node as a recipient. The node never edits recipient lists in the first release | Decided 2026-12-19: poll; never edit recipient lists. Amended (owner, 2026-12-21): from v0.7 Diagnose a person may add or remove the node's own recipient entry through the alarm recipient entry device action: its own right, off until an Administrator enables it per network or device, and per device only at a site with a BMS |
 | 3 | Does acknowledging on the node also acknowledge on the controller? | Off by default. A per-network setting turns it on, with its own right | Decided 2026-12-19: off by default, per network |
 | 4 | How do alarms and fault cases meet? | One attention list, two kinds of record. A case posts an alarm only when someone must act within a day | Decided 2026-12-19: one list, two kinds of record |
-| 5 | Are alarm rules edited live, or through the site model’s draft and publish? | Live, journaled, with separate operator and engineering rights | Decided 2026-12-19: live edits, journaled, two rights |
+| 5 | Are alarm rules edited live, or through the site model’s draft and publish? | Live, journaled, with separate operator and engineering rights (now Tune alarm limits and Engineer alarms) | Decided 2026-12-19: live edits, journaled, two rights |
 | 6 | What bounds shelving? | A reason and an end time, default 8 hours, ceiling 7 days. Out of service is a separate right with a review date | Decided 2026-12-19: end time required, 7 day ceiling |
 | 7 | May agents acknowledge or shelve? | No. Agents note and propose; people acknowledge and shelve | Decided 2026-12-19: no; agents note and propose |
 | 8 | File the three BACnet stack asks and two library asks publicly? | Yes, technical content only | Decided 2026-12-19: file all five. Filed as RB-3126, RB-3127, RB-3128, OCL-278 and OCL-279 |
 
 ## Follow-up implementation issues
 
-To be cut when this note is accepted. Milestones are proposals against the first release plan.
+Cut in Linear after acceptance. A row that names its issue carries the milestone Linear holds on 2026-12-22. The owner moved the attention list and the chatter, flood and stale handling forward that day.
 
 | Issue | Project | Milestone |
 | --- | --- | --- |
-| Journal: alarm entries, chain check view, export (the journal itself is AIO-79, in the bottom crate) | Site services | v0.2 Watch |
-| Alarm record and the five algorithms, with full test tables | Site services | v0.2 Watch |
-| Posted conditions: intake, and reading core crate conditions from the journal | Site services | v0.2 Watch |
-| Mirrored BACnet alarms: sweep, mapping, priority band table | Kelva drivers | v0.2 Watch |
-| Classes, acknowledgement, notes, and the alarm API | Site services | v0.2 Watch |
-| Alarm list, detail and rule editor in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.2 Watch |
-| Shelving, out of service and suppression by design | Site services | v0.3 Command |
-| Routes, queues, email, webhook and heartbeat | Site services | v0.3 Command |
-| Acknowledge on device as a device action through command authority | Points and commands | v0.3 Command |
-| Alarm rules on equipment templates; orphaned rules in publish impact | Site model | v0.3 Command |
-| Attention list across alarms and fault cases | API and agents | v0.4 Sequences |
-| Sequence alarm outputs from active deployments | Runtime and sequences | v0.4 Sequences |
-| Chatter, flood and stale handling; the monthly report | Site services | v0.4 Sequences |
-| Agent access: notes and proposals | API and agents | v0.5 Agents |
+| Journal: alarm entries, chain check view, export (the journal itself is AIO-79, in the bottom crate) | Site services | v0.5 Watch |
+| Alarm record and the five algorithms, with full test tables | Site services | v0.5 Watch |
+| Posted conditions: intake, and reading core crate conditions from the journal | Site services | v0.5 Watch |
+| Mirrored BACnet alarms: sweep, mapping, priority band table | Kelva drivers | v0.5.1 Faults |
+| Classes, acknowledgement, notes, and the alarm API | Site services | v0.5 Watch |
+| Alarm list and detail in the workspace (the list is part of the operator workspace, AIO-175) | Web workspace | v0.5 Watch |
+| Alarm rule editor in the workspace (AIO-488) | Web workspace | v0.9 Notify |
+| Shelving, out of service and suppression by design (AIO-97) | Site services | v0.7.1 Commission |
+| Shelve and out of service screens, with the three hidden views (AIO-939) | Web workspace | v0.7.1 Commission |
+| Routes, queues, email, webhook and heartbeat | Site services | v0.9 Notify |
+| Acknowledge on device as a device action through command authority (AIO-99) | Points and commands | v0.9 Notify |
+| Orphaned rules in the publish impact, and the Shelve Critical refusal on a publish (AIO-986), with the first release that has alarm rules | Site services | v0.5 Watch |
+| Alarm rules on equipment templates, and bulk rule edits with their plan (AIO-117) | Site model | v0.10 Sequences |
+| Attention list across alarms and fault cases (AIO-100; its screens are AIO-959) | API and agents | v0.5.2 Install |
+| Sequence alarm outputs from active deployments | Runtime and sequences | v0.10 Sequences |
+| Chatter, flood and stale handling (AIO-102); it blocks the digests (AIO-432) of the same release | Site services | v0.9 Notify |
+| The attention list grouped during a flood (AIO-987) | Web workspace | v0.9 Notify |
+| The monthly alarm report (AIO-923) | Site services | v0.9 Notify |
+| Agent access: notes and proposals | API and agents | v0.11 Agents |
 
 ## Amendments after the cross-feature reviews
 

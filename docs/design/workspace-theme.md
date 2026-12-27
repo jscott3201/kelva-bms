@@ -44,7 +44,7 @@ shows a reason.
 - **Fonts.** IBM Plex Sans and IBM Plex Mono, self-hosted, as the guide already does. Numbers use
   tabular figures.
 - **Charts and the canvas.** uPlot ([operator workspace](operator-workspace.md#building-blocks)) and
-  React Flow ([engineering and commissioning](engineering-commissioning.md)), styled from the tokens
+  React Flow (the shared graph canvas, [graph-views.md](graph-views.md)), styled from the tokens
   in `reference/charts.jsx` and `reference/flow.jsx`.
 
 After the import `web/` is the source. The `reference/` folder is deleted by the issue that builds
@@ -89,20 +89,25 @@ These were checked in review and stay true in the build.
 | Phone checkout | [phone-checkout.png](workspace-theme/prototypes/phone-checkout.png) | AIO-254 |
 
 Each screen carries a dashed "Early prototype" strip. Four show a site with AI on; with AI off the
-Proposals and Agents sections, the Stop agents switch and the assistant paragraph go, and nothing
-else changes.
+Agents section, the Stop agents switch and the assistant paragraph go, and nothing else changes. The
+Proposals section stays, for proposals between people.
 
 ## Not drawn yet
 
-- **v0.3 forms:** change a setpoint; set a configured value over a selection, with a plan that shows
-  each row before and after; put equipment in maintenance; take a point out of use; log a comfort
-  call; the "changed from commissioned" list and drift report; manual samples in the trend and the
-  history; the networks map and the capture viewer.
-- **v0.4 forms:** sharing a value, and the page template editor.
+- **v0.8 and v0.8.1 forms:** put equipment in maintenance; take a point out of use (AIO-329).
+- **v0.5.2 form:** log a comfort call, at phone width first (AIO-1252).
+- **v0.6 forms:** change a setpoint; set a configured value over a selection, with a plan that shows
+  each row before and after; the "changed from commissioned" list and drift report; manual samples in
+  the trend and the history; the networks map and the capture viewer.
+- **v0.10 forms:** sharing a value, and the page template editor.
 - **The trend chart** still lacks labelled interpolation, a comparison period, live follow under the
   not-live rule, and 23- and 25-hour days.
 - **Labels on the trend**: in the equipment picture "No data" and "Override" sit over the line;
   they need a place that keeps the line readable.
+- **The workspace switch** in the header (AIO-773, owner decision of 2026-12-20): its place beside the person menu and the narrow layout. The tabs of each workspace are set in [operator-workspace.md](operator-workspace.md), "Section tabs", and `WORKSPACES` follows them. Two pictures predate them and are superseded by the note: `integrator-home.png` shows the old Engineering tabs, and `owner-summary.png` shows Summary, Issues, Energy, Reports and Audit tabs with an "Issues being handled" list and a "Who changed what" card, which the one-home-per-page rule leaves out.
+- **The logo** (owner decision of 2026-12-22): the pictures and `AppHeader` in `reference/` show the name in capitals, "KELVA". The build shows the logo in its place, with the blocks and the name in the text colour around it (`foreground` in the header) and the chevron in `primary`, so it follows the three themes. `Logo` in `web/src/` draws it.
+- **The one-list Now page** (AIO-231): `now.png` still shows a separate attention table and an overrides card. The note's order wins: stop switch state, one "needs you" list, then "since you were last here".
+- **The "who is in control" badge** in its new words: a field schedule (observed or managed), "Outside" with no number over a virtual array, "Default" marked following on a shared point, and "Left at" a value. `ControlBadge` has them; no picture shows them yet.
 - **Phone layouts** beyond the attention list: the equipment page and the alarm detail sheet.
 
 Rule 1 has one known exception in `reference/pages.css`: the status band in print uses plain

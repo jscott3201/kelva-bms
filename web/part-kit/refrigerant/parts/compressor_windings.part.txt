@@ -1,0 +1,18 @@
+partdown 2
+part "Compressor windings" {
+  // The ends of the copper coils, above and below the stator, with the cord that ties them.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  bought
+  sketch low_plan on xz { low = polygon([[56, 151], [58, 124], [64, 116], [76, 116], [83, 124], [85, 151]]) }
+  low = revolve(low_plan, axis: y)
+  sketch top_plan on xz { top = polygon([[56, 261], [58, 288], [64, 296], [76, 296], [83, 288], [85, 261]]) }
+  top = revolve(top_plan, axis: y)
+  // Grooves between the bundles of wire.
+  sketch groove_plan on xy(310) { grooves = spin(rect(60, 4, center: [70, 0]), count: 18, step: 20 deg) }
+  top_grooves = cut(groove_plan, depth: 22)
+  sketch low_groove_plan on xy(124) { grooves = spin(rect(60, 4, center: [70, 0]), count: 18, step: 20 deg) }
+  low_grooves = cut(low_groove_plan, depth: 20)
+  sketch window_plan on xy(320) { window = polygon([[0, 0], [-122, -100], [-122, -170], [122, -170], [122, -100]]) }
+  window = cut(window_plan, depth: 230)
+}

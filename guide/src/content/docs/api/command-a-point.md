@@ -7,9 +7,12 @@ You can write one value to one point over the node's API. The node sends it to t
 and tells you what came of it. The value goes away by itself after 4 hours, or when you release it.
 
 :::caution[For the simulator only]
-There is no sign-in yet, so version 0.1 of the API is for the simulated building and not for a real
+There is no sign-in yet, so this version of the API is for the simulated building and not for a real
 one. Any program on the same machine can command a point. You give a name with each command, and
 **nobody checks it**.
+
+The node writes only to a device whose address is on loopback, such as `127.0.0.1`. It reads a device at any other
+address, and refuses every command to it.
 :::
 
 [Run the node](/configure/run-and-stop-the-node/) first. The steps use [curl](https://curl.se) and the address
@@ -70,7 +73,8 @@ also one that was refused.
 `2027-01-15T10:00:00Z`. Without it the claim lasts 4 hours. The longest is 7 days.
 
 In the answer, `ends.at` is null when the node did not trust the clock of its machine as it took the
-command. Go by `left_ms` then.
+command. Go by `left_ms` then. Just after a restart of the machine, `left_ms` can be null as well, until the
+node [knows how much time is left](/configure/run-and-stop-the-node/#after-a-loss-of-power).
 
 ## See what came of it
 
@@ -105,8 +109,14 @@ A command with the same key and the same body is never written twice, also after
 the claim as it stands then, which can be `over`. So after a lost connection, send the same command with the same
 key.
 
-Once you have a claim, read that. Do not send the command again to see how it went: each one counts for the
-minute.
+While the node runs and the claim is open, it answers such a repeat at once. It does not wait behind another
+command, and it does not count for the minute. Until the device has said what came of the write, the answer is
+`outcome_unknown` with the claim.
+
+A repeat of a claim that is over or refused waits and counts like a new command. So does the same key with another
+body, which is refused with `key_of_another_request`.
+
+Once you have a claim, read that rather than send the command again.
 
 When something is refused, `ask_again_with` says which key comes next:
 
@@ -135,12 +145,12 @@ then what the equipment does, or the device's own default.
    | `state.is` | Meaning |
    | --- | --- |
    | `over` | The claim has ended. `cause` says why. |
-   | `ending` | The release is decided, and the device has not shown yet that the slot is empty. The node goes on trying by itself. |
+   | `ending` | The release is decided, and the device has not shown yet that the slot is empty. The node goes on trying by itself, if the device is on loopback. |
 
    `ending` is a success that is not over yet. Read the claim until it is `over`.
 
-3. Look at `is_recorded` too. When it is `false`, the disk of the node takes nothing at the moment, and a restart can
-   forget the release. Read the claim after the restart, and release it again if it has not ended.
+3. Look at `is_recorded` too. When it is `false`, the disk of the node takes nothing or is slow at the moment, and a
+   restart can forget the release. Read the claim after the restart, and release it again if it has not ended.
 
 When the status is 504, nobody knows how far the release got. Send it again. With 500 and `command_path_ended` the
 node releases nothing, and no claim ends, until the node starts again.
@@ -172,15 +182,18 @@ It has the `claim` too, which is left out here. These are the codes that you may
 | --- | --- |
 | `level_table_not_confirmed` | Nobody has confirmed which priority each level has at this site. Nothing is written before that. |
 | `point_not_allowed` | The point is not on the list of those that may be written. |
+| `not_on_loopback` | The device of the point is not on loopback. The node writes to no other device, and no setting changes that. |
 | `held_by_another_system` | The slot holds a value that the node did not write. The node never overwrites it. |
 | `earlier_claim_open` | An earlier write on the point may still land. Wait for `retry_after_s`, then use a new key. Without `retry_after_s` the device has to answer first. |
 | `device_unreachable` | The device does not answer. Nothing was sent, and nothing is sent later. |
 | `too_many_commands` | The node took as many commands as it may in a minute, or others are still waiting. |
 
-The node takes 30 commands in a minute from all programs together, unless its settings say otherwise. It sends
-one at a time. At most 8 wait for that, each for 5 seconds at most.
+The node takes 30 commands in a minute from all programs together, unless its settings say otherwise. A repeat of
+an open claim's own request does not count.
+
+The node sends one command at a time. At most 8 wait for that, each for 5 seconds at most.
 
 None of this holds a release back. One thing can: programs that are slow to send or to read, when they hold all
 128 connections. The release gets `too_many_connections` then. Send it again.
 
-The file `crates/kelva-api/openapi.json` in the repository describes every code.
+[Error codes](/reference/errors/) lists every code.

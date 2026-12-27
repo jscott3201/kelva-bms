@@ -3,6 +3,7 @@
 //! It is the one place that decides whether a value may go into a frame. Only a value that passes
 //! every check does, and nothing is ever put in the place of one that does not.
 
+use kelva_base::clock::MonotonicTime;
 use kelva_points::point::{Kind, PointUnit};
 use kelva_points::sample::Value;
 use kelva_points::table::{PointState, Reading, UnknownPoint};
@@ -11,14 +12,25 @@ use crate::binding::{BoundInput, DeviceFault, OutOfService};
 use crate::frame::{HoldCause, InputRecord};
 
 impl BoundInput {
-    /// The value for the program, or the first reason why there is none.
+    /// The value for the program, or the first reason why there is none. `lost_at` is when the last
+    /// [loss](crate::losses) that concerns the input was told, on the boot clock.
     pub(crate) fn check(
         &self,
         reading: &Result<Reading, UnknownPoint>,
+        lost_at: Option<MonotonicTime>,
     ) -> Result<oce_api::Value, HoldCause> {
         let reading = reading.as_ref().map_err(|_| HoldCause::NoSuchPoint)?;
+        // What arrived at that very moment may have been read before it. It is the arrival itself that is compared, and
+        // not the time that the tracker of the input is told, which can be earlier.
+        let is_from_before = lost_at.is_some_and(|lost_at| {
+            let arrival = reading.arrival();
+            arrival.is_none_or(|arrival| arrival.received <= lost_at)
+        });
         // The states that are not ok may hold a last value. It is there to be shown.
         let (value, age) = match reading.state() {
+            PointState::Ok { .. } | PointState::Bad { .. } if is_from_before => {
+                return Err(HoldCause::Stale);
+            }
             PointState::Ok { value, age } => (value, age),
             PointState::Disabled => return Err(HoldCause::Disabled),
             PointState::Down { .. } => return Err(HoldCause::Down),

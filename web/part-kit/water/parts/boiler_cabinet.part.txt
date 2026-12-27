@@ -1,0 +1,23 @@
+partdown 2
+part "Boiler cabinet" {
+  // The sheet metal jacket of a condensing boiler, on a base with four feet. 0 is the floor.
+  // why: a real cabinet is closed. The panel at -Y is left off, so that the inside can be seen.
+  material "1018 steel"
+  color "#7f8b95"
+  sketch wall_plan on xy(90) { wall = rect(960, 1040, corner: 40) - rect(936, 1016, corner: 28) }
+  wall = extrude(wall_plan, 1680)
+  sketch front_plan on xz(530) { opening = rect(820, 1540, center: [0, 940], corner: 36) }
+  opening = cut(front_plan, depth: 40)
+  sketch base_plan on xy(60) { base = rect(980, 1060, corner: 46) }
+  base = extrude(base_plan, 40)
+  // The lid, with a hole for the air pipe.
+  sketch lid_plan on xy(1764) { lid = rect(984, 1064, corner: 48) - circle(d: 190, center: [-250, 300]) }
+  lid = extrude(lid_plan, 26)
+  sketch foot_plan on xy { feet = repeat(ngon(8, across: 80), at: [[-400, -440], [400, -440], [-400, 440], [400, 440]]) }
+  feet = extrude(foot_plan, 62)
+  // Raised panels and air slots on the two sides.
+  sketch side_plan on yz(-490) { panels = rect(820, 680, center: [0, 500], corner: 24) - repeat(slot(from: [-260, 0], to: [260, 0], width: 22), at: row(from: [0, 280], to: [0, 520], count: 5)) }
+  left_panel = extrude(side_plan, 14)
+  sketch far_side_plan on yz(478) { panels = rect(820, 1300, center: [0, 930], corner: 24) }
+  right_panel = extrude(far_side_plan, 12)
+}

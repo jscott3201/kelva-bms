@@ -1,0 +1,18 @@
+partdown 2
+part "Outdoor fan ring" {
+  // A square of the roof of an outdoor unit, with the round ring that the propeller runs in. The shaft is the Z axis and the deck is Z = 0.
+  // why: a real ring goes all round. This one is cut open on its -Y side, so that the propeller can be seen from there.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#7f8b95"
+  sketch deck_plan on xy(-6) { deck = rect(860, 860, corner: 8) - circle(d: 716) }
+  deck = extrude(deck_plan, 6)
+  sketch lip_plan on xy(-34) { lip = rect(860, 860, corner: 8) - rect(848, 848, corner: 3) }
+  lip = extrude(lip_plan, 30)
+  // The ring is spun: it opens at the bottom to let the air in smoothly, and rolls over at the deck.
+  sketch ring_plan on xz { ring = polygon([[372, -2], [372, 6], [360, 8], [351, 1], [351, -96], [357, -118], [374, -136], [392, -142], [392, -137], [378, -131], [362, -115], [357, -95], [357, -4]]) }
+  ring = revolve(ring_plan, axis: y)
+  sketch window_plan on xy(-37) { window = polygon([[0, -100], [-330, -500], [330, -500]]) }
+  window = cut(window_plan, depth: 120)
+  sketch bolt_plan on xy(-1) { bolts = repeat(ngon(6, across: 18), at: mirrored([[398, 398]], across: both)) }
+  bolts = extrude(bolt_plan, 9)
+}

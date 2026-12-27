@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 230" width="240" height="230" role="img">
+  <title>Cooling tower</title>
+  <desc>A cooling tower from its open side. Warm water is spread over the dark fill at the left and right and falls into the basin below. Air comes in through the slats at both ends, passes the fill and leaves at the top, where the fan stands.</desc>
+  <g data-piece="tower_water_pipe">
+    <path class="part-line" d="M232 60H214Q207 60 207 52V46H33V56" fill="none" stroke="#5b6b7a" stroke-width="9.4" stroke-linejoin="round"/>
+    <path class="tone-light part-pipe" d="M232 60H214Q207 60 207 52V46H33V56" fill="none" stroke="#f7f9fa" stroke-width="7" stroke-linejoin="round" stroke-linecap="butt"/>
+    <path class="part-line" d="M207 46V56" fill="none" stroke="#5b6b7a" stroke-width="9.4" stroke-linejoin="round"/>
+    <path class="tone-light part-pipe" d="M207 46V56" fill="none" stroke="#f7f9fa" stroke-width="7" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-light part-line" x="230" y="54.6" width="6" height="10.8" rx="0.8" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.1"/>
+  </g>
+  <g data-piece="tower_casing">
+    <rect class="tone-painted part-line" x="12" y="56" width="216" height="10" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.4"/>
+    <path class="tone-painted part-line" d="M14 66H22V196H14ZM218 66H226V196H218ZM76 66H82V196H76ZM158 66H164V196H158Z" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="tone-painted part-line" d="M82 66H158V78Q120 86 82 78Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-painted part-line" x="76" y="128" width="88" height="5" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-painted part-line" x="70" y="50" width="100" height="6" rx="1" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+  </g>
+  <g data-piece="tower_louvres">
+    <path class="tone-bare part-line" d="M23 71L31 76V77.6L23 72.8ZM217 71L209 76V77.6L217 72.8ZM23 79.8L31 84.8V86.4L23 81.6ZM217 79.8L209 84.8V86.4L217 81.6ZM23 88.6L31 93.6V95.2L23 90.4ZM217 88.6L209 93.6V95.2L217 90.4ZM23 97.4L31 102.4V104L23 99.2ZM217 97.4L209 102.4V104L217 99.2ZM23 106.2L31 111.2V112.8L23 108ZM217 106.2L209 111.2V112.8L217 108ZM23 115L31 120V121.6L23 116.8ZM217 115L209 120V121.6L217 116.8ZM23 123.8L31 128.8V130.4L23 125.6ZM217 123.8L209 128.8V130.4L217 125.6ZM23 132.6L31 137.6V139.2L23 134.4ZM217 132.6L209 137.6V139.2L217 134.4ZM23 141.4L31 146.4V148L23 143.2ZM217 141.4L209 146.4V148L217 143.2ZM23 150.2L31 155.2V156.8L23 152ZM217 150.2L209 155.2V156.8L217 152ZM23 159L31 164V165.6L23 160.8ZM217 159L209 164V165.6L217 160.8ZM23 167.8L31 172.8V174.4L23 169.6ZM217 167.8L209 172.8V174.4L217 169.6ZM23 176.6L31 181.6V183.2L23 178.4ZM217 176.6L209 181.6V183.2L217 178.4ZM23 185.4L31 190.4V192L23 187.2ZM217 185.4L209 190.4V192L217 187.2Z" stroke-linejoin="round" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+  <g data-piece="tower_fill">
+    <rect class="tone-dark part-line" x="35" y="70" width="38" height="122" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-dark part-line" x="167" y="70" width="38" height="122" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="tone-motor part-pipe" d="M35 80l9.5 -5l9.5 5l9.5 -5l9.5 5M35 89.6l9.5 -5l9.5 5l9.5 -5l9.5 5M35 99.2l9.5 -5l9.5 5l9.5 -5l9.5 5M35 108.8l9.5 -5l9.5 5l9.5 -5l9.5 5M35 118.4l9.5 -5l9.5 5l9.5 -5l9.5 5M35 128l9.5 -5l9.5 5l9.5 -5l9.5 5M35 137.6l9.5 -5l9.5 5l9.5 -5l9.5 5M35 147.2l9.5 -5l9.5 5l9.5 -5l9.5 5M35 156.8l9.5 -5l9.5 5l9.5 -5l9.5 5M35 166.4l9.5 -5l9.5 5l9.5 -5l9.5 5M35 176l9.5 -5l9.5 5l9.5 -5l9.5 5M35 185.6l9.5 -5l9.5 5l9.5 -5l9.5 5M167 80l9.5 -5l9.5 5l9.5 -5l9.5 5M167 89.6l9.5 -5l9.5 5l9.5 -5l9.5 5M167 99.2l9.5 -5l9.5 5l9.5 -5l9.5 5M167 108.8l9.5 -5l9.5 5l9.5 -5l9.5 5M167 118.4l9.5 -5l9.5 5l9.5 -5l9.5 5M167 128l9.5 -5l9.5 5l9.5 -5l9.5 5M167 137.6l9.5 -5l9.5 5l9.5 -5l9.5 5M167 147.2l9.5 -5l9.5 5l9.5 -5l9.5 5M167 156.8l9.5 -5l9.5 5l9.5 -5l9.5 5M167 166.4l9.5 -5l9.5 5l9.5 -5l9.5 5M167 176l9.5 -5l9.5 5l9.5 -5l9.5 5M167 185.6l9.5 -5l9.5 5l9.5 -5l9.5 5" fill="none" stroke="#74879a" stroke-width="0.9"/>
+  </g>
+  <g data-piece="tower_basin">
+    <path class="tone-painted part-line" d="M24 218H40V225H24ZM112 218H128V225H112ZM200 218H216V225H200Z" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-painted part-line" d="M10 196H230V214L226 218H14L10 214Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-painted part-line" x="6" y="193" width="228" height="4.6" rx="1" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-painted part-line" cx="196" cy="207" r="7" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-dark part-line" cx="196" cy="207" r="4.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="part-line" x="30" y="201.6" width="24" height="11" rx="1" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+  <g data-piece="tower_rail">
+    <path class="part-line" d="M8 57V20H232V57M8 38H232M64 20V56M120 20V56M176 20V56" fill="none" stroke="#5b6b7a" stroke-width="3.6"/>
+    <path class="tone-brass part-pipe" d="M8 57V20H232V57M8 38H232M64 20V56M120 20V56M176 20V56" fill="none" stroke="#d2ae62" stroke-width="1.9"/>
+    <path class="part-line" d="M92 14V222M106 14V222M92 28H106M92 40H106M92 52H106M92 64H106M92 76H106M92 88H106M92 100H106M92 112H106M92 124H106M92 136H106M92 148H106M92 160H106M92 172H106M92 184H106M92 196H106M92 208H106M92 220H106" fill="none" stroke="#5b6b7a" stroke-width="3.4"/>
+    <path class="tone-brass part-pipe" d="M92 14V222M106 14V222M92 28H106M92 40H106M92 52H106M92 64H106M92 76H106M92 88H106M92 100H106M92 112H106M92 124H106M92 136H106M92 148H106M92 160H106M92 172H106M92 184H106M92 196H106M92 208H106M92 220H106" fill="none" stroke="#d2ae62" stroke-width="1.8"/>
+  </g>
+</svg>

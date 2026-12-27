@@ -1,0 +1,14 @@
+partdown 2
+part "Base rail" {
+  // The folded channel under a cabinet, with a hole for a lifting bar near each end and a foot under it. It runs along X. Drawn at its smallest.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#8b97a1"
+  sketch profile on yz(0) { rail = polygon([[0, 0], [0, -140], [62, -140], [62, -133], [7, -133], [7, -7], [62, -7], [62, 0]]) }
+  rail = extrude(profile, 400)
+  sketch hole_plan on xz(-7) { holes = repeat(ngon(14, across: 58), at: [[110, -70], [290, -70]]) }
+  holes = cut(hole_plan)
+  sketch ring_plan on xz(-3) { rings = repeat(ngon(14, across: 84) - ngon(14, across: 58), at: [[110, -70], [290, -70]]) }
+  rings = extrude(ring_plan, 9)
+  sketch foot_plan on xy(-156) { feet = repeat(polygon([[-50.68, -39], [50.68, -39], [55, -34.68], [55, 34.68], [50.68, 39], [-50.68, 39], [-55, 34.68], [-55, -34.68]]), at: [[58, 32], [342, 32]]) }
+  feet = extrude(foot_plan, 18)
+}

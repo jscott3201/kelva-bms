@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19, with all nine questions decided. Design only; nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19, with all nine questions decided. Design only; nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 by the priority array pass (AIO-780: demand targets on virtual arrays) and on 2026-12-21 in its wording sweep (AIO-823). Amended on 2026-12-24: the first four steps of the build order are v0.15 Peak (owner).
 
 Every demand signal the node receives resolves to one demand state per demand group: a mode and a level from 0 to 3. Verified library sequences turn that state into setpoint shifts, written at the Demand command level with a lease. A new host crate, `kelva-demand`, owns the state, the OpenADR 3 client, the served BACnet Load Control objects, demand monitoring, the baseline and the event report. It contains no control logic and never writes to equipment.
 
@@ -51,7 +51,7 @@ Six kinds of source feed the state. Each produces the same small thing, a signal
 
 | Source | What it sends | How it reaches the node |
 | --- | --- | --- |
-| Operator | Start or end a shed by hand, at a level, for a time | The workspace or the API, with the Demand right |
+| Operator | Start or end a shed by hand, at a level, for a time | The workspace or the API, with the Shed demand right ([settings-and-rights.md](settings-and-rights.md)) |
 | OpenADR program | An event level, a price, a capacity limit, an alert | The OpenADR 3 client, outbound from the node |
 | BACnet Load Control | A requested shed level, start and duration | A write to a Load Control object the node serves |
 | Site meter | A limit level that follows projected demand against the target | The demand limiter, a deployed sequence, through a node-held point |
@@ -78,7 +78,7 @@ The alternative to rule 4 is a fixed ranking of sources, for example utility fir
 
 An opt out is one action from one place, as Title 24 asks. It has a scope (one event, one group, or the site), a reason, and an end time. Opting out of an event ends with the event. A standing opt out for a group or the site defaults to 24 hours and is capped at 7 days, the same ceiling as an operator override. The node shows the program’s stated consequence before the person confirms, where the enrollment recorded one.
 
-The opt out is recorded in the journal and in the event report, and it is reported to the program where the program asks for it. Ending an opt out early is the same right. Opting out is separate from the two stop switches: it stops demand response for a scope and touches nothing else.
+The opt out is recorded in the journal and in the event report, and it is reported to the program where the program asks for it. Both this and ending an opt out early need the right Opt out of demand response ([settings-and-rights.md](settings-and-rights.md)). Opting out is separate from the two stop switches: it stops demand response for a scope and touches nothing else.
 
 ### The demand policy
 
@@ -194,7 +194,7 @@ T is the interval length, t the time elapsed in it, and the recent mean is taken
 
 **What is published.** Demand now, interval energy, last interval demand, projected interval demand, target, headroom, period peak and its time, the instant the interval ends, and the alignment source. Every stored figure is in the meter point’s own unit, with the unit recorded. All are points with quality and age. A stale meter makes them bad, the limiter’s input gate holds, and its level lapses. The interval demand series is kept in history as its own series and is the input to the baseline.
 
-**Freshness.** The projection needs the meter read every few seconds. If the sample stream overflows, demand monitoring re-reads the latest-value table and records the gap, so it never judges the interval from a stream it fell behind on. Many billing meters speak Modbus, and the Modbus driver comes in the release after the first, which fits the timing of this feature set.
+**Freshness.** The projection needs the meter read every few seconds. If the sample stream overflows, demand monitoring re-reads the latest-value table and records the gap, so it never judges the interval from a stream it fell behind on. Many billing meters speak Modbus; the first release reads Modbus over TCP (owner, 2026-12-21), so those meters are already collected when this feature set arrives.
 
 ## Strategies and their parameters
 
@@ -228,7 +228,7 @@ The sequence deployment note decided that a parameter change makes a new revisio
 
 - **A strategy declares its tuning inputs** in its interface: name, unit, default, lowest and highest value, and the fastest allowed change. Examples: the offset per level, the limiter’s dwell and step times, the recovery step time, the prepare lead and depth, the demand target.
 - **Each tuning input is bound to a node-held point** created with the deployment and set to the default.
-- **A bounded write is a claim on that point** through the command ledger, with a reason and an expiry. When it expires the value returns to the next live claim or the point’s default.
+- **A bounded write is a claim on that point** through the command ledger, with a reason and an expiry. When it expires the value returns to the next live claim or the relinquish default of the point’s priority array.
 - **Bounds are enforced twice.** The ledger refuses a value outside the declared range or faster than the declared rate. The routine clamps the input itself, and its vectors and mutants prove the clamp. A site may narrow a range and can never widen it.
 - **Everything else is a proposal.** Caps, limits, threshold tables, group membership, exemptions and the strategy revision change through draft and publish, by a person.
 
@@ -243,9 +243,9 @@ This is the seam between the open core and a commercial optimizer. The optimizer
 
 Demand writes use the command authority design unchanged. This section says how a demand strategy uses it.
 
-- **The level.** A deployment whose program belongs to the demand family claims at the Demand level, which sits below Operator and above Agent, Sequence and Schedule (BACnet priority 10 in the shipped default table). A person assigns that level at promotion. A person’s override therefore always wins, and a shed wins over normal control.
+- **The level.** A deployment whose program belongs to the demand family claims at the Demand level, which sits below Operator and above Agent, Request, Sequence and Schedule (slot 10 in the shipped default table). A person assigns that level at promotion. A person’s override therefore always wins, and a shed wins over normal control.
 - **What is written, in order of preference.** A demand limit level or offset point in a controller that applies it itself. Then a zone setpoint. Then an equipment enable or stage limit. Never a valve, damper or speed, which the decided rule on direct outputs already restricts.
-- **Leases.** Each claim is a short lease the running deployment renews every frame, as for any sequence. The demand state’s own end is a second, longer limit: when the state returns to normal the strategy ramps to zero and stops renewing.
+- **Leases.** Each claim is a short lease the running deployment renews every frame, as for any sequence. The demand state’s own end is a second, longer limit: when the state returns to normal the strategy ramps to zero and lets go of the claim in words. It never just stops renewing: that is silence, and a point set to Safe value would get its safe value at the Demand level, above a live schedule (AIO-1284).
 - **Recovery.** A shed ends by stepping down one level at a time, with a dwell at each step, and groups recover at staggered offsets. The rate of change is a tuning input, as Title 24 asks. This is what prevents a rebound peak larger than the peak avoided.
 - **Comfort bounds.** Each zone has a ceiling and a floor temperature. A zone beyond its bound leaves the shed and returns to its normal setpoint until it recovers. Minimum ventilation is never reduced by a demand strategy.
 - **The untested and the contested.** A point with no recorded test write cannot be claimed by a strategy, and a slot changed by something else is not fought. Both are decided rules; a shed simply reaches fewer members, and the event report counts them.
@@ -263,8 +263,8 @@ A strategy that writes an adjusted setpoint to the point it also reads would add
 | The all-automation stop is tripped | Released at once, with no ramp |
 | The agent stop is tripped | Demand writes stay; agent claims on tuning inputs are released and each returns to the next claim or its default |
 | The strategy fails or is held | Its claims lapse and each point falls to its own policy, as decided for every sequence |
-| The meter goes stale | The limiter holds, its level lapses, limit mode ends, and an alarm is posted. Events continue |
-| The node stops hard | BACnet slots do not expire. The boot sweep of the command authority note finds and reports them. The worst case is a bounded setpoint shift left in place until restart. Where the controller offers one, a device-side fallback (a heartbeat point or the controller’s own timer) is set for demand targets, and every demand target without one is listed on the site’s risk page |
+| The meter goes stale | The limiter holds, its level lapses, limit mode ends, and an alarm is posted. Events continue, and so does a shed that staff started: neither uses the meter, and each has an end of its own. |
+| The node stops hard | BACnet slots do not expire, and a virtual-array point keeps the last value the node wrote. The boot sweep of the command authority note finds and reports them. The worst case is a bounded setpoint shift left in place until restart. Where the controller offers one, a device-side fallback (a heartbeat point or the controller’s own timer) is set for demand targets, and every demand target without one is listed on the site’s risk page |
 
 The design fails toward comfort: when the node cannot tell, it releases and alarms. The cost is a possible demand peak or a missed event. The last row is the one place this is not automatic, and it is the residual risk the command authority note already carries.
 
@@ -314,13 +314,13 @@ The report is read in the workspace and exported as JSON and CSV. It covers one 
 
 ## The four first-release hooks
 
-Four small pieces land before the first release so that demand response is added later without changing a format or a table.
+Four small pieces land before the first release so that demand response is added later without changing an existing format or table.
 
 | Hook | What lands | Where | Milestone |
 | --- | --- | --- | --- |
-| Demand state points | The demand group kind of equipment group, the exempt fact, and the reserved point classes. One site group that reads normal and level 0 | Site model; Points and commands | v0.4 |
-| Demand command level | Already in the decided level table. The hook is a test that a claim at the Demand level orders correctly and is refused from any deployment not assigned it | Points and commands | v0.3 |
-| Interval demand | The billing meter mark and its tariff facts in the site model, and an interval demand series in history | Site model; Site services | v0.3 |
+| Demand state points | The demand group kind of equipment group, the exempt fact, and the reserved point classes. One site group that reads normal and level 0 | Site model; Points and commands | v0.10 |
+| Demand command level | Already in the decided level table. The hook is a test that a claim at the Demand level orders correctly and is refused from any deployment not assigned it | Points and commands | v0.6 |
+| Interval demand | The billing meter mark and its tariff facts in the site model, and an interval demand series in history | Site model; Site services | v0.6 |
 | Journal event kinds | Reserved record kinds: signal received, state changed, opt out, event report sealed | Site services | v0.2, with the journal |
 
 A strategy written before `kelva-demand` exists can bind to the demand state points and will read level 0. Nothing else from this note is built before the first release.
@@ -393,21 +393,23 @@ Positions this note takes without a question, because earlier decisions settle t
 
 The feature set is built after the first release, in steps that each leave something a site can use.
 
+**Steps 1 to 4 are v0.15 Peak, right after v0.14 Savings** (owner, 2026-12-24). They need no utility program and no signal from outside the building. The release has a number of its own because its tables change the store layout, which only a minor version may do. It comes after Savings because Savings imports the utility's meter files and bills, and the peak the node works out can then be checked against them ([energy-baselines.md](energy-baselines.md)). Steps 5 to 7 have no release yet. Before v0.15 opens, the design lead cuts its screens and API operations and sizes its issues (AIO-1259).
+
 1. **Demand monitoring.** The billing meter, alignment, projection and period peak. No writes. Needs a meter the node can read, which for many sites means the Modbus driver.
-2. **The demand state and operator shed.** The resolver, demand groups, opt out, and one strategy: zone setpoint adjustment. This proves the write path end to end. Needs the sequence deployment path of v0.4 and the library routine.
+2. **The demand state and operator shed.** The resolver, demand groups, opt out, and one strategy: zone setpoint adjustment. This proves the write path end to end. Needs the sequence deployment path of v0.10 and the library routine.
 3. **The baseline and the event report.** Built with step 2, so the first shed already has a result.
 4. **The demand limiter.** Limit mode from the meter. Needs node-held points.
 5. **The OpenADR 3 client.** Enrollment, polling, mapping, reports, and the bench VTN.
 6. **Served Load Control objects.**
 7. **Shift, price response, rotation and plant limits,** as Kelva programs built from engine blocks.
 
-Each step is proven on the simulation bench first: a simulated building with a meter, driven by scripted events, with the baseline and report checked against known inputs. No pilot building is needed until a site wants to enroll in a program.
+Each step is proven on the simulation bench first: a simulated building with a meter, driven by scripted events, with the baseline and report checked against known inputs. No real building is needed until a site wants to enroll in a program.
 
 ## Amendments after the cross-feature reviews
 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Sources: the command and safety review (C, G), the data flow review (DF), their agreed boundary items, and the loose ends doc. No owner decision of this note was changed.
 
-1. A tuning input returns to the next live claim or the point’s default, not to an operator value beneath, which the level order does not allow (C7; AIO-165).
+1. A tuning input returns to the next live claim or the relinquish default of its priority array, not to an operator value beneath, which the level order does not allow (C7; AIO-165).
 2. An untrusted clock is a case where the node cannot tell, so the decided rule applies: release and alarm, with no stored event started. Stored events still run to their end when only the VTN is lost (C2; AIO-83, AIO-169).
 3. Countdown points are published as instants, which the host turns into seconds at frame time (DF8).
 4. Every stored demand figure is in the meter point’s own unit (DF11).
@@ -448,7 +450,7 @@ Made on 2026-12-19 from the engine lead’s review of the filed requests, with t
 
 - The OpenADR 3.1 specification text. How a VEN reports an opt out, and which reports a baseline VEN must support, are taken from the wire types and not from the specification.
 - The text of Guideline 36 and of ASHRAE 135 clause 12.28. Load Control behaviour is taken from rusty-bacnet’s implementation and its comments.
-- Whether any controller at a likely pilot site exposes a demand limit level or offset point.
+- Whether any controller at a likely first site exposes a demand limit level or offset point.
 - Which Brick classes fit demand values.
 - The projection formula is standard arithmetic written for this note; the equations in the demand limiting bulletin did not come through in the page read.
 - Every default in this note (caps, 6 hours, 60 minutes, 80%, 3 minutes, 5 minutes) is a proposal with no measurement behind it.

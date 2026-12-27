@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 70" width="60" height="70" role="img">
+  <title>Pressure drop sensor</title>
+  <desc>A small box from the front with two hose ends below it, one for each side of a filter.</desc>
+  <g data-piece="pressure_drop_sensor">
+    <rect class="tone-dark part-line" x="1.5" y="21" width="57" height="12" rx="3" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-light part-line" cx="5.4" cy="27" r="1.8" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-light part-line" cx="54.6" cy="27" r="1.8" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-dark part-line" x="9" y="5" width="42" height="44" rx="5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="part-line" x="11.8" y="7.8" width="36.4" height="38.4" rx="3.4" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-motor part-line" x="20" y="17" width="20" height="20" rx="1.8" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-bare part-line" cx="16" cy="12" r="1.6" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-bare part-line" cx="44" cy="12" r="1.6" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-bare part-line" cx="16" cy="42" r="1.6" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.7"/>
+    <circle class="tone-bare part-line" cx="44" cy="42" r="1.6" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-motor part-line" x="14.4" y="49" width="7.2" height="4.6" rx="0.6" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-bare part-line" x="16.1" y="53.6" width="3.8" height="11.5" rx="0.8" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="part-line" d="M15.2 57H20.8M15.2 60.5H20.8" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-motor part-line" x="24.9" y="49" width="7.2" height="4.6" rx="0.6" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-bare part-line" x="26.6" y="53.6" width="3.8" height="11.5" rx="0.8" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="part-line" d="M25.7 57H31.3M25.7 60.5H31.3" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-motor part-line" x="38" y="49" width="8.4" height="6.5" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M42.2 49V55.5" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+  </g>
+</svg>

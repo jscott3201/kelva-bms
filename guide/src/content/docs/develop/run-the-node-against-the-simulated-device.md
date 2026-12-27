@@ -114,8 +114,8 @@ addresses are all on loopback: the device at `127.0.0.1:47809`, the node at `127
    target/debug/kelva-node --check "$FOLDER/node.toml"
    ```
 
-   It says that the file `is accepted` and `The level table is confirmed by "Ada".` Then it lists the defaults
-   that apply.
+   It says that the file `is accepted` and `The level table is confirmed.` Then it lists the defaults that apply. At the
+   end it says that there is no store yet, and that the first start makes it and publishes the site.
 
 [Write the configuration file](/configure/write-the-configuration-file/) says what each field means.
 
@@ -130,7 +130,7 @@ addresses are all on loopback: the device at `127.0.0.1:47809`, the node at `127
    target/debug/kelva-node --config "$FOLDER/node.toml"
    ```
 
-2. Wait for the line `the node runs`. It names the API: `api=127.0.0.1:8470`.
+2. Wait for the line `the API listens api=127.0.0.1:8470`. From then on the API answers.
 3. Wait for the line with `device` and `state="online"`. It comes within a few seconds.
 
 [Run the node and stop it](/configure/run-and-stop-the-node/) explains the other lines of the log.

@@ -1,0 +1,26 @@
+partdown 2
+part "Tower fan drive" {
+  // The motor under the fan, the belt drive and the two beams that carry them.
+  material "Cast iron" (density: 0.0072 g/mm3)
+  color "#566879"
+  bought
+  sketch beam_plan on yz(-900) { beams = repeat(rect(60, 110), at: [[-230, -430], [230, -430]]) }
+  beams = extrude(beam_plan, 1800)
+  sketch cross_plan on xy(-380) { cross = rect(240, 560) + rect(300, 560, center: [-560, 0]) }
+  cross = extrude(cross_plan, 20)
+  sketch shaft_plan on xy(-370) { shaft = circle(d: 80) }
+  shaft = extrude(shaft_plan, 300)
+  sketch bearing_plan on xy(-362) { bearing = ngon(20, across: 220) }
+  bearing = extrude(bearing_plan, 70)
+  // The big wheel, the small wheel and the belt around them.
+  sketch belt_plan on xy(-280) {
+    wheels = ngon(32, across: 440)
+    belt = polygon([[-10, 220], [-560, 100], [-620, 80], [-650, 0], [-620, -80], [-560, -100], [-10, -220]]) }
+  belt = extrude(belt_plan, 70)
+  sketch motor_plan on xy(-840) { motor = ngon(24, across: 330, center: [-560, 0]) }
+  motor = extrude(motor_plan, 440)
+  sketch cowl_plan on xy(-920) { cowl = ngon(24, across: 370, center: [-560, 0]) }
+  cowl = extrude(cowl_plan, 84)
+  sketch box_plan on xz(150) { box = rect(170, 200, center: [-560, -640], corner: 10) }
+  box = extrude(box_plan, 110)
+}

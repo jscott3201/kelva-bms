@@ -34,7 +34,7 @@ fn the_file_of_the_simulated_device_with_its_table_confirmed_is_accepted_as_conf
     let configuration = accepted(&text);
     let confirmation = configuration.level_table().confirmation();
     let confirmation = confirmation.expect("the table is confirmed");
-    assert_eq!(confirmation.by.as_str(), "Ada");
+    assert_eq!(confirmation.by.reveal_personal(), "Ada");
     let at = UNIX_EPOCH + Duration::from_secs(1_797_778_800);
     assert_eq!(confirmation.at, at);
     assert_eq!(configuration.allow_list().len(), 1);

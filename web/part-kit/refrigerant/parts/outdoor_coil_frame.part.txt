@@ -1,0 +1,26 @@
+partdown 2
+part "Outdoor coil frame" {
+  // Holds the outdoor coil, which stands in the outdoor air. Air flows through it along X. The pipes are on the -Y side.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#7f8b95"
+  param thick: length = 90 in 60..320 "Coil depth"
+  param wide: length = 1400 in 300..2400 "Width of the frame"
+  param high: length = 1000 in 300..1800 "Height of the frame"
+  sketch channel_plan on xz(-wide / 2) {
+    low = polygon([[-thick / 2, -high / 2], [thick / 2, -high / 2], [thick / 2, -high / 2 + 38], [thick / 2 - 6, -high / 2 + 38], [thick / 2 - 6, -high / 2 + 6], [-thick / 2 + 6, -high / 2 + 6], [-thick / 2 + 6, -high / 2 + 38], [-thick / 2, -high / 2 + 38]])
+    top = polygon([[-thick / 2, high / 2], [thick / 2, high / 2], [thick / 2, high / 2 - 38], [thick / 2 - 6, high / 2 - 38], [thick / 2 - 6, high / 2 - 6], [-thick / 2 + 6, high / 2 - 6], [-thick / 2 + 6, high / 2 - 38], [-thick / 2, high / 2 - 38]])
+  }
+  channels = extrude(channel_plan, wide)
+  // The end sheets that carry the tubes, each bent into a lip.
+  sketch end_plan on xy(-high / 2) {
+    near_end = polygon([[-thick / 2, -wide / 2], [thick / 2, -wide / 2], [thick / 2, -wide / 2 + 34], [thick / 2 - 6, -wide / 2 + 34], [thick / 2 - 6, -wide / 2 + 6], [-thick / 2 + 6, -wide / 2 + 6], [-thick / 2 + 6, -wide / 2 + 34], [-thick / 2, -wide / 2 + 34]])
+    far_end = polygon([[-thick / 2, wide / 2], [thick / 2, wide / 2], [thick / 2, wide / 2 - 34], [thick / 2 - 6, wide / 2 - 34], [thick / 2 - 6, wide / 2 - 6], [-thick / 2 + 6, wide / 2 - 6], [-thick / 2 + 6, wide / 2 - 34], [-thick / 2, wide / 2 - 34]])
+  }
+  ends = extrude(end_plan, high)
+  // A middle sheet that keeps the long tubes from sagging, and two feet.
+  sketch middle_plan on xy(-high / 2 + 4) { middle = rect(thick - 8, 5) }
+  middle = extrude(middle_plan, high - 8)
+  sketch foot_plan on xz(-wide / 2 + 60) { foot = polygon([[-70, -high / 2 - 34], [70, -high / 2 - 34], [70, -high / 2 - 28], [38, -high / 2 - 28], [38, -high / 2 + 4], [-38, -high / 2 + 4], [-38, -high / 2 - 28], [-70, -high / 2 - 28]]) }
+  far_foot = extrude(foot_plan, 90)
+  near_foot = repeat(far_foot, count: 2, by: [0, -(wide - 210), 0])
+}

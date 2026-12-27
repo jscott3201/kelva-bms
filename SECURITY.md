@@ -3,14 +3,14 @@
 Kelva is being built to command equipment in buildings, so a security fault can become a physical
 one. Please report it in private.
 
-**Kelva is not ready for a building.** There is no release, and much of what this page speaks of, such
-as sign-in and the stop switches, is planned and not built yet. The [README](README.md) says what runs
+**Kelva is not ready for a building.** There is no release to install, and much of what this page speaks
+of, such as sign-in and the stop switches, is planned and not built yet. The [README](README.md) says what runs
 today.
 
 ## Report a vulnerability
 
 Open a private report with
-[**Report a vulnerability**](https://github.com/jscott3201/kelva/security/advisories/new) on the
+[**Report a vulnerability**](https://github.com/jscott3201/kelva-bms/security/advisories/new) on the
 repository's Security tab. Only you and the maintainers can see it. Do not open a public issue or
 pull request for it.
 
@@ -36,8 +36,8 @@ or its equipment. Leave real passwords, keys and site data out of the report.
 | Version | Fixes |
 | --- | --- |
 | `development` branch | Yes, every fix lands here first. It is for building and testing Kelva, not for a building |
-| Latest release | Yes, as a patch release. There is no release yet |
-| Older releases | No. Until 1.0, update to the latest |
+| Latest version | Yes, in the next version. No version before v0.5.2 gets patches |
+| Older versions | No. Until 1.0, update to the latest |
 
 ## What matters most
 

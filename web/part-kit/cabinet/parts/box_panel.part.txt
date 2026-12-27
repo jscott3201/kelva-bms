@@ -1,0 +1,16 @@
+partdown 2
+part "Box panel" {
+  // One side of a small galvanized box above a ceiling: thin sheet with a folded seam at both upright edges and a pressed bead along the others.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#b9c3ca"
+  sketch sheet_plan on xz(0) { sheet = rect(120, 120, center: [60, 60]) }
+  sheet = extrude(sheet_plan, 4)
+  sketch seam_plan on xz(4) { seams = rect(14, 120, center: [7, 60]) + rect(14, 120, center: [113, 60]) }
+  seams = extrude(seam_plan, 4)
+  sketch hem_plan on xz(8) { hems = rect(5, 120, center: [3.5, 60]) + rect(5, 120, center: [116.5, 60]) }
+  hems = extrude(hem_plan, 3)
+  sketch bead_plan on xz(4) { beads = rect(92, 5, center: [60, 22]) + rect(92, 5, center: [60, 98]) }
+  beads = extrude(bead_plan, 3)
+  sketch screw_plan on xz(8) { screws = repeat(ngon(6, across: 7), at: [[10, 12], [110, 12], [10, 108], [110, 108]]) }
+  screws = extrude(screw_plan, 3)
+}

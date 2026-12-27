@@ -8,7 +8,7 @@ use kelva_runtime::frame::{Answer, Frame, NotEvaluated};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
-use crate::support::{COMMAND, Fan, PERIOD, RESTARTED, STALE_AFTER, STATUS, is_on};
+use crate::support::{COMMAND, Fan, ON_TIME, PERIOD, RESTARTED, STALE_AFTER, STATUS, TICK, is_on};
 
 /// What a device does for one of its points before a frame.
 #[derive(Clone, Copy, Debug)]
@@ -22,8 +22,10 @@ enum Device {
 /// What happens up to one frame.
 #[derive(Clone, Copy, Debug)]
 struct Event {
-    command: Device,
-    status: Device,
+    /// What the device does for the command, and for the status.
+    devices: [Device; 2],
+    /// How long before the frame it does each of the two. When that is before the frame before it, it is just after that.
+    before: [Duration; 2],
     missed: u32,
     late_by: Duration,
 }
@@ -42,40 +44,65 @@ fn events() -> impl Strategy<Value = Vec<Event>> {
     let missed = prop_oneof![20 => Just(0), 1 => 1..12_u32];
     let late_by = prop_oneof![
         20 => Just(0),
-        4 => 0..=1250_u64,
-        1 => 1251..5000_u64,
+        4 => 0..=ON_TIME,
+        1 => ON_TIME + 1..4 * ON_TIME,
     ];
-    let stretch = (device(), device(), missed, late_by, 1..8_usize).prop_map(
-        |(command, status, missed, late_by, frames)| {
-            let then = Event {
-                command,
-                status,
-                missed: 0,
-                late_by: Duration::ZERO,
-            };
-            let mut events = vec![then; frames];
+    let before = prop::array::uniform2((0..=5 * ON_TIME).prop_map(|ticks| TICK * ticks));
+    let devices = prop::array::uniform2(device());
+    let stretch = (devices, missed, late_by, vec(before, 1..8)).prop_map(
+        |(devices, missed, late_by, before)| {
+            let mut events: Vec<_> = before
+                .into_iter()
+                .map(|before| Event {
+                    devices,
+                    before,
+                    missed: 0,
+                    late_by: Duration::ZERO,
+                })
+                .collect();
             events[0].missed = missed;
-            events[0].late_by = Duration::from_millis(late_by);
+            events[0].late_by = TICK * late_by;
             events
         },
     );
     vec(stretch, 1..30).prop_map(|stretches| stretches.concat())
 }
 
-/// Runs the events and gives each with the instant of its frame, in periods, and the frame.
-fn run(events: &[Event]) -> Vec<(Event, u32, Frame)> {
+/// One frame of a trace. The times are since the first frame was due.
+struct Ran {
+    event: Event,
+    /// The instant of the frame, in periods.
+    instant: u32,
+    /// When the frame ran.
+    now: Duration,
+    /// When the device did what it does, for each of the two points.
+    came: [Duration; 2],
+    frame: Frame,
+}
+
+/// Runs the events, one frame for each.
+fn run(events: &[Event]) -> Vec<Ran> {
     let fault = DeviceFlags {
         fault: true,
         ..DeviceFlags::default()
     };
     let mut fan = Fan::new();
     let mut instant = 0;
+    let mut last = Duration::ZERO;
     let mut records = Vec::new();
     for &event in events {
         instant += event.missed;
-        fan.clock.advance(PERIOD * event.missed + event.late_by);
-        for (input, device) in [(COMMAND, event.command), (STATUS, event.status)] {
-            match device {
+        let now = PERIOD * instant + event.late_by;
+        let came = event
+            .before
+            .map(|before| now.saturating_sub(before).max(last));
+        let mut in_order = [0, 1];
+        in_order.sort_by_key(|point| came[*point]);
+        for point in in_order {
+            fan.clock.advance(came[point] - last);
+            last = came[point];
+            let input = [COMMAND, STATUS][point];
+            match event.devices[point] {
                 Device::Says(on) => fan.take(input, on),
                 Device::SaysWithFault(on) => {
                     fan.answer(input, Ok(Value::Boolean(on)), Some(fault));
@@ -84,48 +111,86 @@ fn run(events: &[Event]) -> Vec<(Event, u32, Frame)> {
                 Device::IsSilent => {}
             }
         }
-        records.push((event, instant, fan.step().unwrap()));
-        fan.clock.advance(PERIOD - event.late_by);
+        fan.clock.advance(now - last);
+        last = now;
+        records.push(Ran {
+            event,
+            instant,
+            now,
+            came,
+            frame: fan.step().unwrap(),
+        });
         instant += 1;
     }
     records
 }
 
-/// What is known of one point: when its last sample came, and its value if that may be used.
+/// What is known of one point.
 #[derive(Default)]
-struct Known(Option<(Duration, Option<bool>)>);
+struct Known {
+    /// How many samples of it came.
+    samples: u32,
+    /// When the last one came, and its value if that may be used.
+    last: Option<(Duration, Option<bool>)>,
+    /// The sample that the run used last, by its number, and the time that counts for it.
+    used: Option<(u32, Duration)>,
+}
 
 impl Known {
-    /// The value for a frame at `now`, after the device did this.
-    fn after(&mut self, device: Device, now: Duration) -> Option<bool> {
-        match device {
-            Device::Says(on) => self.0 = Some((now, Some(on))),
-            Device::SaysWithFault(_) | Device::CannotRead => self.0 = Some((now, None)),
-            Device::IsSilent => {}
-        }
-        let (came, value) = self.0?;
-        value.filter(|_| now - came < STALE_AFTER)
+    /// The value for a frame at `now`, after the device did this at `came`.
+    fn after(&mut self, device: Device, came: Duration, now: Duration) -> Option<bool> {
+        let value = match device {
+            Device::Says(on) => Some(on),
+            Device::SaysWithFault(_) | Device::CannotRead => None,
+            Device::IsSilent => {
+                let (came, value) = self.last?;
+                return value.filter(|_| now - came < STALE_AFTER);
+            }
+        };
+        self.samples += 1;
+        self.last = Some((came, value));
+        value
+    }
+
+    /// The time that counts for the sample of a frame, which is told the time `told`: when it came, or the time of the
+    /// first frame that uses it when that is earlier.
+    fn counts_at(&self, told: Duration) -> Option<Duration> {
+        let of_this_one = self.used.filter(|(used, _)| *used == self.samples);
+        let first_use = || Some(self.last?.0.min(told));
+        of_this_one.map(|(_, at)| at).or_else(first_use)
+    }
+
+    /// Whether the input was silent for longer than it may, between the sample that the run used last and this one or
+    /// since this one.
+    fn was_silent(&self, told: Duration) -> bool {
+        let is_too_long = |from: Duration, to: Duration| to - from > STALE_AFTER;
+        self.used
+            .zip(self.counts_at(told))
+            .is_some_and(|((_, last), at)| is_too_long(last, at) || is_too_long(at, told))
     }
 }
 
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
 
-    /// An answer rests on four frames in a row, each on usable values and none missed or late. It is a
-    /// fault exactly when all four show the same mismatch. In every other case there is no answer.
+    /// An answer rests on four frames in a row, each on usable values, none missed or late, and none after a silence of
+    /// an input that was longer than its stale-after. It is a fault exactly when all four show the same mismatch. In
+    /// every other case there is no answer.
     #[test]
     fn an_answer_rests_on_an_unbroken_run_of_the_last_15_s(events in events()) {
-        let (mut command, mut status) = (Known::default(), Known::default());
+        let mut known = [Known::default(), Known::default()];
         // The mismatch, if any, that each frame since the last break has seen.
         let mut unbroken: Vec<Option<&str>> = Vec::new();
         let mut last_on_time = None;
-        for (event, instant, frame) in run(&events) {
-            let now = PERIOD * instant + event.late_by;
-            let values = (command.after(event.command, now), status.after(event.status, now));
+        for Ran { event, instant, now, came, frame } in run(&events) {
+            let mut values = [None; 2];
+            for (point, known) in known.iter_mut().enumerate() {
+                values[point] = known.after(event.devices[point], came[point], now);
+            }
             let follows = last_on_time.is_some_and(|last| last + 1 == instant);
             let is_late = event.late_by > PERIOD / 4;
             last_on_time = (!is_late).then_some(instant);
-            let (Some(command), Some(status)) = values else {
+            let [Some(command), Some(status)] = values else {
                 unbroken.clear();
                 prop_assert!(
                     matches!(
@@ -137,8 +202,18 @@ proptest! {
                 prop_assert!(frame.outputs.is_empty());
                 continue;
             };
-            if !follows || is_late {
+            // A late frame is told when it ran, and every other one the time of its instant.
+            let told = if is_late { now } else { PERIOD * instant };
+            let was_silent = !unbroken.is_empty() && known.iter().any(|known| known.was_silent(told));
+            if !follows || is_late || was_silent {
                 unbroken.clear();
+            }
+            for known in &mut known {
+                if unbroken.is_empty() {
+                    // Nothing is known from the run before.
+                    known.used = None;
+                }
+                known.used = known.counts_at(told).map(|at| (known.samples, at));
             }
             unbroken.push(match (command, status) {
                 (true, false) => Some("yFailToStart"),
@@ -167,7 +242,7 @@ proptest! {
     /// The same trace gives the same records, down to the last bit of every number.
     #[test]
     fn the_same_trace_run_twice_gives_the_same_records(events in events()) {
-        let records = || -> Vec<Frame> { run(&events).into_iter().map(|(.., frame)| frame).collect() };
+        let records = || -> Vec<Frame> { run(&events).into_iter().map(|ran| ran.frame).collect() };
         let (first, second) = (records(), records());
         prop_assert_eq!(&first, &second);
         // The text tells apart what compares as equal, such as 0.0 and -0.0.

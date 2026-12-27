@@ -204,6 +204,6 @@ async fn an_error_of_the_store_itself_refuses_the_start() {
     node.crash(&site).await;
     site.edit_ledger("ALTER TABLE points_claim RENAME COLUMN reason TO motive");
     let refused = site.start_node_with(settings(boot("first", false))).await;
-    let shape = StartRefused::Ledger(LedgerError::Store(StoreError::OtherShape));
+    let shape = StartRefused::Ledger(LedgerError::Store(StoreError::OtherShape("points_claim")));
     assert_eq!(refused.err(), Some(shape));
 }

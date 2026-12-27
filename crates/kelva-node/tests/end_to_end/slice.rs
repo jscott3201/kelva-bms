@@ -18,7 +18,7 @@ use crate::site::{LONG, PAUSE, Site, id};
 const SCHEDULE: u8 = 16;
 
 /// How long the fault may take to show on the stream: the warm-up twice over, for a frame that comes late on a busy
-/// machine and makes the program begin again. It takes 20 seconds when every frame is on time.
+/// machine and makes the program begin again. It takes 20 to 25 seconds when every frame is on time.
 const FAULT_WITHIN: Duration = Duration::from_secs(60);
 
 /// The stream of the API, as a client follows it.
@@ -112,8 +112,8 @@ fn ledger(site: &Site, claim: &str) -> String {
 /// values of the device, finds the fault after its warm-up and says so on the stream, writes the fan for a person and
 /// lets it go, and ends in order with nothing of its own left on the device.
 ///
-/// The write goes on during the warm-up, so that the whole takes about 20 seconds: the rule runs each five seconds,
-/// and both its program and the fan's proof take 15 seconds.
+/// The write goes on during the warm-up, so that the whole takes 20 to 25 seconds: the rule runs each five seconds, its
+/// first frame comes within the first five, and both its program and the fan's proof take 15 seconds.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_slice_works_from_the_device_to_the_api_and_back() {
     let site = Site::new().await;
@@ -122,7 +122,7 @@ async fn the_slice_works_from_the_device_to_the_api_and_back() {
     site.device.write_slot(fan, SCHEDULE, ACTIVE).await.unwrap();
     let mut node = site.start();
     let began = Instant::now();
-    let mut stream = Stream::open(site.api);
+    let mut stream = Stream::open(node.api());
     let (name, snapshot) = stream.next(began + LONG);
     assert_eq!(name, "snapshot", "{snapshot}");
     assert_eq!(
@@ -154,7 +154,13 @@ async fn the_slice_works_from_the_device_to_the_api_and_back() {
     // over because it was released, and for no other reason.
     let claim = node.turn_on_the_fan();
     assert!(site.fan_is_held().await);
-    assert_eq!(ledger(&site, &claim), "applied 8 boolean:true applied");
+    // The answer can come before the store has the outcome, when the disk is slow or busy just then.
+    let applied = "applied 8 boolean:true applied";
+    let end = Instant::now() + LONG;
+    while ledger(&site, &claim) != applied {
+        assert!(Instant::now() < end, "{}", ledger(&site, &claim));
+        thread::sleep(PAUSE);
+    }
     let (code, released) = node.release(&claim);
     assert_eq!(code, 200, "{released}");
     let end = Instant::now() + LONG;
@@ -202,6 +208,37 @@ async fn the_slice_works_from_the_device_to_the_api_and_back() {
         last.ends_with("INFO the node has stopped claims_left=0"),
         "{last}"
     );
-    let bad = |line: &&String| line.contains("WARN") || line.contains("ERROR");
-    assert_eq!(node.log.iter().find(bad), None);
+    assert_eq!(node.complaints(), Vec::<&String>::new());
+
+    // Whoever has nothing but the log can follow what the node did to the fan, and what its rule said.
+    let of_the_write = node.lines_with(&claim).into_iter();
+    let told: Vec<&str> = of_the_write
+        .map(|line| line.split_once("  INFO ").unwrap().1)
+        .collect();
+    let ids = format!(
+        "claim={claim} point={} level=\"operator\"",
+        id::<kind::Point>(1)
+    );
+    let expected = [
+        format!("a write is accepted {ids} reason_length=13 reason=\"Filter change\""),
+        format!("a write is sent {ids} outcome=\"applied\""),
+        format!("a write is to end {ids} cause=\"released\""),
+        format!("a write has ended {ids} cause=\"released\" outcome=\"applied\""),
+    ];
+    assert_eq!(told, expected);
+    let answers: Vec<&str> = (node.lines_with("a fault event is stored").into_iter())
+        .map(|line| {
+            line.split_once(" answer=\"")
+                .unwrap()
+                .1
+                .trim_end_matches('"')
+        })
+        .collect();
+    // The log may have more of them, from before the stream was open.
+    assert!(
+        answers.windows(said.len()).any(|told| told == said),
+        "{answers:?} without {said:?}"
+    );
+    // The names of persons are in the store alone.
+    assert!(node.lines_with("Ada").is_empty(), "{:#?}", node.log);
 }

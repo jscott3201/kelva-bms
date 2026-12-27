@@ -317,7 +317,7 @@
             "type": "string"
           },
           "is_recorded": {
-            "description": "Whether the disk has the claim as it is here. While the disk takes nothing a claim ends all the same, and this\nis false until that is stored. A restart before that can forget a release: read the claim after it, and\nrelease it again if it has not ended.",
+            "description": "Whether the disk has the claim as it is here. While the disk takes nothing or is slow a claim ends all the same,\nand this is false until that is stored. A restart before that can forget a release: read the claim after it, and\nrelease it again if it has not ended.",
             "type": "boolean"
           },
           "level": {
@@ -346,8 +346,8 @@
           "priority": {
             "description": "The priority of the slot on the device, from 1 to 16. 1 is the strongest. Null when the request was refused\nbefore that was settled.",
             "format": "uint8",
-            "maximum": 255,
-            "minimum": 0,
+            "maximum": 16,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
@@ -442,8 +442,8 @@
               "by_priority": {
                 "description": "The priority of the strongest slot in use. It is in control.",
                 "format": "uint8",
-                "maximum": 255,
-                "minimum": 0,
+                "maximum": 16,
+                "minimum": 1,
                 "type": "integer"
               },
               "is": {
@@ -458,7 +458,7 @@
             "type": "object"
           },
           {
-            "description": "Nobody knows what the slot holds. It is read as soon as the device answers. Until then the claim counts as in\nforce.",
+            "description": "Nobody knows what the slot holds. It is read as soon as the device answers, if that is on loopback. Until then\nthe claim counts as in force.",
             "properties": {
               "is": {
                 "const": "unconfirmed",
@@ -478,7 +478,7 @@
                 "type": "string"
               },
               "is_abandoned": {
-                "description": "Whether the node has tried for a day. It goes on, and a person should look at the device.",
+                "description": "Whether this has lasted for a day. A person should look at the device. The node goes on if that is on\nloopback.",
                 "type": "boolean"
               }
             },
@@ -585,6 +585,7 @@
           "key_of_another_request",
           "level_table_not_confirmed",
           "point_not_allowed",
+          "not_on_loopback",
           "level_not_offered",
           "wrong_kind",
           "not_finite",
@@ -608,6 +609,7 @@
           "storage_failed",
           "storage_not_known",
           "too_many_waiting",
+          "part_ended",
           "write_failed",
           "write_not_confirmed",
           "replaced_by_another_writer"
@@ -770,10 +772,10 @@
         "type": "object"
       },
       "EventLog": {
-        "description": "Whether the events got into the store since the start of the node, and whether the store can be read. Unless\nit is `all_stored`, a fault may have come and gone that no event tells of.",
+        "description": "Whether the events got into the store since the start of the node, and whether the store can be read. Unless\nit is `all_stored`, a fault may have come and gone that no event tells of. The same holds for a rule whose `now` is\n`unknown` with the code `ended`, also when this is `all_stored`.",
         "oneOf": [
           {
-            "description": "Every event since the start of the node was stored. It does not say that each of them can be read. One\nthat cannot is told where it is met: by an `unreadable_event` on a stream, and in the list by\n`ends_before_unreadable`. What is missing from before the start stands in `missing_before` of the events.",
+            "description": "Every event that was found since the start of the node was stored. It does not say that each of them can be read.\nOne that cannot is told where it is met: by an `unreadable_event` on a stream, and in the list by\n`ends_before_unreadable`. What is missing from before the start stands in `missing_before` of the events. While the\nrecording of a rule has ended, nobody finds an event of it, and `now` of the rule says so.",
             "properties": {
               "is": {
                 "const": "all_stored",
@@ -833,11 +835,19 @@
               "is": {
                 "const": "unavailable",
                 "type": "string"
+              },
+              "table": {
+                "description": "The table of the store that is not as this version of the node makes it. Null when that is not why.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
               "is",
-              "cause"
+              "cause",
+              "table"
             ],
             "type": "object"
           }
@@ -880,7 +890,7 @@
           },
           "event_log": {
             "$ref": "#/components/schemas/EventLog",
-            "description": "Whether the events got into the store. Look at it, and at `ends_before_unreadable`, before taking a list\nwithout a fault for good news."
+            "description": "Whether the events got into the store. Before taking a list without a fault for good news, look at it, at\n`ends_before_unreadable`, and at `now` of each rule: while that is `unknown` with the code `ended`, nobody\nfinds an event of the rule."
           },
           "events": {
             "description": "What the rules said *then*. For what holds now see `rules`: the node may have been down since.",
@@ -938,14 +948,14 @@
             "type": "string"
           },
           "inputs": {
-            "description": "Every input as the rule saw it.",
+            "description": "The inputs as the rule saw them. After a panic of the rule only those that it had read by then, and none\nwhen it was parked already.",
             "items": {
               "$ref": "#/components/schemas/Input"
             },
             "type": "array"
           },
           "last_evaluated_at": {
-            "description": "The last time known at which the rule said `fault` or `clear`, with this event counted. Null when none\nis known. After a restart it can be older than the truth.",
+            "description": "The last time known at which the rule said `fault` or `clear`, with this event counted. Null when none\nis known. After a start of the node it is what the entry of the stop before in the journal says, until the\nrule says one of them again. When that stop left none, it is what the last event says, and can be older than\nthe truth.",
             "format": "date-time",
             "type": [
               "string",
@@ -987,13 +997,13 @@
             "$ref": "#/components/schemas/Run"
           },
           "sequence": {
-            "description": "The place of the event among all of them. The order of the events is this number and never a time.",
+            "description": "The number of the event's entry in the journal of the node. The order of the events is this number and never a\ntime. Other entries have numbers too, so the next event can have a much higher one with nothing missing between.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
           },
           "session": {
-            "description": "Which start of the recording it was. The node was down between two sessions.",
+            "description": "Which start of the recording it was. The recording starts with the node, and again when it has failed while the node\nran on.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
@@ -1057,7 +1067,6 @@
               "disabled",
               "down",
               "never_read",
-              "stale",
               "bad",
               "out_of_service",
               "wrong_kind",
@@ -1065,6 +1074,11 @@
               "not_finite",
               "out_of_range"
             ],
+            "type": "string"
+          },
+          {
+            "const": "stale",
+            "description": "The value is older than the point allows. Or it is from before the clock lost time or the subscription lapsed,\nso that nobody knows how old it is. The quality of the point can still be `ok` then.",
             "type": "string"
           },
           {
@@ -1217,7 +1231,7 @@
             "type": "object"
           },
           {
-            "description": "Nobody knows. The node was down before this event: it is the first of its session, or it may be.",
+            "description": "Nobody knows. The event is the first of its `session`, or it may be. Before it the node was down, or the recording\nhad failed while the node ran on.",
             "properties": {
               "is": {
                 "const": "not_known",
@@ -1235,19 +1249,15 @@
         "description": "Why a rule could not judge.",
         "oneOf": [
           {
-            "description": "The engine could not be built. The node tries again.",
+            "description": "The engine is being built, for the first time or after a panic. While the part of the node that builds it is\ndown, the rule goes on saying this.",
             "properties": {
               "code": {
                 "const": "loading",
                 "type": "string"
-              },
-              "engine_message": {
-                "$ref": "#/components/schemas/UntrustedText"
               }
             },
             "required": [
-              "code",
-              "engine_message"
+              "code"
             ],
             "type": "object"
           },
@@ -1282,6 +1292,35 @@
             "required": [
               "code",
               "waiting_for"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The rule does not run any more until the node starts again.",
+            "properties": {
+              "because": {
+                "$ref": "#/components/schemas/ParkedReason"
+              },
+              "code": {
+                "const": "parked",
+                "type": "string"
+              },
+              "engine_message": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "What the engine said, or the node where the engine has no words for it. It is there for `clock_out_of_range` and\n`engine_not_built`."
+              }
+            },
+            "required": [
+              "code",
+              "because",
+              "engine_message"
             ],
             "type": "object"
           },
@@ -1414,8 +1453,8 @@
               "by_priority": {
                 "description": "The priority of the strongest slot in use. It was in control.",
                 "format": "uint8",
-                "maximum": 255,
-                "minimum": 0,
+                "maximum": 16,
+                "minimum": 1,
                 "type": "integer"
               },
               "is": {
@@ -1491,6 +1530,36 @@
           "value"
         ],
         "type": "object"
+      },
+      "ParkedReason": {
+        "description": "Why a rule is parked.",
+        "oneOf": [
+          {
+            "const": "clock_out_of_range",
+            "description": "The times that the node gives the rule are wrong: the engine has no place for one of them, or time went back for the\nrule twice within an hour.",
+            "type": "string"
+          },
+          {
+            "const": "panicked",
+            "description": "The rule panicked twice within an hour. The log has the texts.",
+            "type": "string"
+          },
+          {
+            "const": "engine_not_built",
+            "description": "The engine cannot be built from the program.",
+            "type": "string"
+          },
+          {
+            "const": "engine_build_stalled",
+            "description": "Building an engine of the program did not come to its end, and the node builds none of it any more.",
+            "type": "string"
+          },
+          {
+            "const": "program_unreadable",
+            "description": "The store of the node has the program of the rule, and what it has cannot be read. So the rule has not run since the\nnode started. The log says what cannot be read.",
+            "type": "string"
+          }
+        ]
       },
       "Point": {
         "description": "A point as it stood at one moment.",
@@ -1949,7 +2018,7 @@
         "description": "Whether the events of a rule reach the disk. `event_log` says the same of all rules together.",
         "properties": {
           "events_lost": {
-            "description": "How many events of this session were given up.",
+            "description": "How many events were given up since the start of the node.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
@@ -1971,7 +2040,7 @@
             "type": "integer"
           },
           "frames_refused": {
-            "description": "How many times the engine refused to run the program in this session.",
+            "description": "How many times the engine refused to run the program since the start of the node.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
@@ -2007,10 +2076,18 @@
           },
           "cause": {
             "$ref": "#/components/schemas/StoreTrouble"
+          },
+          "table": {
+            "description": "The table of the store that is not as this version of the node makes it. Null when that is not why.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "cause",
+          "table",
           "at"
         ],
         "type": "object"
@@ -2021,6 +2098,7 @@
           "key_of_another_request",
           "level_table_not_confirmed",
           "point_not_allowed",
+          "not_on_loopback",
           "level_not_offered",
           "wrong_kind",
           "not_finite",
@@ -2043,7 +2121,8 @@
           "too_late",
           "storage_failed",
           "storage_not_known",
-          "too_many_waiting"
+          "too_many_waiting",
+          "part_ended"
         ],
         "type": "string"
       },
@@ -2129,10 +2208,13 @@
             "type": "string"
           },
           "session": {
-            "description": "Which start of the recording runs. An event of another session says nothing about now.",
+            "description": "Which start of the recording runs. An event of another session says nothing about now. Null until the recording\nhas been able to use the store since it started.",
             "format": "uint64",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2210,7 +2292,7 @@
         ]
       },
       "Run": {
-        "description": "The run of the program that the event is from. A run begins with nothing remembered.",
+        "description": "The run of the program that the event is from. A run begins with nothing remembered, but for a `restored` one.",
         "properties": {
           "began_because": {
             "$ref": "#/components/schemas/RunCause"
@@ -2226,15 +2308,27 @@
             "type": "integer"
           },
           "number": {
-            "description": "The first run of a session is 1.",
+            "description": "The first run since the start of the node is 1.",
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
+          },
+          "stored_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoredState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What became of the state that the rule had at the last stop of the node: whether it went on from that, or why it\nbegan fresh. The first run in which the program ran has this in each event from then on. It is null before that and\nin every later run."
           }
         },
         "required": [
           "number",
           "began_because",
+          "stored_state",
           "frame",
           "continuous"
         ],
@@ -2242,15 +2336,30 @@
       },
       "RunCause": {
         "description": "Why a run began.",
-        "enum": [
-          "load",
-          "inputs_back",
-          "frame_missed",
-          "frame_late",
-          "clock_step",
-          "not_continuous"
-        ],
-        "type": "string"
+        "oneOf": [
+          {
+            "enum": [
+              "load",
+              "inputs_back",
+              "frame_missed",
+              "frame_late",
+              "clock_step",
+              "panicked",
+              "not_continuous"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "restored",
+            "description": "The rule had missed nothing in an orderly stop, and goes on with what it remembered.",
+            "type": "string"
+          },
+          {
+            "const": "input_gap",
+            "description": "The rule had no new reading of an input for longer than the input may be silent, or its subscription lapsed.",
+            "type": "string"
+          }
+        ]
       },
       "Sample": {
         "description": "How and when an answer of the device came. Beside a `last_good` it can be of a later one, whose value was\nrefused.",
@@ -2263,12 +2372,6 @@
               "integer",
               "null"
             ]
-          },
-          "boot": {
-            "description": "The count of the starts of the node. With `sequence` it puts all samples in their order.",
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
           },
           "flags": {
             "anyOf": [
@@ -2292,6 +2395,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "start": {
+            "description": "Which start of the node took it in. Every start has a higher number than all before it, so with `sequence`\nthis puts all samples in their order. Only a node store that was restored from a copy, or that lost its\nnumbers, can give one again.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "via": {
             "$ref": "#/components/schemas/Via"
           }
@@ -2300,7 +2409,7 @@
           "via",
           "received_at",
           "age_ms",
-          "boot",
+          "start",
           "sequence",
           "flags"
         ],
@@ -2456,6 +2565,83 @@
           }
         ]
       },
+      "StoredState": {
+        "description": "What became of the state that a rule had at the last stop of the node.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/StoredStateCode"
+          },
+          "gap_ms": {
+            "description": "The time from the last run of the rule before the stop to the next moment at which it could go on. A rule that began\nfresh can have run before that, at a moment that came too soon to go on at. Null unless the code is `restored` or\n`gap_too_long`.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "gap_ms"
+        ],
+        "type": "object"
+      },
+      "StoredStateCode": {
+        "description": "Why a rule went on from its last state, or began fresh.",
+        "oneOf": [
+          {
+            "const": "restored",
+            "description": "The rule went on with what it remembered.",
+            "type": "string"
+          },
+          {
+            "const": "class_starts_fresh",
+            "description": "Every rule of this kind begins fresh, such as one that counts events.",
+            "type": "string"
+          },
+          {
+            "const": "no_snapshot",
+            "description": "The store has none of the rule: it is new here, its equipment has another id, no stop has been in order yet, or the\nlast one had nothing of it to store.",
+            "type": "string"
+          },
+          {
+            "const": "damaged",
+            "description": "What is stored cannot be read, the store did not give it in time, or somebody or something has altered it.",
+            "type": "string"
+          },
+          {
+            "const": "not_the_last_stop",
+            "description": "What is stored is from an earlier stop, as after a crash, a loss of power or a start that failed.",
+            "type": "string"
+          },
+          {
+            "const": "other_engine_version",
+            "description": "Another version of the engine stored it.",
+            "type": "string"
+          },
+          {
+            "const": "other_instance",
+            "description": "The program of the rule, what one of its points stands for or a setting of its inputs has changed since.",
+            "type": "string"
+          },
+          {
+            "const": "refused_by_engine",
+            "description": "The engine did not take it, or the rule failed with it before it had run once. The log says how.",
+            "type": "string"
+          },
+          {
+            "const": "gap_unknown",
+            "description": "Nobody can tell how long the rule was away, because the clock was not trusted or time may have been lost.",
+            "type": "string"
+          },
+          {
+            "const": "gap_too_long",
+            "description": "It was so long until the rule could go on that it may have missed something.",
+            "type": "string"
+          }
+        ]
+      },
       "StreamedEvent": {
         "description": "A fault event. It says what was *then*: one that the client missed can be hours old, and come after newer\nwords about the same rule. What the rule says now is beside it.",
         "properties": {
@@ -2501,7 +2687,7 @@
         "description": "Why nobody knows what a rule says.",
         "oneOf": [
           {
-            "description": "The rule has not run since the node started.",
+            "description": "The rule has not run since its recording started.",
             "properties": {
               "code": {
                 "const": "no_frame_yet",
@@ -2533,7 +2719,7 @@
             "type": "object"
           },
           {
-            "description": "The rule or its recording ended.",
+            "description": "The rule or its recording ended. The node starts a recording that failed again after a moment. When it fails too\noften, it stays down until the node starts again.",
             "properties": {
               "code": {
                 "const": "ended",
@@ -2743,7 +2929,7 @@
   "paths": {
     "/api/v0/claims/{id}": {
       "get": {
-        "description": "It asks no device. The node itself looks at the slot of a claim once a minute, and as soon as the device answers again after it did not. While `outcome` is `unknown` nobody knows whether the value is in force: read it again.",
+        "description": "It asks no device. The node itself looks at the slot of a claim once a minute, and as soon as the device answers again after it did not. A claim whose device is not on loopback is not looked at until the node starts with the device on loopback again. While `outcome` is `unknown` nobody knows whether the value is in force: read it again.",
         "operationId": "claims.read",
         "parameters": [
           {
@@ -2773,7 +2959,7 @@
                   "ends": {
                     "after_ms": 7200000,
                     "at": "2027-01-15T10:00:02.050000Z",
-                    "left_ms": 7199800
+                    "left_ms": 7199700
                   },
                   "id": "cl_01mcc5rm00040g2081040g2081",
                   "is_recorded": true,
@@ -2915,12 +3101,15 @@
           }
         },
         "summary": "Read what came of a command and how its claim stands now",
+        "tags": [
+          "claims"
+        ],
         "x-effect": "read"
       }
     },
     "/api/v0/claims/{id}/release": {
       "post": {
-        "description": "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is.\n\nNo limit on commands holds a release back. It needs no reason, and works while the node takes no new writes. One thing can keep it out: slow callers that hold every connection. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
+        "description": "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is, if the device is on loopback.\n\nNo limit on commands holds a release back. It needs no reason, and works while the node takes no new writes. One thing can keep it out: slow callers that hold every connection. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
         "operationId": "claims.release",
         "parameters": [
           {
@@ -2960,7 +3149,7 @@
                     }
                   },
                   "ending": {
-                    "at": "2027-01-15T08:00:02.250000Z",
+                    "at": "2027-01-15T08:00:02.350000Z",
                     "by": {
                       "kind": "person_as_named",
                       "name": {
@@ -2983,7 +3172,7 @@
                   "outcome": {
                     "is": "applied"
                   },
-                  "over_at": "2027-01-15T08:00:02.650000Z",
+                  "over_at": "2027-01-15T08:00:02.750000Z",
                   "point": "pt_0000000000040g2081040g2081",
                   "priority": 8,
                   "read_back": {
@@ -3135,6 +3324,9 @@
           }
         },
         "summary": "Let a point go before the end of its claim",
+        "tags": [
+          "claims"
+        ],
         "x-effect": "change"
       }
     },
@@ -3233,9 +3425,9 @@
                         }
                       ],
                       "program": {
-                        "content_id": "oce:canon1:f568f89bf3bfde20bfee716ec418a67c4ad2acf386f95355e023b9b06acaa54f",
-                        "engine_version": "0.12.0",
-                        "key": "7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213"
+                        "content_id": "oce:canon1:8563085ed30887a4e80b617442160b79ec9babc8f772db4801043c00b0bf0156",
+                        "engine_version": "0.13.0",
+                        "key": "482bacd889ba002194823cd71cc087b134d5fce31424534759a9ea2aebd798a2"
                       },
                       "read_at": "2027-01-15T08:00:40.000000Z",
                       "rule": "AHU-0039",
@@ -3243,7 +3435,11 @@
                         "began_because": "inputs_back",
                         "continuous": true,
                         "frame": 7,
-                        "number": 2
+                        "number": 2,
+                        "stored_state": {
+                          "code": "no_snapshot",
+                          "gap_ms": null
+                        }
                       },
                       "sequence": 4,
                       "session": 1
@@ -3378,6 +3574,9 @@
           }
         },
         "summary": "List the fault events, oldest first",
+        "tags": [
+          "events"
+        ],
         "x-effect": "read"
       }
     },
@@ -3422,10 +3621,10 @@
                       "kind": "boolean",
                       "last_sample": {
                         "age_ms": 5000,
-                        "boot": 1,
                         "flags": null,
                         "received_at": "2027-01-15T08:00:40.000000Z",
                         "sequence": 15,
+                        "start": 1,
                         "via": "poll"
                       },
                       "name": {
@@ -3448,10 +3647,10 @@
                       "kind": "boolean",
                       "last_sample": {
                         "age_ms": 5000,
-                        "boot": 1,
                         "flags": null,
                         "received_at": "2027-01-15T08:00:40.000000Z",
                         "sequence": 16,
+                        "start": 1,
                         "via": "poll"
                       },
                       "name": {
@@ -3576,6 +3775,9 @@
           }
         },
         "summary": "List the points with what is known of them",
+        "tags": [
+          "points"
+        ],
         "x-effect": "read"
       }
     },
@@ -3605,10 +3807,10 @@
                   "kind": "number",
                   "last_sample": {
                     "age_ms": 0,
-                    "boot": 1,
                     "flags": null,
                     "received_at": "2027-01-15T08:00:45.000000Z",
                     "sequence": 18,
+                    "start": 1,
                     "via": "poll"
                   },
                   "name": {
@@ -3742,12 +3944,15 @@
           }
         },
         "summary": "Read what is known of one point",
+        "tags": [
+          "points"
+        ],
         "x-effect": "read"
       }
     },
     "/api/v0/points/{id}/commands": {
       "post": {
-        "description": "It writes at the level `operator`, and the value goes away by itself at its end: after 4 hours unless the command says otherwise, and after 7 days at most. The node sends the write to the device and reads it back before it answers. That takes a second or so, and half a minute when the device does not answer.\n\nThere are four answers, and only the first is a success. **The value was read in its slot** (200): `outcome` is `applied`, or `shadowed` when a stronger level decides what the point does. `state` says how the claim stands now. **The write was refused** (a problem with the rule as its code, `sent_to_device` is `no`): this request sent nothing. **The write failed** (502): its value is not in force. **Nobody knows** (504 or 500): the value may be in force or come into force. When the answer has a `claim`, read that until its `outcome` is known. When it has none, ask again with the same key.\n\nAsking again with the same key and the same body never writes twice. It gives the claim as it stands then, so after a 200 the claim may be over already: look at `state`. A refusal speaks of the request that it answers. An earlier one with the same key may have sent its value, also when the key comes with another body and is refused for that. `ask_again_with` says which key to use next: the node keeps most refusals, and gives the same one again for the same key.\n\nAnybody who reaches this port can write, and nobody checks the name in `by`.",
+        "description": "It writes at the level `operator`, and the value goes away by itself at its end: after 4 hours unless the command says otherwise, and after 7 days at most. To take it away before that, release the claim with `claims.release`. The node sends the write to the device and reads it back before it answers. That takes a second or so, and half a minute when the device does not answer.\n\nThere are four answers, and only the first is a success. **The value was read in its slot** (200): `outcome` is `applied`, or `shadowed` when a stronger level decides what the point does. `state` says how the claim stands now. **The write was refused** (a problem with the rule as its code, `sent_to_device` is `no`): this request sent nothing. **The write failed** (502): its value is not in force. **Nobody knows** (504 or 500): the value may be in force or come into force. When the answer has a `claim`, read that until its `outcome` is known. When it has none, ask again with the same key.\n\nAsking again with the same key and the same body never writes twice. It gives the claim as it stands then, so after a 200 the claim may be over already: look at `state`. While the node runs and the claim is open, that answer comes at once: it waits for no other command, and it is not one of the commands that the node takes in a minute. A refusal speaks of the request that it answers. An earlier one with the same key may have sent its value, also when the key comes with another body and is refused for that. `ask_again_with` says which key to use next: the node keeps most refusals, and gives the same one again for the same key.\n\nAnybody who reaches this port can write, and nobody checks the name in `by`.",
         "operationId": "points.command",
         "parameters": [
           {
@@ -3813,7 +4018,7 @@
                   "ends": {
                     "after_ms": 7200000,
                     "at": "2027-01-15T10:00:02.050000Z",
-                    "left_ms": 7199800
+                    "left_ms": 7199700
                   },
                   "id": "cl_01mcc5rm00040g2081040g2081",
                   "is_recorded": true,
@@ -3879,7 +4084,7 @@
                 }
               }
             },
-            "description": "- `point_not_allowed`: The point is not one that may be written.\n- `level_not_offered`: Nothing is written at this level.\n- `foreign_origin`: The request comes from a foreign web page."
+            "description": "- `point_not_allowed`: The point is not one that may be written.\n- `not_on_loopback`: This version writes to devices on the loopback interface only.\n- `level_not_offered`: Nothing is written at this level.\n- `foreign_origin`: The request comes from a foreign web page."
           },
           "408": {
             "content": {
@@ -3951,7 +4156,7 @@
                         "id": "cl_01mcc5rm00081040g2081040g2",
                         "is_recorded": true,
                         "level": "operator",
-                        "made_at": "2027-01-15T08:00:02.650000Z",
+                        "made_at": "2027-01-15T08:00:02.750000Z",
                         "outcome": {
                           "detail": "45 is not between 10 and 30.",
                           "is": "refused",
@@ -4057,7 +4262,7 @@
                 }
               }
             },
-            "description": "- `device_unreachable`: The device cannot be asked now.\n- `too_late`: There was no time left to send the write.\n- `storage_failed`: The ledger cannot store the write now.\n- `storage_not_known`: Nobody knows whether the ledger has the write.\n- `too_many_waiting`: Too many requests wait for the devices.\n- `too_many_connections`: Too many connections are open."
+            "description": "- `device_unreachable`: The device cannot be asked now.\n- `too_late`: There was no time left to send the write.\n- `storage_failed`: The ledger cannot store the write now.\n- `storage_not_known`: Nobody knows whether the ledger has the write.\n- `too_many_waiting`: Too many requests wait for the devices.\n- `part_ended`: The part of the node that took the command has ended.\n- `too_many_connections`: Too many connections are open."
           },
           "504": {
             "content": {
@@ -4077,13 +4282,13 @@
                         "ending": null,
                         "ends": {
                           "after_ms": 14400000,
-                          "at": "2027-01-15T12:00:02.650000Z",
+                          "at": "2027-01-15T12:00:02.750000Z",
                           "left_ms": 14393400
                         },
                         "id": "cl_01mcc5rm000c1g60r30c1g60r3",
                         "is_recorded": true,
                         "level": "operator",
-                        "made_at": "2027-01-15T08:00:02.650000Z",
+                        "made_at": "2027-01-15T08:00:02.750000Z",
                         "outcome": {
                           "is": "unknown"
                         },
@@ -4127,6 +4332,9 @@
           }
         },
         "summary": "Write one value to a point for a time, and get the claim of it",
+        "tags": [
+          "points"
+        ],
         "x-effect": "change"
       }
     },
@@ -4149,7 +4357,7 @@
           "200": {
             "content": {
               "text/event-stream": {
-                "example": "event: snapshot\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_0000000000040g2081040g2081\",\"name\":{\"untrusted\":\"Supply fan command\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"boot\":1,\"sequence\":15,\"flags\":null}},{\"id\":\"pt_0000000000081040g2081040g2\",\"name\":{\"untrusted\":\"Supply fan status\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"boot\":1,\"sequence\":16,\"flags\":null}},{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.5,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"boot\":1,\"sequence\":17,\"flags\":null}}],\"rules\":[{\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"session\":1,\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"recording\":{\"events_waiting\":0,\"events_lost\":0,\"frames_dropped\":0,\"frames_refused\":0,\"file_is_gone\":false,\"last_error\":null}}],\"last_events\":[{\"id\":\"3.1.1800000020000000\",\"sequence\":3,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"clear\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:20.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:20.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"frame\":3,\"continuous\":true},\"program\":{\"key\":\"7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213\",\"content_id\":\"oce:canon1:f568f89bf3bfde20bfee716ec418a67c4ad2acf386f95355e023b9b06acaa54f\",\"engine_version\":\"0.12.0\"},\"frames_refused\":0}],\"event_log\":{\"is\":\"all_stored\"},\"newest\":3}\n\nid: 4.1.1800000040000000\nevent: fault_event\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"event\":{\"id\":\"4.1.1800000040000000\",\"sequence\":4,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:40.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"frame\":7,\"continuous\":true},\"program\":{\"key\":\"7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213\",\"content_id\":\"oce:canon1:f568f89bf3bfde20bfee716ec418a67c4ad2acf386f95355e023b9b06acaa54f\",\"engine_version\":\"0.12.0\"},\"frames_refused\":0}}\n\nevent: changes\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.25,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"boot\":1,\"sequence\":18,\"flags\":null}}],\"rules\":[]}\n\nevent: closing\ndata: {\"code\":\"stopping\"}\n\n",
+                "example": "event: snapshot\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_0000000000040g2081040g2081\",\"name\":{\"untrusted\":\"Supply fan command\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"start\":1,\"sequence\":15,\"flags\":null}},{\"id\":\"pt_0000000000081040g2081040g2\",\"name\":{\"untrusted\":\"Supply fan status\",\"is_cut\":false},\"kind\":\"boolean\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"age_ms\":5000},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:40.000000Z\",\"age_ms\":5000,\"start\":1,\"sequence\":16,\"flags\":null}},{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.5,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"start\":1,\"sequence\":17,\"flags\":null}}],\"rules\":[{\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"session\":1,\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"recording\":{\"events_waiting\":0,\"events_lost\":0,\"frames_dropped\":0,\"frames_refused\":0,\"file_is_gone\":false,\"last_error\":null}}],\"last_events\":[{\"id\":\"3.1.1800000020000000\",\"sequence\":3,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"clear\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:20.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:20.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"stored_state\":{\"code\":\"no_snapshot\",\"gap_ms\":null},\"frame\":3,\"continuous\":true},\"program\":{\"key\":\"482bacd889ba002194823cd71cc087b134d5fce31424534759a9ea2aebd798a2\",\"content_id\":\"oce:canon1:8563085ed30887a4e80b617442160b79ec9babc8f772db4801043c00b0bf0156\",\"engine_version\":\"0.13.0\"},\"frames_refused\":0}],\"event_log\":{\"is\":\"all_stored\"},\"newest\":3}\n\nid: 4.1.1800000040000000\nevent: fault_event\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"now\":{\"is\":\"known\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"read_at\":\"2027-01-15T08:00:40.000000Z\"},\"event\":{\"id\":\"4.1.1800000040000000\",\"sequence\":4,\"session\":1,\"rule\":\"AHU-0039\",\"equipment\":\"eq_0000000000040g2081040g2081\",\"answer\":{\"says\":\"fault\",\"out_of_service_input\":false},\"missing_before\":{\"is\":\"nothing\"},\"read_at\":\"2027-01-15T08:00:40.000000Z\",\"last_evaluated_at\":\"2027-01-15T08:00:40.000000Z\",\"not_evaluated_since\":null,\"inputs\":[{\"name\":\"Fan_On_Off_Status__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":false},\"flags\":null},{\"name\":\"Start_Stop_Command__Supply_Fan\",\"quality\":\"ok\",\"value\":{\"kind\":\"boolean\",\"boolean\":true},\"flags\":null}],\"outputs\":[{\"name\":\"yFailToStart\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yFault\",\"value\":{\"kind\":\"boolean\",\"boolean\":true}},{\"name\":\"yUnexpectedRun\",\"value\":{\"kind\":\"boolean\",\"boolean\":false}}],\"run\":{\"number\":2,\"began_because\":\"inputs_back\",\"stored_state\":{\"code\":\"no_snapshot\",\"gap_ms\":null},\"frame\":7,\"continuous\":true},\"program\":{\"key\":\"482bacd889ba002194823cd71cc087b134d5fce31424534759a9ea2aebd798a2\",\"content_id\":\"oce:canon1:8563085ed30887a4e80b617442160b79ec9babc8f772db4801043c00b0bf0156\",\"engine_version\":\"0.13.0\"},\"frames_refused\":0}}\n\nevent: changes\ndata: {\"at\":\"2027-01-15T08:00:45.000000Z\",\"points\":[{\"id\":\"pt_00000000000c1g60r30c1g60r3\",\"name\":{\"untrusted\":\"Supply air temperature\",\"is_cut\":false},\"kind\":\"number\",\"stale_after_ms\":15000,\"at\":\"2027-01-15T08:00:45.000000Z\",\"state\":{\"quality\":\"ok\",\"value\":{\"kind\":\"number\",\"number\":14.25,\"unit\":{\"code\":\"DEG_C\",\"scale\":\"absolute\"}},\"age_ms\":0},\"last_sample\":{\"via\":\"poll\",\"received_at\":\"2027-01-15T08:00:45.000000Z\",\"age_ms\":0,\"start\":1,\"sequence\":18,\"flags\":null}}],\"rules\":[]}\n\nevent: closing\ndata: {\"code\":\"stopping\"}\n\n",
                 "schema": {
                   "type": "string"
                 },
@@ -4265,8 +4473,34 @@
           }
         },
         "summary": "Follow the points, the rules and the fault events",
+        "tags": [
+          "stream"
+        ],
         "x-effect": "read"
       }
+    }
+  },
+  "security": [],
+  "servers": [
+    {
+      "description": "Your node",
+      "url": "http://{address}",
+      "variables": {
+        "address": {
+          "default": "127.0.0.1:8470",
+          "description": "The address and port of the API of your node."
+        }
+      }
+    }
+  ],
+  "x-errors-without-operation": {
+    "method_not_allowed": {
+      "description": "The path does not take this method.",
+      "status": 405
+    },
+    "no_such_operation": {
+      "description": "There is no operation at this path.",
+      "status": 404
     }
   }
 }

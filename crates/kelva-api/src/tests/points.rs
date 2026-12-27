@@ -54,7 +54,7 @@ async fn a_good_value_comes_with_its_unit_its_age_and_how_it_was_got() {
                 "via": "poll",
                 "received_at": "2027-01-15T08:00:00.000000Z",
                 "age_ms": 2001,
-                "boot": 1,
+                "start": 1,
                 "sequence": answer["last_sample"]["sequence"],
                 "flags": null,
             },

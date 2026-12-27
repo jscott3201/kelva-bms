@@ -2,9 +2,10 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
+use kelva_base::clock::trust::Reading;
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
-use kelva_base::store::ChangeError;
+use kelva_base::store::{ChangeError, StoreError};
 use kelva_drivers::contract::{self, CallError, NotSent, WriteBlocked, WriteOrder, WritePlace};
 
 use super::CommandPath;
@@ -16,6 +17,7 @@ use crate::command::claim::{
 use crate::command::handle::Answer;
 use crate::command::held::{Held, refuse, replaced};
 use crate::command::ledger::{is_same_request, normal_end, normal_text, to_the_microsecond};
+use crate::command::loopback;
 use crate::command::request::WriteRequest;
 use crate::command::settings::LedgerError;
 use crate::command::verdict::{from_device, slot_of, to_device};
@@ -31,14 +33,19 @@ struct Target {
 impl CommandPath {
     /// Carries out one request to its end.
     pub(super) async fn write(&mut self, request: WriteRequest) -> Answer {
-        let now = self.clock.now();
+        // The one answer for this write. The clock may be synchronised while it waits.
+        let now = self.boot.clock.read(&self.clock);
         let (known, unreadable) = match self.ledger.by_key(&request.key).await {
             Ok(known) => (known, None),
             Err(LedgerError::Unreadable { sequence, .. }) => (None, Some(sequence)),
             // The same request may have been carried out already.
-            Err(error) => {
+            Err(LedgerError::Store(error)) => {
                 let text = format!("the ledger cannot be read: {error}");
-                return unrecorded(refused(Refusal::StorageFailed, text));
+                return Answer::unrecorded(
+                    request.point,
+                    request.level,
+                    storage_failed(&error, text),
+                );
             }
         };
         let is_another = match known {
@@ -46,8 +53,7 @@ impl CommandPath {
             known => known.is_some(),
         };
         let Some(mut claim) = self.draft(&request, now) else {
-            let text = "the operating system gives no random numbers for an id";
-            return unrecorded(refused(Refusal::StorageFailed, text));
+            return no_id(&request);
         };
         let why = if let Some(row) = unreadable {
             let text = format!(
@@ -67,22 +73,56 @@ impl CommandPath {
         }
         let allowed = self.spots.get(&request.point);
         let allowed = allowed.and_then(|spot| spot.allowed.as_ref());
-        let checked = check(&request, &self.table, allowed, now.civil());
+        // It is judged by the very place that the order names. Nothing goes out without one.
+        let place = self.device.place_of(request.point);
+        let device = place.as_ref().ok().map(|place| place.device);
+        let on_loopback = device.map_or(Ok(()), |device| {
+            loopback::check(request.point, self.device.address_of(device).as_ref())
+        });
+        let checked = check(
+            &request,
+            &self.table,
+            allowed,
+            now.moment.civil(),
+            on_loopback,
+        );
         let made = match checked {
             Ok(length) => match self.unreadable(request.point) {
-                None => self.target(&request).await.map(|target| (target, length)),
+                None => {
+                    let target = self.target(&request, place).await;
+                    target.map(|target| (target, length))
+                }
                 Some(why) => Err(why),
             },
             Err(why) => Err(why),
         };
         match made {
-            Ok((target, length)) => self.make(claim, target, length, now).await,
+            Ok((target, length)) => self.make(claim, target, length, now.moment).await,
             Err(why) => self.not_made(claim, None, why).await,
         }
     }
 
+    /// Refuses `request` because the part of the node that asked for it has ended or was given up.
+    ///
+    /// Nothing is looked up for it, not even its key: whoever asks again finds what an earlier request with the key came
+    /// to. The claim is recorded without the key, so the same request can be made through the next handle of the part.
+    pub(super) async fn part_has_ended(&mut self, request: &WriteRequest) -> Answer {
+        let Some(mut claim) = self.draft(request, self.boot.clock.read(&self.clock)) else {
+            return no_id(request);
+        };
+        claim.key = None;
+        let text = "the part of the node that asked for this had ended or was given up before the write began";
+        let why = refused(Refusal::PartEnded, text);
+        self.not_made(claim, None, why).await
+    }
+
     /// What `request` becomes if nothing speaks against it. `None` when it cannot be given an id.
-    fn draft(&self, request: &WriteRequest, now: Moment) -> Option<Claim> {
+    fn draft(&self, request: &WriteRequest, now: Reading) -> Option<Claim> {
+        let Reading {
+            moment: now,
+            is_trusted,
+            ..
+        } = now;
         let mut random = [0; 10];
         getrandom::fill(&mut random).ok()?;
         // A clock that was never set may be before the first time that an id can hold.
@@ -104,7 +144,7 @@ impl CommandPath {
                 at: to_the_microsecond(now.civil()),
                 on_boot_clock: now.monotonic(),
                 boot: self.boot.id.clone(),
-                clock_was_trusted: self.boot.clock_is_trusted,
+                clock_was_trusted: is_trusted,
             },
             hold: None,
             replaces: None,
@@ -112,6 +152,7 @@ impl CommandPath {
             state: ClaimState::Pending,
             write: Attempt::none(Sent::No),
             ending: None,
+            under_way: None,
             release: Attempt::none(Sent::No),
             release_tries: 0,
             over_at: None,
@@ -119,13 +160,18 @@ impl CommandPath {
         })
     }
 
-    /// Where the write goes, when nothing stands in its way but what the slot may hold. An earlier claim on
-    /// the point is settled before: its slot is read if it is in doubt, and released if it is to end.
-    async fn target(&mut self, request: &WriteRequest) -> Result<Target, Refused> {
+    /// Where the write goes, when nothing stands in its way but what the slot may hold. That is `place`, where
+    /// the driver has the point. An earlier claim on the point is settled before: its slot is read if it is in
+    /// doubt, and released if it is to end.
+    async fn target(
+        &mut self,
+        request: &WriteRequest,
+        place: Result<WritePlace, NotSent>,
+    ) -> Result<Target, Refused> {
         let point = request.point;
         let slot = self.table.slot(request.level);
         let refusal = |why: NotSent| refusal(&why, slot);
-        let place = self.device.place_of(point).map_err(refusal)?;
+        let place = place.map_err(refusal)?;
         let value = to_device(&request.value).ok_or_else(|| refusal(NotSent::ValueNotHeld))?;
         let value = self.device.as_sent(point, &value).map_err(refusal)?;
         let may_write = self.device.may_write(place.device);
@@ -223,7 +269,7 @@ impl CommandPath {
             length,
             ends,
             boot: self.boot.id.clone(),
-            ends_at: civil_end.filter(|_| self.boot.clock_is_trusted),
+            ends_at: civil_end.filter(|_| claim.made.clock_was_trusted),
         });
         // From the commit on until the outcome is stored, the ledger does not know whether it was sent.
         claim.write.sent = Sent::Unknown;
@@ -241,7 +287,7 @@ impl CommandPath {
             let why = match error {
                 ChangeError::NotStored(error) => {
                     let text = format!("the claim could not be stored: {error}");
-                    refused(Refusal::StorageFailed, text)
+                    storage_failed(&error, text)
                 }
                 ChangeError::NotKnown(error) => {
                     let text = format!(
@@ -267,10 +313,10 @@ impl CommandPath {
         let id = claim.id;
         // A release of the earlier claim may wait too. If this write never lands, that one is not to come back.
         if let Some(spot) = self.spots.get_mut(&point) {
-            spot.held = Some(Held::new(claim.clone(), earlier));
+            spot.held = Some(Held::new(claim.clone(), earlier, self.boot.id.clone()));
         }
         self.decide_releases().await;
-        let result = self.device.apply(order).await;
+        let result = self.answer(self.device.apply(order)).await;
 
         let now = self.clock.now();
         let Some(held) = self.take_held(point) else {
@@ -307,26 +353,44 @@ impl CommandPath {
     ) -> Answer {
         // Nothing was tried to be stored then either.
         if !self.ledger.has_room() {
-            return unrecorded(why);
+            return Answer::unrecorded(claim.point, claim.level, why);
         }
-        // It counts from now, so it is for this answer alone.
-        let wait = why.try_again_in.take();
+        // The wait counts from now, and the table may be put right later. So both are for this answer alone.
+        let (wait, altered_table) = (why.try_again_in.take(), why.altered_table.take());
         refuse(&mut claim, why);
         let rows = earlier.into_iter().chain([claim.clone()]).collect();
         self.record(rows).await;
         let mut claim = self.shown(claim);
         if let Outcome::Refused(why) = &mut claim.outcome {
             why.try_again_in = wait;
+            why.altered_table = altered_table;
         }
         claim.into()
     }
 }
 
-const fn unrecorded(why: Refused) -> Answer {
-    Answer {
-        outcome: Outcome::Refused(why),
-        sent: Sent::No,
-        claim: None,
+/// Refuses a request that cannot be recorded, because its claim would have no id.
+fn no_id(request: &WriteRequest) -> Answer {
+    let text = "the operating system gives no random numbers for an id";
+    let why = refused(Refusal::StorageFailed, text);
+    Answer::unrecorded(request.point, request.level, why)
+}
+
+/// Refuses a write for which the store did not do its part.
+fn storage_failed(error: &StoreError, text: String) -> Refused {
+    let why = match error {
+        StoreError::NotOpen(why) => why,
+        error => error,
+    };
+    let altered_table = match why {
+        StoreError::OtherShape(table) => Some(*table),
+        _ => None,
+    };
+    let is_busy = *error == StoreError::Busy;
+    Refused {
+        altered_table,
+        try_again_in: is_busy.then_some(Duration::from_secs(1)),
+        ..refused(Refusal::StorageFailed, text)
     }
 }
 

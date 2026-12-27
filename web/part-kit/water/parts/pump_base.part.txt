@@ -1,0 +1,19 @@
+partdown 2
+part "Pump base" {
+  // The welded base that the pump and its motor share, with a drip lip and bolts to the floor.
+  material "1018 steel"
+  color "#3b4650"
+  sketch rail_plan on yz(-120) {
+    near_rail = polygon([[-190, -262], [-120, -262], [-120, -270], [-182, -270], [-182, -330], [-120, -330], [-120, -338], [-190, -338]])
+    far_rail = polygon([[190, -262], [120, -262], [120, -270], [182, -270], [182, -330], [120, -330], [120, -338], [190, -338]])
+  }
+  rails = extrude(rail_plan, 900)
+  sketch deck_plan on xy(-270) { deck = rect(900, 366, center: [330, 0], corner: 10) }
+  deck = extrude(deck_plan, 8)
+  // Two blocks that lift the motor to the height of the shaft.
+  sketch riser_plan on yz(446) { riser = polygon([[-134, -152], [134, -152], [142, -262], [-142, -262]]) - polygon([[-96, -172], [96, -172], [102, -262], [-102, -262]]) }
+  near_riser = extrude(riser_plan, 54)
+  far_riser = repeat(near_riser, count: 2, by: [176, 0, 0])
+  sketch bolt_plan on xy(-262) { bolts = repeat(ngon(6, across: 24), at: [[-86, -150], [-86, 150], [330, -150], [330, 150], [746, -150], [746, 150]]) }
+  bolts = extrude(bolt_plan, 16)
+}

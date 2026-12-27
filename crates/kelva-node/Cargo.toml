@@ -10,14 +10,23 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The id of the node's own service, at its first start.
+getrandom = "0.4.4"
 kelva-api = { path = "../kelva-api" }
-kelva-base = { path = "../kelva-base", features = ["store"] }
+kelva-base = { path = "../kelva-base", features = ["store", "time-zone"] }
 kelva-drivers = { path = "../kelva-drivers" }
 kelva-faults = { path = "../kelva-faults" }
+kelva-kernel-clock = { path = "../kelva-kernel-clock" }
+kelva-model = { path = "../kelva-model" }
 kelva-points = { path = "../kelva-points" }
 kelva-runtime = { path = "../kelva-runtime" }
 open-control-library.workspace = true
-rustix = { version = "1.1.6", features = ["process"] }
+# The files: whether the check may read the store, asked without opening it. The tests give their folder to the node's user
+# through one descriptor (tests/node_user).
+rustix = { version = "1.1.6", features = ["fs", "process"] }
+# The bodies of the node's own entries in the journal.
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 tokio = { version = "1.54.2", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 # The configuration file, for reading only. The check walks the document itself, because it needs the
 # line of every value, also of one that is wrong in kind. `serde` is for nothing but the name of the type
@@ -32,14 +41,21 @@ tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt"] }
 
 [dev-dependencies]
+bacnet-encoding.workspace = true
 bacnet-types.workspace = true
 # Without the default features: they add process forking, which no test here uses.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
-kelva-base = { path = "../kelva-base", features = ["simulated-clock", "store"] }
+kelva-base = { path = "../kelva-base", features = [
+  "fault-injection",
+  "journal-schemas",
+  "simulated-clock",
+  "store",
+] }
 kelva-bench-device = { path = "../../bench/crates/kelva-bench-device" }
 # To spoil a store the way that a person or another program does.
 rusqlite.workspace = true
-serde_json = "1.0.157"
+# The schemas of the entries in the journal, which are checked in.
+schemars = "1.2.3"
 tokio = { version = "1.54.2", features = ["io-util", "test-util"] }
 
 [lints]

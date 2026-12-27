@@ -30,8 +30,8 @@ binder.
 1. `AGENTS.md` (already loaded) and the brief for your issue.
 2. `.claude/rules/model.md`, which loads when you open the crate: the AIO-9 site model rules and the
    AIO-17 id rules.
-   The notes behind them are in `docs/design/`: `site-model.md` and `configuration-identity.md`. Read the sections your issue
-   touches; the note wins where a rule is shorter.
+   The notes behind them are listed in `docs/design/README.md`, under "Site model".
+   Read the sections your issue touches; the note wins where a rule is shorter.
 3. The pinned vocabulary: Brick, the open-control-ontology extension and the library's point
    dictionaries, at the pins the engine and library fix. Read `oce-bind`'s request contract at the
    engine pin before you generate a binder request.
@@ -48,7 +48,7 @@ binder.
 
 ## Never
 
-- Invent a class: Kelva uses Brick plus the named extension classes in open-control-ontology. A
-  missing class is an upstream ask to the ontology.
-- Let site tags or a display path drive binding, or derive an id from a name.
+- Invent a class, or treat a site type as one: Kelva uses Brick plus the named extension classes in
+  open-control-ontology. A missing class is an upstream ask to the ontology.
+- Let a site type, a site tag or a display path drive binding, or derive an id from a name.
 - Accept a proposed fact on a person's behalf: only people accept.

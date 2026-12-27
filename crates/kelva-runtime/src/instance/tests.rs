@@ -3,22 +3,70 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod captured;
+mod coming_back;
+mod first_instant;
+mod library;
+mod loading;
+mod losses;
+mod marked;
+mod overloaded;
+mod panics;
+mod parked;
+mod seldom_read;
+mod unreported;
+mod wrong_shape;
+
+use std::sync::Arc;
+
+use kelva_points::sample::Value;
+use proptest::prelude::*;
+
 use super::*;
-use crate::made_up_rule::Table;
+use crate::continuity::Break;
+use crate::tests::log_lines::Log;
+use crate::tests::made_up_rule::Table;
 
 const PERIOD: Duration = Duration::from_secs(5);
 
 /// `x` for which the made-up rule sees what it looks for.
 const HIGH: f64 = 2.0;
 
+const RESTARTED: Answer = Answer::NotEvaluated(NotEvaluated::Restarted);
+
+/// The shortest time after which a sample is from after a loss.
+const A_MOMENT: Duration = Duration::from_millis(1);
+
 fn start(table: &Table) -> Instance {
-    Instance::start(table.bound(), table.now())
+    let book = OrderBook::default();
+    let instance = start_in(&book, table);
+    book.work_off();
+    instance
+}
+
+/// The same without an engine yet. Its order is in `book`.
+fn start_in(book: &OrderBook, table: &Table) -> Instance {
+    Instance::start_due_told(book, &table.losses, table.bound(), table.now())
 }
 
 /// A new value of `x`, and the frame that is due.
 fn frame(instance: &mut Instance, table: &Table, x: f64) -> Frame {
     table.take(x, None);
-    instance.step(|| table.now(), &table.latest).unwrap()
+    instance.step(|| table.reads(), &table.latest).unwrap()
+}
+
+/// The same for a thread that is held up for this long once it has found the frame. `None` when none is due.
+fn held_up(instance: &mut Instance, table: &Table, x: f64, held_up: Duration) -> Option<Frame> {
+    table.take(x, None);
+    let mut readings = 0;
+    let now = || {
+        readings += 1;
+        if readings == 2 {
+            table.clock.advance(held_up);
+        }
+        table.reads()
+    };
+    instance.step(now, &table.latest)
 }
 
 /// The time that the program says it was told.
@@ -68,6 +116,242 @@ fn a_late_frame_tells_the_program_when_it_really_ran() {
 }
 
 #[test]
+fn the_engines_tracker_is_told_of_a_late_frame_and_the_fresh_start_after_it_is_the_hosts_own() {
+    // How long the thread is held up, and the first instant after the late frame. The third and the fourth
+    // run in the window of the next instant, and the last one runs past that instant.
+    for (late_by, following) in [
+        (1_250_000_001, 1),
+        (2_345_678_901, 1),
+        (4_900_000_000, 1),
+        (4_999_999_999, 1),
+        (5_500_000_000, 2),
+    ] {
+        let late_by = Duration::from_nanos(late_by);
+        let table = Table::new();
+        let mut instance = start(&table);
+        for _ in 0..2 {
+            frame(&mut instance, &table, HIGH);
+            table.clock.advance(PERIOD);
+        }
+        let late = held_up(&mut instance, &table, HIGH, late_by).unwrap();
+        assert_eq!(
+            (late.run.cause, late.continuous),
+            (RunStart::FrameLate, false)
+        );
+        // The record has the time that the program saw.
+        assert_eq!(late.engine_time, late_by);
+        assert_eq!(told(&late).to_bits(), late_by.as_secs_f64().to_bits());
+
+        // Nothing was lost up to the following instant, says the tracker.
+        let on_time = instance.rule.grid.place(following, Duration::ZERO).unwrap();
+        // It is on the reading that there is.
+        let point = instance.rule.inputs[0].binding.point;
+        let newest = table.latest.read(point).unwrap();
+        let readings = [newest.arrival().copied()];
+        let Running {
+            continuity, engine, ..
+        } = &mut instance.program;
+        let last = engine.as_ref().unwrap().engine.last_frame_time();
+        assert_eq!(last, Some(told(&late)));
+        let judged = continuity.judge(&on_time, last, &readings);
+        assert!(judged.continuous, "{late_by:?}");
+
+        table.clock.advance(PERIOD.saturating_sub(late_by));
+        let next = frame(&mut instance, &table, HIGH);
+        assert_eq!((next.number, next.run.number), (0, late.run.number + 1));
+        assert_eq!(
+            (next.run.cause, next.continuous),
+            (RunStart::FrameLate, true)
+        );
+        assert_eq!(told(&next), 0.0);
+        table.clock.advance(PERIOD);
+        let after = frame(&mut instance, &table, HIGH);
+        assert_eq!((after.number, after.run), (1, next.run));
+    }
+}
+
+#[test]
+fn an_instant_that_is_missed_after_a_late_frame_is_why_the_next_run_begins() {
+    // The second one ran nearest to the instant that is missed, and the tracker counts it for that.
+    for late_by in [2000, 4500].map(Duration::from_millis) {
+        let table = Table::new();
+        let mut instance = start(&table);
+        table.clock.advance(late_by);
+        frame(&mut instance, &table, HIGH);
+        table.clock.advance(PERIOD * 2 - late_by);
+        let next = frame(&mut instance, &table, HIGH);
+        assert_eq!((next.skipped, next.number), (1, 0));
+        assert_eq!(next.run.cause, RunStart::FrameMissed);
+    }
+}
+
+#[test]
+fn a_late_frame_after_a_late_one_says_whether_one_was_missed_between() {
+    let after = Duration::from_secs(2);
+    // The second one ran nearest to the instant that is missed, and the tracker takes that one for served.
+    for late_by in [2000, 4500].map(Duration::from_millis) {
+        for (skipped, cause) in [(0, RunStart::FrameLate), (1, RunStart::FrameMissed)] {
+            let table = Table::new();
+            let mut instance = start(&table);
+            table.clock.advance(late_by);
+            let first = frame(&mut instance, &table, HIGH);
+            assert_eq!(
+                (first.late_by(), first.run.cause),
+                (late_by, RunStart::FrameLate)
+            );
+            table
+                .clock
+                .advance(PERIOD * (skipped + 1) + after - late_by);
+            let next = frame(&mut instance, &table, HIGH);
+            assert_eq!((next.skipped, next.late_by()), (u64::from(skipped), after));
+            assert_eq!(
+                (next.run.number, next.run.cause),
+                (first.run.number + 1, cause)
+            );
+            assert_eq!((next.number, next.continuous), (0, false));
+        }
+    }
+}
+
+#[test]
+fn a_thread_that_is_held_up_past_a_tick_and_late_for_the_next_says_that_one_was_missed() {
+    let table = Table::new();
+    let mut instance = start(&table);
+    frame(&mut instance, &table, HIGH);
+    table.clock.advance(PERIOD);
+    let long = held_up(&mut instance, &table, HIGH, Duration::from_millis(11_500)).unwrap();
+    assert_eq!((long.run.number, long.run.cause), (2, RunStart::FrameLate));
+    // It runs the last of the two that are due by now, at once.
+    let next = frame(&mut instance, &table, HIGH);
+    let late_by = Duration::from_millis(1500);
+    assert_eq!((next.skipped, next.late_by()), (1, late_by));
+    assert_eq!(
+        (next.run.number, next.run.cause),
+        (3, RunStart::FrameMissed)
+    );
+}
+
+#[test]
+fn a_frame_that_the_engine_refuses_after_a_late_one_is_why_the_next_run_begins() {
+    let table = Table::new();
+    let mut instance = start(&table);
+    let late_by = Duration::from_secs(2);
+    table.clock.advance(late_by);
+    frame(&mut instance, &table, HIGH);
+    table.clock.advance(PERIOD - late_by);
+    let refused = frame(&mut instance, &table, 0.0);
+    assert!(matches!(
+        refused.answer,
+        Answer::NotEvaluated(NotEvaluated::EngineRefused(_))
+    ));
+    assert_eq!(
+        (refused.run.number, refused.run.cause),
+        (3, RunStart::FrameLate)
+    );
+    table.clock.advance(PERIOD);
+    let next = frame(&mut instance, &table, HIGH);
+    assert_eq!(
+        (next.run.number, next.run.cause),
+        (4, RunStart::FrameMissed)
+    );
+    assert_eq!((next.number, next.continuous), (0, true));
+}
+
+/// What a frame leaves behind for the one after it.
+#[derive(Clone, Copy)]
+enum Left {
+    /// It is the first one.
+    Nothing,
+    Held,
+    Refused,
+    Accepted {
+        late: bool,
+    },
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+    /// The records of two frames say what lies between them, and the cause of a run is that and nothing
+    /// else, wherever the engine's tracker puts a frame that is late.
+    #[test]
+    fn a_run_begins_for_what_lies_between_two_frames_and_for_nothing_else(
+        frames in prop::collection::vec(
+            (
+                prop_oneof![6 => Just(HIGH), 1 => Just(0.0), 1 => Just(f64::NAN)],
+                prop_oneof![3 => Just(5000), 2 => 0..7000_u64, 1 => 0..18_000_u64],
+                prop_oneof![4 => Just(0), 1 => 0..14_000_u64],
+            ),
+            1..40,
+        ),
+    ) {
+        let table = Table::new();
+        let mut instance = start(&table);
+        let mut run = instance.program.run;
+        let mut left = Left::Nothing;
+        // The number of the first run with an accepted frame, which says what the start decided.
+        let mut first_run = None;
+        for (x, wait, held_up_for) in frames {
+            let held_up_for = Duration::from_millis(held_up_for);
+            if let Some(frame) = held_up(&mut instance, &table, x, held_up_for) {
+                let late = frame.late_by() > PERIOD / 4;
+                let cause = match left {
+                    _ if x.is_nan() => None,
+                    Left::Held => Some(RunStart::InputsBack),
+                    Left::Refused => Some(RunStart::FrameMissed),
+                    _ if frame.skipped > 0 => Some(RunStart::FrameMissed),
+                    Left::Accepted { late: true } => Some(RunStart::FrameLate),
+                    _ if late => Some(RunStart::FrameLate),
+                    Left::Nothing | Left::Accepted { .. } => None,
+                };
+                match cause {
+                    None => prop_assert_eq!(Run { decided: run.decided, ..frame.run }, run),
+                    Some(cause) => {
+                        prop_assert_eq!((frame.run.number, frame.run.cause), (run.number + 1, cause));
+                        prop_assert_eq!(frame.number, 0);
+                    }
+                }
+                run = frame.run;
+                left = if x.is_nan() {
+                    Left::Held
+                } else if x == 0.0 {
+                    Left::Refused
+                } else {
+                    Left::Accepted { late }
+                };
+                let accepted = matches!(left, Left::Accepted { .. });
+                prop_assert_eq!(frame.continuous, accepted && !late);
+                if accepted {
+                    first_run.get_or_insert(run.number);
+                }
+                let says = (first_run == Some(run.number)).then_some("no_snapshot");
+                prop_assert_eq!(run.decided.map(|it| it.code), says);
+            }
+            table.clock.advance(Duration::from_millis(wait));
+        }
+    }
+}
+
+#[test]
+fn a_late_frame_that_the_engine_refuses_leaves_its_instant_empty() {
+    let table = Table::new();
+    let mut instance = start(&table);
+    frame(&mut instance, &table, HIGH);
+    let late_by = Duration::from_secs(3);
+    table.clock.advance(PERIOD + late_by);
+    let refused = frame(&mut instance, &table, 0.0);
+    assert!(matches!(
+        refused.answer,
+        Answer::NotEvaluated(NotEvaluated::EngineRefused(_))
+    ));
+    assert_eq!(refused.run.cause, RunStart::FrameLate);
+    table.clock.advance(PERIOD - late_by);
+    let next = frame(&mut instance, &table, HIGH);
+    assert_eq!(next.run.cause, RunStart::FrameMissed);
+    assert_eq!((next.number, next.continuous), (0, true));
+}
+
+#[test]
 fn a_frame_that_the_engine_refuses_holds_the_instance_and_the_next_run_is_fresh() {
     let table = Table::new();
     let mut instance = start(&table);
@@ -91,7 +375,7 @@ fn a_frame_that_the_engine_refuses_holds_the_instance_and_the_next_run_is_fresh(
     table.clock.advance(PERIOD);
     let next = frame(&mut instance, &table, HIGH);
     assert_eq!((next.number, next.run.number), (0, 2));
-    assert_eq!(next.run.cause, RunStart::NotContinuous(Reason::Missed));
+    assert_eq!(next.run.cause, RunStart::FrameMissed);
     for settling in 0..3 {
         let restarted = if settling == 0 {
             next.clone()
@@ -129,7 +413,7 @@ fn a_refused_frame_leaves_the_engine_as_it_was() {
     // promise, and why a refusal needs no repair.
     let program = Table::new().bound().program;
     let run = |frames: &[(f64, f64)]| {
-        let (mut engine, slots) = program.fresh_engine().unwrap();
+        let Made { mut engine, slots } = program.make().unwrap();
         let mut last = None;
         for &(time, x) in frames {
             let outputs = engine
@@ -151,7 +435,7 @@ fn a_program_that_went_on_across_a_gap_would_report_a_fault_from_two_samples() {
     // status off at 5 s, then nothing for ten minutes, then the same again.
     let bundle = open_control_library::bundle("AHU-0039").unwrap();
     let rule = crate::rule::FaultRule::load(bundle).unwrap();
-    let (mut engine, slots) = rule.program().fresh_engine().unwrap();
+    let Made { mut engine, slots } = rule.program().make().unwrap();
     let mut outputs = |time: f64, status: bool, command: bool| -> Vec<bool> {
         let inputs = [status, command].map(oce_api::Value::Boolean);
         let frame = engine.execute_slots(&slots, time, &inputs).unwrap();
@@ -173,10 +457,10 @@ fn a_loss_that_the_host_reports_starts_the_program_fresh() {
         table.clock.advance(PERIOD);
     }
     // Every frame was on time by the clock, and the clock had stood still.
-    instance.report(Break::ClockStep);
+    table.lose_an_hour();
+    table.clock.advance(A_MOMENT);
     let next = frame(&mut instance, &table, HIGH);
-    let lost = RunStart::NotContinuous(Reason::Pending(Break::ClockStep));
-    assert_eq!((next.number, next.run.cause), (0, lost));
+    assert_eq!((next.number, next.run.cause), (0, RunStart::ClockStep));
     assert_eq!(next.answer, Answer::NotEvaluated(NotEvaluated::Restarted));
 
     table.clock.advance(PERIOD);
@@ -184,11 +468,41 @@ fn a_loss_that_the_host_reports_starts_the_program_fresh() {
 }
 
 #[test]
+fn a_loss_without_a_word_of_its_own_starts_the_program_fresh_too() {
+    let table = Table::new();
+    let mut instance = start(&table);
+    frame(&mut instance, &table, HIGH);
+    instance.program.continuity.report(Break::Other, None);
+    table.clock.advance(PERIOD);
+    let next = frame(&mut instance, &table, HIGH);
+    assert_eq!((next.number, next.run.cause), (0, RunStart::NotContinuous));
+    table.clock.advance(PERIOD);
+    assert_eq!(frame(&mut instance, &table, HIGH).run, next.run);
+}
+
+#[test]
+fn a_loss_that_the_host_reports_after_a_late_frame_is_why_the_next_run_begins() {
+    // The second one runs past the next instant, so that the engine would not take the next frame.
+    for late_by in [2000, 5500].map(Duration::from_millis) {
+        let table = Table::new();
+        let mut instance = start(&table);
+        let late = held_up(&mut instance, &table, HIGH, late_by).unwrap();
+        assert_eq!(late.late_by(), late_by);
+        table.lose_an_hour();
+        table
+            .clock
+            .advance(PERIOD.saturating_sub(late_by) + A_MOMENT);
+        let next = frame(&mut instance, &table, HIGH);
+        assert_eq!((next.number, next.run.cause), (0, RunStart::ClockStep));
+    }
+}
+
+#[test]
 fn a_loss_that_the_host_reports_is_not_forgotten_when_the_next_frames_are_held() {
     let table = Table::new();
     let mut instance = start(&table);
     frame(&mut instance, &table, HIGH);
-    instance.report(Break::ClockStep);
+    table.lose_an_hour();
     for _ in 0..3 {
         table.clock.advance(PERIOD);
         let held = frame(&mut instance, &table, f64::NAN);
@@ -200,8 +514,7 @@ fn a_loss_that_the_host_reports_is_not_forgotten_when_the_next_frames_are_held()
     }
     table.clock.advance(PERIOD);
     let next = frame(&mut instance, &table, HIGH);
-    let lost = RunStart::NotContinuous(Reason::Pending(Break::ClockStep));
-    assert_eq!((next.run.number, next.run.cause), (2, lost));
+    assert_eq!((next.run.number, next.run.cause), (2, RunStart::ClockStep));
 
     // It was said once. The next hold has its own cause.
     table.clock.advance(PERIOD);
@@ -217,16 +530,17 @@ fn a_loss_that_the_host_reports_is_not_forgotten_when_the_next_frames_are_held()
 #[test]
 fn a_late_frame_gives_no_answer_even_when_the_rule_has_no_delay() {
     let table = Table::new();
-    let program = crate::made_up_rule::program(
+    let program = crate::tests::made_up_rule::program(
         &[("high", "Reals.GreaterThreshold", &[("t", 0.1)])],
         &[("x", "high.u"), ("high.y", "yFault")],
     );
     let card = "---\nseverity: 3\n---\n";
-    let rule = crate::made_up_rule::load(&program, crate::made_up_rule::VECTORS, card, &[]);
+    let rule =
+        crate::tests::made_up_rule::load(&program, crate::tests::made_up_rule::VECTORS, card, &[]);
     let bound = rule
         .unwrap()
-        .bind([crate::made_up_rule::binding()], &table.latest);
-    let mut instance = Instance::start(bound.unwrap(), table.now());
+        .bind([crate::tests::made_up_rule::binding()], &table.latest);
+    let mut instance = Instance::start_due(bound.unwrap(), table.now());
     assert_eq!(frame(&mut instance, &table, HIGH).answer, Answer::Fault);
 
     let late_by = Duration::from_secs(4);
@@ -252,7 +566,7 @@ fn the_time_of_a_frame_is_read_after_its_inputs_were_copied() {
                 table.clock.advance(Duration::from_secs(2));
                 table.take(HIGH * 2.0, None);
             }
-            table.now()
+            table.reads()
         },
         &table.latest,
     );
@@ -271,7 +585,7 @@ fn the_time_of_a_frame_is_read_after_its_inputs_were_copied() {
     let none = instance.step(
         || {
             readings += 1;
-            table.now()
+            table.reads()
         },
         &table.latest,
     );
@@ -289,9 +603,9 @@ fn no_value_stays_in_the_instance_between_frames() {
 #[test]
 fn a_time_before_the_start_has_no_frame() {
     let table = Table::new();
-    let before = table.now();
+    let before = table.reads();
     table.clock.advance(PERIOD);
     let mut instance = start(&table);
     assert_eq!(instance.step(|| before, &table.latest), None);
-    assert!(instance.step(|| table.now(), &table.latest).is_some());
+    assert!(instance.step(|| table.reads(), &table.latest).is_some());
 }

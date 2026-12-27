@@ -1,0 +1,21 @@
+partdown 2
+part "Reversing valve pipes" {
+  // One pipe above, for the hot gas from the compressor, and three below: the two coils on the outside and the suction in the middle.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  sketch top_plan on xy(20) { pipe = circle(d: 24) }
+  top_pipe = extrude(top_plan, 96)
+  sketch top_cuff_plan on xy(90) { cuff = circle(d: 30) }
+  top_cuff = extrude(top_cuff_plan, 30)
+  top_bore = hole(top_cuff.end, at: [0, 0], d: 23, depth: 26)
+  sketch low_plan on xy(-128) { pipes = repeat(circle(d: 28), at: [[-46, 0], [0, 0], [46, 0]]) }
+  low_pipes = extrude(low_plan, 106)
+  sketch low_cuff_plan on xy(-130) { cuffs = repeat(circle(d: 34), at: [[-46, 0], [0, 0], [46, 0]]) }
+  low_cuffs = extrude(low_cuff_plan, 30)
+  low_bores = hole(low_cuffs.start, at: [[-46, 0], [0, 0], [46, 0]], d: 27, depth: 26)
+  // The four thin tubes of the pilot valve: to each end of the body, to the hot gas and to the suction.
+  left_tube = tube(along: [[-22, -50, 0], [-22, -50, -26], [-122, -50, -26], [-122, 0, 0], [-100, 0, 0]], d: 5, bend: 12)
+  right_tube = tube(along: [[26, -50, 0], [26, -50, -20], [122, -50, -20], [122, 0, 0], [100, 0, 0]], d: 5, bend: 12)
+  gas_tube = tube(along: [[10, -50, 12], [10, -50, 62], [0, 0, 62]], d: 5, bend: 14)
+  suction_tube = tube(along: [[2, -50, 0], [2, -50, -74], [0, 0, -74]], d: 5, bend: 14)
+}

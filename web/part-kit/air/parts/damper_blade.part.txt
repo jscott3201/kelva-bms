@@ -1,0 +1,18 @@
+partdown 2
+part "Damper blade" {
+  // One extruded blade on its own axle, which runs along Y through the origin. It lies flat, along the air, which is open.
+  material "6061-T6"
+  color "#9fb0bd"
+  param length: length = 924 in 300..1500 "Blade length"
+  param chord: length = 146 in 90..200 "Blade width"
+  let tip = chord / 2
+  // A tube round the axle, two thin wings, and a rib on each that stiffens it.
+  sketch plan on xz {
+    half = polygon([[-tip, 1.5], [-tip + 22, 4], [-tip + 25, 7.5], [-tip + 30, 7.5], [-tip + 33, 5], [-19, 7.5], [-11, 13], [11, 13], [19, 7.5], [tip - 33, 5], [tip - 30, 7.5], [tip - 25, 7.5], [tip - 22, 4], [tip, 1.5], [tip, -1.5], [tip - 22, -4], [tip - 25, -7.5], [tip - 30, -7.5], [tip - 33, -5], [19, -7.5], [11, -13], [-11, -13], [-19, -7.5], [-tip + 33, -5], [-tip + 30, -7.5], [-tip + 25, -7.5], [-tip + 22, -4], [-tip, -1.5]])
+    // Soft seals along both edges.
+    seals = repeat(ngon(6, across: 9), at: [[-tip - 1, 0], [tip + 1, 0]])
+  }
+  blade = extrude(plan, length, both: true)
+  sketch axle_plan on xz { axle = ngon(6, across: 14) }
+  axle = extrude(axle_plan, length + 104, both: true)
+}

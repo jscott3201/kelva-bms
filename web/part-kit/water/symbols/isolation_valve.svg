@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 150" width="140" height="150" role="img">
+  <title>Isolation valve</title>
+  <desc>A valve that opens or shuts a water pipe, cut open. The disc is drawn as seen along its stem, at its rest pose, which is no position. The electric actuator is on top.</desc>
+  <g data-piece="isolation_valve_body">
+    <rect class="tone-motor part-line" x="4" y="92" width="132" height="44" fill="#74879a" stroke="#5b6b7a" stroke-width="1.4"/>
+    <rect class="tone-light part-line" x="4" y="97" width="132" height="34" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="tone-motor part-line" d="M65 62H75V88H80V92H60V88H65Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="tone-motor part-line" d="M63 88H77V97H63ZM63 131H77V140H63Z" fill="#74879a" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-motor part-line" d="M54 84H61V97H54ZM54 131H61V144H54Z" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="tone-motor part-line" d="M79 84H86V97H79ZM79 131H86V144H79Z" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-bare part-line" x="50.6" y="86.3" width="3.6" height="3.4" rx="0.6" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-bare part-line" x="85.8" y="86.3" width="3.6" height="3.4" rx="0.6" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-bare part-line" x="50.6" y="138.3" width="3.6" height="3.4" rx="0.6" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-bare part-line" x="85.8" y="138.3" width="3.6" height="3.4" rx="0.6" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.7"/>
+  </g>
+  <g data-piece="isolation_valve_disc" data-pivot="70 114" transform="rotate(45 70 114)">
+    <path class="tone-bare part-line" d="M53.5 114Q61 109.4 70 109.4Q79 109.4 86.5 114Q79 118.6 70 118.6Q61 118.6 53.5 114Z" stroke-linejoin="round" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.3"/>
+    <circle class="tone-bare part-line" cx="70" cy="114" r="3" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+  </g>
+  <g data-piece="isolation_valve_actuator">
+    <rect class="tone-dark part-line" x="60" y="56" width="20" height="7" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-dark part-line" d="M38 30H102V51Q102 57 96 57H44Q38 57 38 51Z" stroke-linejoin="round" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.4"/>
+    <path class="tone-dark part-line" d="M41 27V13Q41 6 48 6H92Q99 6 99 13V27Z" stroke-linejoin="round" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.4"/>
+    <rect class="tone-dark part-line" x="34" y="25.6" width="72" height="5" rx="1.2" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-bare part-line" cx="39" cy="24" r="1.5" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-bare part-line" cx="101" cy="24" r="1.5" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-bare part-line" cx="70" cy="24" r="1.5" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-dark part-line" cx="86" cy="44" r="9" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-dark part-line" cx="86" cy="44" r="6.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+</svg>

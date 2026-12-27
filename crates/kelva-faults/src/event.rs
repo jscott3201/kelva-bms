@@ -4,7 +4,10 @@ use std::time::{Duration, SystemTime};
 
 use kelva_base::id::EquipmentId;
 use kelva_runtime::frame::{Answer, InputRecord, Output, RunStart};
+use kelva_runtime::restart::Decided;
 use kelva_runtime::rule::ProgramIdentity;
+
+use crate::journal::code::Code;
 
 /// An event as it is stored, with its place among all events.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,7 +34,8 @@ pub struct StoredEvent {
 ///
 /// When the next event is of another session, nobody knows what the rule said between the two, or for how long
 /// the node was down. A node that was killed took with it the frames in the queue and the events that waited
-/// for the disk, and no count of them is left: [`lost`](Self::lost) is zero in the first event of a session.
+/// for the disk, and no count of them is left: [`lost`](Self::lost) is zero in the first event after that. When only the
+/// recorder was replaced, the first event of its session has the count.
 ///
 /// A run in which the engine took no frame is no event by itself. A rule that the engine refuses begins a
 /// new run in every frame, and would fill the disk: [`refused`](Self::refused) counts those frames.
@@ -41,8 +45,8 @@ pub struct StoredEvent {
 pub struct AnswerEvent {
     /// The rule and the equipment.
     pub subject: Subject,
-    /// Which start of the recorder for this rule and equipment it was. The first is 1. An event of an
-    /// earlier session than the one that runs says nothing about now.
+    /// Which start of the recorder for this rule and equipment it was, with the node or in the place of one that had
+    /// failed. The first is 1. An event of an earlier session than the one that runs says nothing about now.
     pub session: u64,
     /// What the rule said.
     pub answer: Answer,
@@ -50,8 +54,8 @@ pub struct AnswerEvent {
     pub run: RunRecord,
     /// The place of the frame in its run. The first is 0.
     pub frame: u64,
-    /// The time that the program was told, from the start of its run. A replay needs this one. In a frame
-    /// that was held no program was told it.
+    /// The time that the program was told, from the start of its run, or on from its stored state in a
+    /// [restored](RunStart::Restored) one. A replay needs this one. In a frame that was held no program was told it.
     pub engine_time: Duration,
     /// When the frame was due, on the monotonic clock. It counts from the
     /// [origin](RunRecord::origin) of the first run that the session saw, so it can be compared within a
@@ -96,10 +100,72 @@ pub struct Subject {
 pub struct RunRecord {
     /// The first run of an instance is 1.
     pub number: u64,
-    /// Why the program began in a fresh state.
+    /// Why the run began. In every one but a [restored](RunStart::Restored) one the program is in a fresh state.
     pub cause: RunStart,
+    /// What the start of the node made of the state that the stop before it had stored. Every event of the first run with a
+    /// frame that the engine accepted has it, from that frame on. It is `None` before that, and in every later run.
+    pub stored_state: Option<StoredState>,
+    /// Where in its period the instance ran: its [offset](kelva_runtime::offset::Offset), in whole milliseconds.
+    /// A replay runs the frames at the same one. No other time here has it in it.
+    pub offset: Duration,
     /// When its first frame was due, on the same count as [`AnswerEvent::due`].
     pub origin: Duration,
+}
+
+/// What a start of the node [decided](kelva_runtime::restart) about the state that the stop before it had stored of a rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredState {
+    /// Whether the rule went on from it, or why it started fresh.
+    pub code: StoredStateCode,
+    /// The time from the last frame that its engine accepted before the stop to the next one that could go on from that, as
+    /// [`Decision::gap`](kelva_runtime::restart::Decision::gap) has it. An instant that
+    /// [comes too soon](kelva_runtime::restart#an-instant-that-comes-too-soon) is none of those, but a rule that starts fresh
+    /// runs at it. So its first frame can be earlier than this says. It is there for
+    /// [`Restored`](StoredStateCode::Restored) and for [`GapTooLong`](StoredStateCode::GapTooLong), and for no other.
+    pub gap: Option<Duration>,
+}
+
+impl StoredState {
+    /// `None` when no start decides this: a gap where none counts, or none where it does.
+    pub(crate) fn new(code: StoredStateCode, gap: Option<Duration>) -> Option<Self> {
+        let is_measured = matches!(
+            code,
+            StoredStateCode::Restored | StoredStateCode::GapTooLong
+        );
+        (is_measured == gap.is_some()).then_some(Self { code, gap })
+    }
+
+    /// The same for what the runtime says. It is `None` for a code that has no case here, and a test sees to it that there is
+    /// none.
+    pub(crate) fn of(decided: Decided) -> Option<Self> {
+        Self::new(StoredStateCode::from_code(decided.code)?, decided.gap)
+    }
+}
+
+/// Why a rule went on from its stored state, or started fresh. The first that applies is given, in the
+/// [order](kelva_runtime::restart#the-order-of-the-checks) of the checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoredStateCode {
+    /// The rule went on from it.
+    Restored,
+    /// Every rule of its class starts fresh, such as one that counts events.
+    ClassStartsFresh,
+    /// There was none.
+    NoSnapshot,
+    /// It could not be read, also because the store was busy for too long, or it was not as it had been stored.
+    Damaged,
+    /// It was not from the start right before this one. That one crashed, failed, or could not store any.
+    NotTheLastStop,
+    /// Another version of the engine had stored it.
+    OtherEngineVersion,
+    /// It was of another program, or of a rule that was bound to something else or in another way.
+    OtherInstance,
+    /// The engine did not take it, or the instance failed before it had an accepted frame with it. The log says how.
+    RefusedByEngine,
+    /// Nobody could tell how long the gap was.
+    GapUnknown,
+    /// The gap was so long that a reading may have been missed in it.
+    GapTooLong,
 }
 
 /// When a rule last gave an answer, which is fault or clear and never not evaluated.
@@ -109,9 +175,12 @@ pub struct RunRecord {
 pub struct Evaluated {
     /// The last frame known to have had an answer. `None` when none is known.
     ///
-    /// After a restart it comes from the last event, so it can be older than the truth: a rule that was
-    /// clear for a month and then lost power shows the day on which it became clear. It is never newer,
-    /// but for one case. When the civil clock was set back since that frame, the time here is what the
+    /// After a stop [in order](crate::recorder#a-stop-in-order) that has left its entry it is the last one that was recorded.
+    /// Nobody knows of the frames that the queue dropped after it, and the entry has their number. Without an entry it comes
+    /// from the last event, so it can be older than the truth: a rule that was clear for a month and then lost power shows
+    /// the day on which it became clear.
+    ///
+    /// It is never newer, but for one case. When the civil clock was set back since that frame, the time here is what the
     /// clock said then, which can be later than any time that it has said since.
     pub last: Option<SystemTime>,
     /// The first frame after it known to have had none. `None` when none is known, which does not say
@@ -121,7 +190,7 @@ pub struct Evaluated {
     pub not_since: Option<SystemTime>,
 }
 
-/// What is known to be missing between an event and the one before it in the same session.
+/// What is known to be missing between an event and the one before it from the same start of the node.
 ///
 /// In the first event of a session zero means that nobody knows, and not that nothing is missing: see
 /// [`AnswerEvent`].
@@ -134,8 +203,8 @@ pub struct Lost {
     /// left of it. Frames that were lost after the last one that was recorded are in no event:
     /// [`Stopped`](crate::recorder::Stopped::frames_lost) has them.
     pub frames: u64,
-    /// How many events could not be stored and were given up, because the storage failed for too long.
-    /// They were between the event before and this one.
+    /// How many events could not be stored and were given up, because the storage failed for too long or because they were longer
+    /// than the journal takes. They were between the event before and this one.
     ///
     /// One of which nobody knows whether it was stored counts too. If it was, it is the event before, and
     /// what it tells of the frames that were refused and lost before it is told by this one once more.

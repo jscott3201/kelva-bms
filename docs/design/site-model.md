@@ -2,7 +2,11 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Status: accepted by the owner on 2026-12-19 as the baseline, with all five owner decisions answered. Design only, nothing built or measured. Tracked on AIO-9; the binder request part answers AIO-61. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-20 with the graph store and SHACL validation decisions (see “Amendment: graph store and SHACL validation”). Amended on 2026-12-21 with tenant records (see “Tenants”; owner decisions of that day).
+
+**Amended by [device-onboarding.md](device-onboarding.md) (AIO-871, owner, 2026-12-21).** The device profile and naming rule proposers, and review by equipment with accept and reject, arrive in v0.5.1 Faults, so a person can classify before templates and bulk acceptance arrive in v0.7.1. With AI on, an agent's main output is naming rules and profiles drafted from examples a person labels, checked by a rule trial and a proposal check against the pinned vocabulary pack before it writes them. The proposal check is a bounded dry run ("Amendment: graph store and SHACL validation"). A device's physical place is a model relation, `device_place` (device, space, mounted-in label), so a retired space fails the publish check like a retired population member.
+
+**Amended on 2026-12-24 (owner, AIO-9).** Three answers, from a study of how people use and extend the vocabulary. A site may name its own equipment and point types, each under one released class (“Site types”); this replaces owner decision 4. A site tag is declared once before it is used (“Site tags”). A site can write its own equipment templates from v0.10.1 Engineer, before the file packs that carry them ([engineering-commissioning.md](engineering-commissioning.md), “Templates, naming rules and profiles”).
 
 ## Summary and recommendation
 
@@ -19,7 +23,7 @@ The recommendation, in eight parts:
 7. **Haystack tags are evidence coming in and a generated view going out.** The Brick class is the one stored meaning. Tags are derived from it.
 8. **Two query paths.** The workspace and the hot paths read the typed tables. Oxigraph answers SPARQL over the published graph for data specialists, agents and export.
 
-The five owner decisions listed at the end were all answered on 2026-12-19, each as recommended.
+The owner decisions listed at the end were all answered as recommended, five on 2026-12-19 and three on 2026-12-24.
 
 ## Decisions already taken and scope
 
@@ -43,18 +47,22 @@ Out of scope: point addresses, polling and values (AIO-8); the write path (AIO-1
 
 ## Entities and relations
 
-The model has six kinds of entity. Five are the usual ones. The sixth, the group, exists because loops and systems are not equipment and the binder asks about them by name.
+The model has seven kinds of entity. Five are the usual ones. The sixth, the group, exists because loops and systems are not equipment and the binder asks about them by name. The seventh, the company, says who does work on the site and is not part of the building.
 
 ### Entities
 
 | Table | One row per | Main columns | Class comes from |
 | --- | --- | --- | --- |
-| `site` | Site. One per node in the first release | id, name, location, climate data reference. The time zone lives only in the node section of the configuration (AIO-17) | RealEstateCore `Site` |
+| `site` | Site. One per node in the first release | id, name, location, climate data reference. The time zone lives only in the settings section of the configuration (AIO-17, AIO-548) | RealEstateCore `Site` |
 | `building` | Building on the site | id, site, name, address, gross area | RealEstateCore `Building` |
-| `space` | Level, room, zone or outdoor area | id, building, parent space, kind (level, room, HVAC zone, outdoor, other), name, area | RealEstateCore `Level`, `Room`, `Zone`; Brick `HVAC_Zone` |
+| `space` | Level, room, zone or outdoor area | id, building, parent space, kind (level, room, HVAC zone, outdoor, other), name, area | RealEstateCore `Level`, `Room`, `Zone`, `HVACZone` |
 | `equipment` | Unit or part of a unit: an air handler, its supply fan, a VAV box, a meter | id, class, parent equipment, space it sits in, template it came from, name, lifecycle state | Brick `Equipment` subclasses and the `oco:` ones |
 | `equip_group` | Loop, system or named set: a chilled water loop, a hot water system, “north wing VAVs” | id, kind (loop, system, set), class, name | Brick `Loop` and `System` subclasses for loops and systems; none for a plain set |
 | `point_meaning` | Meaning of one point | point id, class, owner (equipment, space, group or site), quantity, role note, lifecycle state | Brick `Point` subclasses and the `oco:` ones |
+| `site_type` | The site’s own kind of equipment or point, from v0.7.1 (“Site types”) | id (`ty_`), kind, key, name, meaning, parent class, lifecycle state | Its parent, one released class |
+| `company` | Company that does work on the site, from v0.9 Notify | id (`co_`), lifecycle state. The name is an operated record kept apart, so that it can be erased | None; not in the generated graph, the Haystack view or the Turtle export |
+
+The company record, who may set a person’s company and how it differs from a tenant are in [alarm-handling.md](alarm-handling.md), “Companies” (AIO-984).
 
 The `point` table itself belongs to the point layer (AIO-8): stable id, device, name, kind, unit, direction, poll class. The site model adds `point_meaning` beside it and never writes to `point`. A point with no `point_meaning` row is collected and trended but is invisible to binding.
 
@@ -75,8 +83,56 @@ A relation that has one target is a column. A relation that has many is a small 
 | Meter measures equipment, a space or a building | `meters` (meter, target) | `isMeteredBy` | Energy views, demand response baselines |
 | A set of points belongs together | `pairing` (kind, ordered points, scope) | none; host fact | Binder `pair` and `role` constraints: the status and command of one actuator, two sensors on one loop |
 | A complete set of members for an aggregate | `population` (scope, members, attested by, date) | none; host fact | “All zones this air handler serves”, needed for a maximum or an average |
+| A device is mounted in a space | `device_place` (device, space, mounted-in label) | none; host fact | Finding a controller on site; the onboarding strip ([device-onboarding.md](device-onboarding.md)) |
 
 Medium on `feeds` is a short closed list: air, chilled water, hot water, condenser water, steam, refrigerant, electricity, gas. It is as deep as the first release goes. Ducts, pipes and connection points are not modelled.
+
+### Tenants
+
+Added on 2026-12-21 (AIO-925). From v0.16 Tenants the model records which tenant held which spaces and meters, from when to when. Who held a suite on a given evening cannot be worked out later, so the node records it before anything reports on it. A site tag cannot do this: it has no dates.
+
+The owner decided four things that day: tenants are kept with dates from v0.8 (moved to v0.16 on 2026-12-22); the statement per tenant comes after the first release; a tenant’s share of a shared meter is in the open node; rates, lease rules and charges are not. The rest of this section is the design lead’s, and the calls a site would notice are marked.
+
+**Tenants are operated records, not part of a site revision** (design lead). They change with the people who rent, not with the building; nothing a program, a rule or a graph reads depends on them; and a revision is read, compared, exported and handed over by everyone who holds Read. So a change to a tenancy takes effect when it is saved, moves no site revision, and keeps every earlier version, like the other operated records ([data-and-service-patterns.md](data-and-service-patterns.md), “Record kinds”).
+
+| Table | One row per | Main columns | Kind and key |
+| --- | --- | --- | --- |
+| `tenant` | Organisation that holds space in the building | id, name, external reference (what the site’s own accounting system calls it), lifecycle state | Operated record, `te_…` |
+| `tenant_space` | Tenancy of one space | tenant or *vacant*, space, first day, last day or none | Operated record, keyed by space and ordinal, because a vacant row has no tenant |
+| `tenant_meter` | A tenant’s use of one meter | tenant, meter, share, first day, last day or none | Operated record, keyed by tenant and ordinal |
+
+All three are in the node store and belong to `kelva-model`. Each save has a number of its own, the *tenant change*, which the audit trail and the after-hours records cite.
+
+- **Days are site days.** A tenancy runs from the start of its first day to the end of its last day in the site’s time zone, so the day clocks change has 23 or 25 hours. With no last day it is still running. A first day after the last day is refused.
+- **One tenant per space at a time** (design lead). A save refuses two rows of one space that overlap, whether they name the same tenant, two tenants or *vacant*. A suite two tenants share is modelled as two spaces.
+- **A space inherits.** A space with no row for a day takes the row of the nearest space above it that has one, so a tenant of a whole floor needs one row. A vacant suite on a leased floor therefore needs its own *vacant* row, which stops the inheritance. Ending a suite’s own tenancy hands it back to the floor’s tenant from the next day, and the preview says so and offers the *vacant* row.
+- **Shares.** A share is a whole number of hundredths of a percent, from 1 to 10,000. The shares of one meter on one day add up to at most 100 % (design lead), and the rest is shown as unassigned; a save refuses more, and refuses two overlapping rows of one tenant on one meter. A tenant’s own meter is a share of 100 %. At first the node only stores the share. Splitting units by it comes with the statement per tenant, after the first release, and it splits units, never money.
+- **No tenant is an answer.** A question about a day with no row returns “none recorded”, and a vacant day returns “vacant”; never the tenant before or after.
+- **Leaving.** A tenant that leaves is retired, not deleted. Retiring a tenant, or publishing a revision that retires a space or a meter, is refused while a row on it is still open; the refusal names the space or meter, not the tenant, and says that a person with Tenant work ends the tenancy first. The preview of an ended tenancy also lists the grants whose scope covers its spaces, because a tenant app may still hold them, and the after-hours requests there that start later, for staff to keep or end. Ending a tenancy ends no request by itself.
+- **Host facts.** Tenants are not in a site revision, the generated graph, the Haystack view or the Turtle export. The binder never reads them. A grant’s scope names spaces, not tenants (design lead).
+- **Bounds, proposed.** 2,000 tenants, 20,000 rows of tenancies and shares together, and 20,000 rows in one import, checked before the file is parsed further. Name and reference are untrusted text, cleaned as `FieldText` and at most 256 and 64 bytes.
+
+**Changes and corrections.** A person changes tenancies by hand or loads them from a file; one file is one save, taken whole or refused whole. A save is previewed first:
+
+1. **Preview.** The node checks the rows and lists the after-hours records whose tenant the change would alter, with their number and hours per tenant ([schedules-calendars.md](schedules-calendars.md), “After-hours use records”). The model declares the question as an interface and `kelva-node` wires the schedule service to answer it, so `kelva-model` never depends on `kelva-schedules`. If the answer does not come, the save is refused and nothing changes. A change that would alter more than 5,000 records (proposed) is refused too, with the advice to split it by space or by dates.
+2. **Save.** The save carries the preview’s token and a reason, and is refused if anything it listed has changed. The tenancy changes at once, and records opened from then on use it. A record already written keeps its tenant and is marked “correction waiting”, with the tenant the change gives. The schedule service writes the marks by following the numbered tenant changes with a cursor, so a crash after the save loses none; until its cursor reaches the newest change, every read of after-hours records says that corrections are still being worked out.
+3. **Confirm.** A person accepts or declines each waiting correction (design lead), or all that one tenant change made in a single act, which shows the number and refuses if the list has changed since it was shown. Loading months of past tenancies uses the same act. Until then every read shows the earlier tenant and the mark.
+
+A record whose tenant a person named or assigned is listed apart and is never part of the single act. A later change that touches the same record replaces the waiting correction. A correction may give a tenant that has since been retired, because that tenant did hold the space then.
+
+**Personal data.** A tenant is an organisation, and the record has no contact and no lease text. But an organisation’s name can be a person’s name, and beside dated evening use it is then personal data, so name and reference are classed personal everywhere. To erase them, an administrator blanks both with every earlier version of them; the id, the dates and the hours stay. The audit record of an erasure or a rename says that the name changed, not what it was or became. Two limits, shown to the person who asks: a bundle or export made earlier still holds the name until it is deleted, and restoring such a bundle brings it back, so the erasure is done again after a restore.
+
+**Rights.** Two rights cover all of this, and [settings-and-rights.md](settings-and-rights.md) says who holds them. *Read tenant records* reads names, tenancies, shares and after-hours records. *Tenant work* creates, names, renames and retires a tenant, saves and imports tenancies and shares, assigns a tenant to an after-hours record and confirms corrections. Read alone shows whether a space is let, not to whom. An export of the site directory holds the tenant files only for a person who also holds Read tenant records; for anyone else it leaves them out and its manifest says so. A backup bundle holds them, encrypted like the rest.
+
+**Agents have no part in it.** An agent never holds either right, whatever its grant says. No agent tool returns a tenant’s name, a tenancy or an after-hours record, the model tools included, so none of it reaches a model provider through the node, and there is no proposal for a tenancy. A person can still have any assistant turn a list into an import file, and loads it themselves.
+
+The reads and acts here are operations of the one API catalog like any other, marked not for agents.
+
+**Tests the build owes.** A move on a clock change day; two rows that overlap by one day; a vacant suite on a leased floor; shares of 100.00 % and 100.01 %; a retired space with an open row; a correction to a past day before, during and after a restart; a revision, its difference and its export hold no tenant; an export with and without the right; an agent whose sponsor holds both rights is refused; a single act on a list that changed; a save while the schedule service is down, one over the record limit, and a crash between the save and its marks; an erased name after a restore; a name with control characters, and an import one row over the limit.
+
+### Values for each unit
+
+A number that a program needs and that differs from unit to unit, such as a box’s design airflow, is a row on the equipment: a name, a value with its unit and limits, a source, and proposed or accepted like every fact, an accepted one also confirmed or assumed. It changes through a draft and a publish, whose plan lists each running deployment that reads it with the old and new number. While a deployment in shadow or active reads a value, a publish that removes or renames it, changes its kind or unit, sets it back to proposed or moves its limits outside the input’s is refused. A change is of the class read behaviour, so an agent never publishes one, and an assumed number for an active deployment also needs Promote on the unit. At most 64 on one unit. The rules are in [engineering-workflows.md](engineering-workflows.md), “Values for each unit” (AIO-1069, v0.10; added 2026-12-22).
 
 ### Derived points
 
@@ -94,7 +150,7 @@ Every entity gets an id once, when it is first accepted or first seen, and keeps
 
 - **Form.** A type prefix and a ULID in lower-case base 32: `st_`, `bd_`, `sp_`, `eq_`, `gr_`, `pt_`. This is the form open-building-model’s evidence record already defines for points (`pt_` plus 26 characters), extended to the other entities.
 - **Never derived.** An id comes from no name, address or path. Renaming an air handler, moving a point to another device or re-addressing a controller changes no id.
-- **Never reused.** A retired entity’s id stays retired.
+- **Never reused.** A retired entity’s id is never given to another thing. The same thing can come back under it, by a rollback, an apply or the node file, but for a grant and a group row, whose ids never come back ([configuration-identity.md](configuration-identity.md), “Acts that only take authority away”).
 - **In the graph.** The IRI is `urn:kelva:` followed by the site id and the entity id. It is the same in every revision, so a query saved last year still names the same thing.
 - **For people.** Each entity also has a name and a generated display path, such as “Main / Level 2 / AHU-3 / Supply air temperature”. Paths are for reading and search. Nothing stores a path as a reference.
 
@@ -151,6 +207,8 @@ A template is the main tool. It names an equipment class, its parts, the points 
 
 Templates are schema-checked text files kept with the site’s configuration. The first set is generated from the library’s point dictionaries: 15 families, each naming an equipment class and its expected points. So a template lines up with what the library’s rules will later ask for.
 
+A site writes its own from v0.10.1 (owner, 2026-12-24, AIO-1187): a copy of a generated one, or one made from a finished unit. A template may name a site type; its proposals then carry the released class and the type.
+
 Bulk acceptance is by template. A person reviews one unit closely, then accepts every unit where the template matched with no exception. Units with a missing point, an extra point or a failed check stay on an exception list and are handled one at a time.
 
 ### What still needs a person
@@ -189,13 +247,60 @@ The set is derived on read. It is never edited. To change a tag, a person change
 
 Brick’s associated tags follow Haystack’s style but are not a guaranteed match for the current Project Haystack definitions. A correction table shipped in the vocabulary pack closes the known gaps. How large that table needs to be was not measured.
 
-Serving the view to Haystack clients over the Haystack protocol is a later question (the rusty-haystack review left it open). The view itself is in the first release because the workspace’s filter language uses it.
+The view itself is in the first release because the workspace’s filter language uses it. From v0.17 Integrate the node also serves it to Haystack clients, read only, on the API listener (owner, 2026-12-20 and 2026-12-22, AIO-531); the API note, “Haystack as an external interface”, has the operations and bounds. The same issue serves the published revision’s graph as Turtle through the API (“Two query paths”). Both views leave out site tags, which can name tenants and scope permissions, and site types, which mean something to one site only; a `siteTag()` or `siteType()` test is refused on the Haystack route.
+
+### Site types
+
+Brick and the extension do not name every machine in a building: a glycol feeder, a snow melt loop, a pool unit. From v0.7.1 a site may name its own kinds of equipment and points, each as a narrower kind of one released class (owner decision, 2026-12-24, AIO-1185; it replaces the answer of 2026-12-19 that a site may not define its own classes). A released class is one that the pinned vocabulary pack holds.
+
+**The rule.** A closed list of readers may choose by a site type: lists, saved views and the filters in them, search, reports, the templates of pages, alarms and equipment, and the scope of an alarm rule. **Every reader that is not in this list reads the released class**, a new one too, such as settings by class, retention, sensor tolerances, test scripts and sets of fault rules. So a glycol feeder that is a kind of pump is read by the fault rules for pumps, and its page, its lists and its alarm rules can say “Glycol feeder”. `siteType()` is refused in a schedule target and in a grant, with the reason; a tag may stand in both.
+
+| `site_type` | Meaning |
+| --- | --- |
+| id | `ty_` and a ULID. It names no site, so a type that a file carries to another site is still the same type |
+| kind | Equipment or point |
+| key | What a filter writes, such as `glycol-feeder`. Fixed once made |
+| name, meaning | A label, and one sentence on what the thing is |
+| parent | One released class of the same kind, never another site type, an alias or a retired class |
+| lifecycle state | Proposed, in use or retired |
+
+- **Always beside its class.** An equipment or point meaning row may name one site type, and only one whose parent is among the row’s accepted classes. The class rows stay the stored meaning. The check runs at acceptance and again at publish. It is needed because nothing else would notice: in a trial on 2026-12-24, a unit that had only a site type was refused by the binder, but passed the graph’s shapes unchecked, since no shape applies to a class that nobody released.
+- **Who reads what.** The binder request, fault rules, sequences, derived points, recording defaults, normal bands and command limits read the released classes and are not told of the type. A list that protects something reads them too, and a site type may add to it but never take from it: whether an agent may command a point is a person’s answer on the point itself, which a new class or type takes back ([command-authority.md](command-authority.md), “Points that agents keep off”). Where a type has no template of its own, the released class’s is used.
+- **Making one** starts at a class search that found nothing. The page shows the nearest three released classes first, then asks which one the thing is a kind of, and says what follows: “Rules read this as Pump. 2 rules look for pumps.” If no rule should read it, the person picks a general class, such as `Equipment`. The page then says what is lost: no fault rule watches it, no list of protected roles knows it, its sensors get no tolerance and its points no normal band of their class, and agents stay off its points until an Administrator opens each one alone.
+- **Close names.** A name is compared after case, spaces and punctuation are taken away. One that then equals the name of a released class, another type or an own word is refused, and the page names what it equals. One that differs by one or two letters, or has the same words in another order, is answered with that class or type first, and the person may go on. Site tags use the same measure among themselves.
+- **Who.** To make a type, to change its parent and to put it on a unit or a point are facts that need the Accept right, wherever they come from: in a bulk edit, a returned sheet, a template or a file each is a proposal until a person accepts it. So no draft that holds one is an agent’s to publish. From v0.11 an agent may propose a type, with a reason that names the nearest released classes and says why each does not fit; a proposal without one is refused. Only a person accepts it.
+- **Changing the parent** changes what rules read, so it is a binding basis change. The plan names every unit and binding it touches, and each unit’s new class is a proposed fact that a person accepts. The type and the classes change in one publish: the old parent’s row is retired there, a unit’s other classes stay, and no unit is ever without a class.
+- **A unit whose class changes** to one that does not fit its type loses the type in the same draft, and the plan says so.
+- **Leaving a type.** One act takes it off its units, which keep their released class. When a later pack has the class at last, one act proposes that class for every unit of the type, a person accepts, and the type is retired. Ids, history and pages stay. When a pack renames a parent, the type follows the same migration table as any class (“Moving to a new Brick or extension version”). When it retires one with no successor, the type goes back to proposed with the rows of that class, and the units lose the type in that revision. The review list keeps which units had it, so that one act can put it back under a new parent. A type is not retired while an alarm rule’s scope selects by it; the refusal names the rule.
+- **Outside the node.** The served Haystack and Brick views show the released class only. A person who exports the model may ask for the site’s types too: each is written as `urn:kelva:type:` and its id, under its parent, marked as the site’s own, and every unit still carries its released class. An imported file’s unknown class becomes a proposed site type when the file itself places it under a released class of the same kind (AIO-289).
+- **Still closed to a site:** a new relation, a new unit, another parent for a released class, and a new function for derived points. Each would change what a rule computes.
+- **Bounds, proposed.** 200 types a site, 64 characters for a name, 500 for the meaning.
+
+A class that other sites need too still belongs in the ontology repository. The page writes a request for it that a person can copy: the proposed name, the parent, the meaning, the unit or quantity, and why the nearest classes do not fit. The text holds no name, address or id from the site, the person reads and may edit it, and the node sends nothing (AIO-1188).
 
 ### Site tags
 
-A site also needs labels the vocabulary will never hold: a tenant name, a cost centre, a maintenance contract, “critical”. These are site tags: a key, or a key and a value, attached to any entity. They are searchable, they group lists, and they can scope a permission. They are never read by the binder and never change what a point means.
+A site also needs labels that say nothing about what a thing is: a cost centre, a maintenance contract, “critical”. (A tenant is a record with dates, not a tag: “Tenants” above.) These are site tags. They are searchable, they group lists, and they can scope a permission. They are never read by the binder and never change what a point means.
 
-A site may not go further and define its own classes (owner decision, 2026-12-19). A missing class is proposed to the ontology repository.
+**A tag is declared once before it is used** (owner decision, 2026-12-24, AIO-1186, v0.7.1). Free text would soon hold “critical”, “Critical” and “crit”, and a list by one of them would leave units out without saying so. The first use asks for the declaration in the same step, so it costs a few seconds.
+
+- **The declaration**, `site_tag`: an id (`tg_`), a key that is fixed once made, a name, an optional meaning, what it applies to (space, equipment, group, point), and its value: none, one of a fixed list, or a short text.
+- **One spelling.** A key or name that differs from an existing one only in case, spaces or punctuation is refused, and the existing tag is named. A tag that is not declared, or a value outside its list, is refused wherever it comes from: the workspace, a bulk edit, a returned sheet or the site directory.
+- **Retiring a tag**, or removing a value in use, names each unit, saved view and scope that reads it. It is refused while an alarm rule, a schedule target or a grant reads it. A tag is in use or retired, and the key of a retired tag or type stays taken. A saved view that still names one opens with an error that says which, never with an empty list.
+- **Bounds, proposed.** 200 tags a site, 50 fixed values a tag, 16 tags on one entity, 200 characters for a text value.
+
+### A site’s own word for a class
+
+A site may set one word of its own for a released class, such as “RTU” for a rooftop unit (AIO-1186, v0.7.1). Pages and lists show it, search finds both, and the released name stays beside it on the class’s page and in the picker. It is a label: no filter, rule, export or served view uses it. Only a person sets it, in at most 64 characters, and by the measure for close names it may not equal another class’s name, a type’s name or another own word: “Boiler” on a chiller would mislead whoever reads the page.
+
+### What a label may move
+
+A type that a person has accepted, a tag and a word are labels, and a label change is saved in one action. But a filter may select by a type or a tag, so putting “critical” on a unit can move it into an alarm scope. What counts is what the change **moves**, not what it could move. The publish step computes it like any other impact:
+
+- If the change moves something into or out of an alarm rule’s scope or a schedule target, the plan names it. It is then a binding basis change and no label change, so an agent cannot publish it on its own. It flags no binding and asks for no choice between hold and run, since no binding reads a type or a tag. What “Impact” says about an active Critical alarm that a publish would end holds here too.
+- If it moves something into or out of a grant’s scope, which only a tag can, the change is of the authority class ([configuration-identity.md](configuration-identity.md), “Change classes”). No release has such a scope yet; the rule holds for the first one that does.
+
+Alarm rules and schedules are operated outside revisions, so what they select can change between the plan and the publish. The schedules service therefore answers the same question as the alarm service (“Impact”), at the plan and again at the commit. No answer refuses the publish, and a class that comes out differently at the commit sends the change back to be planned again. Notification routes offer neither a type nor a tag to select by ([notifications-escalation.md](notifications-escalation.md)).
 
 ## Revisions and change history
 
@@ -209,15 +314,15 @@ The model changes in drafts and takes effect in published revisions.
 | Draft | An open set of changes with an author and a title. Several drafts may be open at once |
 | Revision | A published draft: a number in the node’s one site revision stream that only goes up, a time, the publisher, a summary, the vocabulary pack it was checked against, and the digest of the model section |
 
-Publishing checks the whole model, not only the changes: every accepted point has an accepted owner, no class is missing from the pack, no population has a retired member, no two drafts changed the same row. A failed check blocks the publish and lists the rows.
+Publishing checks the whole model, not only the changes: every classified point has an accepted owner, no class is missing from the pack, no population has a retired member, no device is placed in a retired space. Two open drafts may touch the same row: the plan names it and blocks nothing. A plan that was made before the other draft was published is refused at its publish and made again; one that is made afterwards goes through. A failed check blocks the publish and lists the rows; the one exception, a finding that the head has already on a row that carries how people reach the node, is in [configuration-identity.md](configuration-identity.md), “The confirm window”, and none of the checks named here falls under it. The owner check applies to a classified point, one with an accepted class: it must have an accepted owner or the publish is blocked. An enabled point with neither an accepted class nor an accepted owner never blocks a publish; it stays on its device page and in Drivers › Unplaced ([device-onboarding.md](device-onboarding.md)).
 
-A revision is immutable. The node keeps every revision’s change list, and writes each revision as one canonical JSON document whose SHA-256 is the digest. Two nodes holding the same digest hold the same model. The document is the export format, the backup format and the thing a later portfolio service would collect.
+A revision is immutable. The node keeps every revision’s change list, and stores the model section in parts of canonical JSON, with the section's digest over the list of parts ([configuration-identity.md](configuration-identity.md), “Site revisions”). Two nodes holding the same digest hold the same model. Those records are the content of the export and the backup, and what a later portfolio service would collect. A section is read part by part or record by record, because a large one is far bigger than any one document that the node reads.
 
 Undo is a new draft that reverses a revision’s changes. There are no branches in the first release.
 
 ### What needs a draft
 
-Everything goes through a draft, so there is one history. Edits that change no meaning (a name, a description, a site tag, a floor plan position) can be saved with one action that drafts and publishes together. The publish step decides which kind an edit is by computing its impact, not by trusting the screen it came from.
+Everything goes through a draft, so there is one history. Edits that change no meaning (a name, a description, a site tag, a floor plan position) can be saved with one action that drafts and publishes together. The publish step decides which kind an edit is by computing its impact, not by trusting the screen it came from (“What a label may move” says when a type or a tag is more than a label). A site type on a unit is a fact that a person accepts first (“Site types”).
 
 ### Impact
 
@@ -226,7 +331,9 @@ Before a publish goes through, the node works out what it touches:
 - **Bindings.** Each binding records the model facts it relied on, in a `binding_basis` table: the points, their classes and owners, the part and feeds edges, the pairings, populations and derivations. If the revision changes or retires any of them, the binding is listed. The basis cites the site revision number and the model section digest it was built from.
 - **Derived points.** A changed population or source changes what a derived point computes.
 - **Applicability.** Rules that could bind before and cannot now, and the reverse.
-- **Saved views, alarms and schedules** that name a retired entity.
+- **Saved views, alarm rules and schedules** that name a retired entity, or whose scope or target a type or a tag change moves. For alarm rules the plan also names each active Critical alarm the publish would end, and the publish is refused unless the person holds the Shelve Critical right (AIO-986, v0.5; [alarms-events.md](alarms-events.md)). `kelva-model` does not depend on the alarm service: it declares the small interface it asks, the alarm service answers it, the schedules service answers the same way for its targets, and `kelva-node` wires them. If the answer does not come, the publish is refused, never let through unasked.
+- **Unit values** that a running deployment reads, with the old and new number; one taken away while it is read blocks the publish (“Values for each unit” above).
+- **Open tenancies** on a space or meter the revision retires, which block it (“Tenants” above).
 
 The list is shown to the publisher. Nothing in it is fixed up automatically.
 
@@ -234,7 +341,7 @@ The list is shown to the publisher. Nothing in it is fixed up automatically.
 
 A publish never reaches into a running engine instance. A deployment runs on its own immutable binding revision (AIO-31), which names point ids, not classes. So renaming, re-homing or relabelling cannot change what a running sequence reads.
 
-When a publish does undercut a binding, for example a point reclassified from supply to return air temperature, the binding is marked “needs rebinding”. Rebinding makes a new binding revision, which goes through the normal path: shadow first for a sequence.
+When a publish does undercut a binding, for example a point reclassified from supply to return air temperature, the binding is marked “needs rebinding”. Rebinding makes a new binding revision, which goes through the normal path: shadow first for a sequence. A fault rule starts fresh with it when its point or the point’s device is bound to another thing than when the run began, because the mark goes away and the state would still rest on readings of the old one (design lead, 2026-12-25, AIO-731).
 
 What the affected deployment does in the meantime was decided by the owner on 2026-12-19: fault rules and shadow sequences keep running with their results flagged; for each active sequence the publisher must choose, at publish time, between holding it and letting it run until it is rebound. There is no silent default for a sequence that is commanding equipment.
 
@@ -244,14 +351,14 @@ The engine’s own rule points the same way. Its binder documentation says a hos
 
 ### The graph
 
-On every publish a generator walks the accepted rows and writes RDF triples for the new revision. They are loaded into Oxigraph beside the vocabulary, and the node switches readers to the new graph in one step. The graph holds nothing the tables do not, so it is rebuilt from the tables at start-up and never backed up.
+On every publish a generator walks the accepted rows and writes RDF triples for the new revision. They are loaded into Oxigraph beside the vocabulary, and the node switches readers to the new graph in one step. The graph holds nothing the tables do not, so it is rebuilt from the tables at start-up and never backed up. Oxigraph runs as an in-memory store, and the generated graph is checked with SHACL before readers switch to it (amendment of 2026-12-20).
 
 | In the graph | Not in the graph |
 | --- | --- |
 | Each entity’s class, name and stable IRI | Live values and history |
 | Part, point, feeds, location, membership and metering edges, written in both directions | Proposed or rejected facts |
 | Each point’s unit as a QUDT unit and its quantity | Protocol addresses, unless export asks for them |
-| Site tags | Pairings, populations and derivations, which are host facts with no Brick term |
+| Site tags; a site type beside the released class, never in its place | Pairings, populations, derivations and tenants, which are host facts with no Brick term |
 | The revision number and digest, on the graph itself | Drafts |
 
 The node runs no reasoner. Inverse edges are written out by the generator. A question about subclasses (“every temperature sensor”) is answered by a SPARQL property path over the loaded vocabulary, or, on the hot path, by a stored class closure table.
@@ -279,7 +386,7 @@ The node does not choose these versions freely. The binder inside the pinned eng
 A new pack arrives only with a node release that also moves the engine and library pins. On update:
 
 1. Every class in the model is looked up in the new pack. A renamed or replaced class follows a migration table shipped with the pack.
-2. A class with no successor sends its rows back to proposed, with the old class kept as the basis. They show up on the review list.
+2. A class with no successor sends its rows back to proposed, with the old class kept as the basis. A site type under it goes back to proposed too, and its units lose the type in that revision. All of them show up on the review list, with the units that had the type.
 3. The result is published as a new revision that records the new pack.
 4. Every binding is decided again, as part of the requalification pass a node update already runs (AIO-64).
 
@@ -304,7 +411,7 @@ One request covers one program revision on one piece of equipment.
 | `scenario`, `bundle`, `root`, `cxf_sha256` | The deployment being prepared and its program revision (AIO-31) |
 | `index_sha256` | The vocabulary pack |
 | `sources` | The library commit, paths and digests stored with the program revision: its CXF, card and point dictionary |
-| `triples`: type | `equipment.class`, `point_meaning.class`, `space.kind`, `equip_group.class` |
+| `triples`: type | `equipment.class`, `point_meaning.class`, `space.kind`, `equip_group.class`. Released classes only: a site type is never sent, and neither is a subclass statement, for which the binder refuses the whole request |
 | `triples`: hasPart | `equipment.parent`; `group_member` |
 | `triples`: hasPoint | `point_meaning.owner` |
 | `triples`: feeds | `feeds` |
@@ -364,11 +471,13 @@ The binder never touches Oxigraph, SPARQL or the generated graph. Its request is
 | Path | Reads | Serves | Limits |
 | --- | --- | --- | --- |
 | Typed | SQLite tables, the class closure, a full-text index over names, descriptions and tags | The workspace, navigation, search, point pickers, the binder request, alarms and schedules that select by class or location | Indexed lookups only; this path is always on |
-| Graph | The published graph in Oxigraph | SPARQL for data specialists and agents, Turtle export of a revision, questions that follow long chains of relations | Read-only, with a time limit and a row limit per query; may be switched off on a small device |
+| Graph | The published graph in Oxigraph | SPARQL for data specialists and agents, questions that follow long chains of relations | Read-only, with a time limit and a row limit per query; may be switched off on a small device, and is off by default on the edge class if AIO-205 measures more than 200 MB at 5,000 points (performance budget, finding 7) |
 
 Nothing the node needs to run depends on the graph path. If Oxigraph fails to load, control, faults, alarms and the workspace keep working, and the graph endpoint reports that it is down.
 
 Live values are in neither path. The API joins them by point id from the point layer’s latest-value table.
+
+The Turtle export of a published revision is on neither path (amended 2026-12-20, AIO-531). The same generator writes it from the typed tables on the first request after a publish, into the node’s cache directory: never backed up, removed at the next publish or a node update, so the rule that the graph is rebuilt and never backed up still holds. It needs neither Oxigraph nor the graph path. If the revision’s generated graph failed the SHACL check at publish, the last revision that passed is served and marked stale; its file is kept until a newer revision passes, since the typed tables cannot rebuild it, and if it is gone no graph is served; where no check ran because the graph path is off, it is marked unchecked. The API note, “Haystack as an external interface”, has the operation (`model.graph`) and its bounds.
 
 ### Navigation
 
@@ -382,7 +491,7 @@ Some BMS products ask an integrator to build a navigation file or a tag-based hi
 
 ### Search and filters
 
-Search covers names, descriptions, classes and site tags. Beyond search there is one filter language for lists, saved views, alarm scopes and permission scopes: Haystack filter syntax over the generated tag view, extended with a class test that includes subclasses. An example: `point and temp and sensor and equipRef->ahu and siteTag(critical)`. Integrators already know this syntax, and it stays readable in a configuration file.
+Search covers names, descriptions, classes with their site’s own words, site types and site tags. Beyond search there is one filter language for lists, saved views, alarm scopes and permission scopes: Haystack filter syntax over the generated tag view, extended with a class test that includes subclasses, `siteTag(key)` for a declared tag and `siteType(key)` for a site type, which a schedule target and a permission scope refuse (“Site types”). An example: `point and temp and sensor and equipRef->ahu and siteTag(critical)`. A class test finds a unit through its released class, whether or not it has a site type. A key that the site has not declared is refused with the nearest one named, never answered with an empty list (AIO-207). Integrators already know this syntax, and it stays readable in a configuration file.
 
 The exact grammar and the resource shapes belong to the API note (AIO-18). This note asks only that the API use one filter language everywhere.
 
@@ -408,7 +517,7 @@ open-building-model is a separate, paused repository (owner decision, 2026-12-18
 | Point id form: `pt_` plus a ULID | Specified | Take it, and extend it to the other entities |
 | Four reading states: offered, not offered, failed, withheld | Specified and implemented | Take the vocabulary for `device_fact`. “Not asked” and “not there” mean different things to a proposer |
 | Field text treated as untrusted: bounded, checked, hex when unsafe | Specified and implemented | Take the rule for every name and description a device supplies |
-| One canonical encoding and a digest per document | Specified for evidence | Take it for the revision document |
+| One canonical encoding and a digest per document | Specified for evidence | Take the encoding, with a digest for each part and one for each section |
 | `obm-evidence` crate | Complete, waiting to be frozen | Do not link it in the first release. The node’s evidence lives in its own tables. An export in that format can be added if another tool needs it |
 | `obm-profile` pin | Pins Brick 1.5.0 only | Do not use. The node’s pack follows the ontology repository’s pins, which also cover the extension and QUDT |
 | Rule binding | Planned | Do not wait for it. The engine’s binder exists and is the one the library qualifies against |
@@ -456,17 +565,20 @@ Each question goes to the owner as one decision card, in this order.
 | 1 | Do model changes take effect through drafts and published revisions, or live as each edit is saved? | Drafts and published revisions. Edits that change no meaning save in one action | Decided 2026-12-19: drafts and published revisions |
 | 2 | Who may accept a proposed class or relation? | People only. Rules, templates and agents propose. People may accept in bulk by template | Decided 2026-12-19: people only |
 | 3 | When a published change undercuts the binding of a running deployment, what does that deployment do until it is rebound? | Fault rules and shadows keep running, flagged. For each active sequence the publisher must choose to hold it or let it run | Decided 2026-12-19: as recommended |
-| 4 | May a site define its own classes? | No. Site tags cover local needs; a new class is proposed to the ontology repository | Decided 2026-12-19: no, site tags only |
+| 4 | May a site define its own classes? | No. Site tags cover local needs; a new class is proposed to the ontology repository | Decided 2026-12-19: no, site tags only. Replaced on 2026-12-24 by question 6 |
 | 5 | What does the node take from open-building-model? | Its ideas and conventions now, no code dependency in the first release | Decided 2026-12-19: ideas and conventions, no code. The library and ontology are the key homes |
+| 6 | May a site name its own equipment and point types? | Yes, each as a narrower kind of one released class. Rules, sequences and the binder read only the released class | Decided 2026-12-24: as recommended |
+| 7 | When can a site write its own equipment templates? | v0.10.1 Engineer. The packs that carry them stay at v0.17 Integrate | Decided 2026-12-24: as recommended |
+| 8 | Must a site tag be declared before it is used? | Yes, once: a name, what it applies to and any fixed values | Decided 2026-12-24: as recommended |
 
-All five were answered on 2026-12-19, each as recommended. The owner then approved filing the public asks above.
+The first five were answered on 2026-12-19, each as recommended. The owner then approved filing the public asks above.
 
 ## Amendments after the cross-feature reviews
 
 Made on 2026-12-19, in place in the text above, by owner decision (fold the review corrections into the accepted notes). Source: the data flow review (DF), with the boundary items the command and safety review agreed and the loose ends doc. No owner decision of this note was changed.
 
 1. Model revisions are revisions of the model section in the one site revision stream; records cite the site revision number and the section digest, never a bare “model revision” (DF3; AIO-110).
-2. The site time zone lives only in the node section of the configuration, not on the site row (DF5; AIO-201).
+2. The site time zone lives only in the settings section of the configuration (called the node section before AIO-548), not on the site row (DF5; AIO-201).
 3. pt\_ ids are minted at import, before enable; the id register gains the missing kinds; a series is the point id plus its epoch (DF4; AIO-109).
 4. Derived points are published points (AIO-194).
 5. The binder request digest is an attribute of a binding revision, whose id is a minted bn\_ id (DF2; AIO-203).
@@ -474,7 +586,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 ### Amendments after the engine team’s review
 
-- **Ontology terms** (owner, 2026-12-19, answering library #298): “We can extend the ontology as far as we need and look to lean into the BRICK verbiage to design what we need where the standard falls short. The ontology project is geared towards that being a central place to store that.” Where Brick has a class, the site model uses it (measured demand, peak demand, load shed, meters). Where it falls short, the ontology extension gains a named class in Brick’s wording, not a generic software signal with a role: schedule-derived inputs (ontology #36) and demand values (ontology #37) are the first cases. Kelva still defines no classes of its own (site tags only, as decided); it waits for an ontology release and a library pin advance, and binds those inputs by hand meanwhile.
+- **Ontology terms** (owner, 2026-12-19, answering library #298): “We can extend the ontology as far as we need and look to lean into the BRICK verbiage to design what we need where the standard falls short. The ontology project is geared towards that being a central place to store that.” Where Brick has a class, the site model uses it (measured demand, peak demand, load shed, meters). Where it falls short, the ontology extension gains a named class in Brick’s wording, not a generic software signal with a role: schedule-derived inputs (ontology #36) and demand values (ontology #37) are the first cases. Kelva still defines no classes of its own (since 2026-12-24 a site may name types under a released class, “Site types”); it waits for an ontology release and a library pin advance, and binds those inputs by hand meanwhile.
 - **Time to next occupied** stays positive while occupied (owner, on AIO-56).
 
 ### Amendments after the Open Control status of 19 December
@@ -491,6 +603,18 @@ Made on 2026-12-19 from the engine, library and ontology status of 17:45 UTC, ch
 
 Made on 2026-12-20, read against ontology `a5b766d4`. Ontology #34 is done on its development branch: each module publishes a migration record, which the node applies release by release, oldest first, when it moves a site to a new vocabulary pack. The same change adds `dist/open-control.nt`, every module in one file, for readers; the node keeps pinning each module’s own file. Neither is in a release yet. Ontology #35 (missing members in the derivation functions) is still open and ships in a later core release with scheduled occupancy and time to next occupancy (#45); until then the node binds those two inputs by hand.
 
+### Amendment: graph store and SHACL validation
+
+Made on 2026-12-20 by owner decision, from a comparison of RDF stores and SHACL validators read against Oxigraph 0.5.14, Shifty 0.7.0, ontology `7916fa7` and library `31d4abe`. No earlier decision changes.
+
+- **In-memory store** (owner, 2026-12-20). The node builds Oxigraph with its default features off: the in-memory store, with no RocksDB. The graph is rebuilt from the tables at start-up and never backed up, so a disk store would add a C++ build and writes to flash and give nothing back. Each publish loads a new store and swaps readers to it in one step.
+- **Shifty validates at publish and on import** (owner, 2026-12-20). The node links [Shifty](https://github.com/gtfierro/shifty) through its crates `shifty-engine` and `shifty-parse`, a SHACL validator and SHACL rule engine built on Oxigraph's crates (BSD-3-Clause, already allowed by `deny.toml`). The crate named plain `shifty` on crates.io is an unrelated project; never add it. It runs off the frame thread, bounded in time and triples like the SPARQL path, and never on a control path.
+  - At publish, the generated graph is checked against Brick's shapes and the ontology's checking shapes from the vocabulary pack. A violation is a generator defect: the publish of the tables still goes through, the graph path keeps serving the previous revision and reports itself stale, and the defect is journalled. The binder never reads the graph, so this cannot change a binding.
+  - On import, a Brick or 223P model a person brings is validated, and may be run through Brick's SHACL rules to fill in implied classes. The result only ever becomes proposed facts in a draft, with the violations shown at review. The node still runs no reasoner on its own graph.
+- **Proposal check, a dry run on request** (design lead, 2026-12-21, [device-onboarding.md](device-onboarding.md)). A person, the `kelva` tool or an agent may ask whether proposed facts would pass, before writing them. The acceptance checks of "Proposed and accepted" decide: they run on every call and a failure means the proposal would be refused at acceptance. Where the graph path is on, the node also builds a trial graph: the neighbourhood of the nodes the proposed facts touch, copied from the latest published revision's generated graph, plus the triples the proposed facts would add; never a draft and never the live graph readers use. It validates that graph against the pack's shapes, and a shape violation is advice that travels with the proposal and is shown at review. Whether Shifty can validate a subgraph by focus node in this way is to be confirmed in its crates before the build; if it cannot, that is an ask upstream, and until then the check validates the whole trial graph within the same bounds. Where the graph path is off (the edge class), the check runs the acceptance checks only and says the shapes are unavailable. One call carries at most 500 proposed facts and is bounded at 2 seconds and 64 MiB, the trial graph's copy included, refused with a typed error past either bound. Each principal runs one check at a time and at most 30 a minute, and the node runs at most two at once; past either, the call is refused with a retry time, and under load the check sheds with the last group as `/mcp` does. The trial graph is dropped when the call returns.
+- **Version rule.** Shifty 0.7.0 (`shifty-engine` and `shifty-parse`) pins `oxrdf`, `spareval` and `spargebra` exactly at Oxigraph 0.5.11's versions (Oxigraph 0.5.14 is current). The node's Oxigraph version is the one its Shifty release names, and the two advance together under one issue. A problem in Shifty goes upstream as an ask, not a workaround here (owner, 2026-12-20).
+- **Measurement.** The Oxigraph measurement on target hardware (AIO-205) also times Shifty: one validation of a 5,000 point graph against the pack's shapes, and the in-memory store's memory at that size.
+
 ## Sources, and what was not checked
 
 Read in code and documents on 2026-12-19; nothing was compiled or run.
@@ -505,6 +629,7 @@ Read in code and documents on 2026-12-19; nothing was compiled or run.
 Not checked:
 
 - Oxigraph’s load time, memory and query cost on the target hardware, and its current version and licence.
+- Site types beyond a trial with one pump and one sensor (engine `458e78dd`, Brick 1.5.0, 2026-12-24), and how often the nearest-class suggestion is right.
 - The size of a real binder request, and the time to fill the applicability table for a whole site.
 - How closely Brick’s associated tags match current Project Haystack definitions.
 - Which of Brick’s own location classes are retired in 1.5.0 in favour of the RealEstateCore ones.

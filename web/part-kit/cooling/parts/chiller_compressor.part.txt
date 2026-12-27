@@ -1,0 +1,39 @@
+partdown 2
+part "Chiller compressor" {
+  // The compressor on top of the vessels, with its motor. The shaft is the X axis, 0 is the middle of the impeller.
+  // why: the scroll is cut open on its -Y side, so that the impeller can be seen turning.
+  material "Cast iron" (density: 0.0072 g/mm3)
+  color "#566879"
+  bought
+  sketch wall_plan on yz(-90) { wall = polygon([[271.3, -126.5], [303.4, -37.3], [306.4, 59.6], [278.6, 154.4], [221.6, 237.6], [140.0, 300.2], [41.1, 335.1], [-65.6, 337.7], [-169.9, 306.5], [-261.0, 243.3], [-329.2, 153.5], [-366.8, 45.0], [-369.1, -71.7], [-334.4, -185.4], [-265.1, -284.3], [-167.0, -358.1], [-48.9, -398.5], [-0.0, -404.0], [430, -404], [430, -176], [266.0, -176]]) - polygon([[251.3, -117.2], [281.6, -34.6], [284.8, 55.4], [259.3, 143.7], [206.6, 221.5], [130.7, 280.3], [38.5, 313.3], [-61.4, 316.1], [-159.2, 287.2], [-244.9, 228.3], [-309.2, 144.2], [-345.0, 42.4], [-347.5, -67.5], [-315.2, -174.7], [-250.1, -268.2], [-157.7, -338.2], [-46.3, -376.7], [-0.0, -382.0], [430, -382], [430, -198], [266.0, -198]]) }
+  wall = extrude(wall_plan, 180)
+  sketch front_plan on yz(-112) { front = polygon([[278.5, -129.9], [311.4, -38.2], [314.2, 61.1], [285.5, 158.3], [227.0, 243.4], [143.4, 307.5], [42.1, 343.1], [-67.2, 345.6], [-173.8, 313.5], [-266.8, 248.8], [-336.4, 156.9], [-374.8, 46.0], [-376.9, -73.3], [-341.4, -189.2], [-270.6, -290.2], [-170.4, -365.4], [-49.9, -406.5], [-0.0, -412.0], [430, -412], [430, -168], [266.0, -168]]) - ngon(24, across: 260) }
+  front = extrude(front_plan, 26)
+  sketch back_plan on yz(86) { back = polygon([[278.5, -129.9], [311.4, -38.2], [314.2, 61.1], [285.5, 158.3], [227.0, 243.4], [143.4, 307.5], [42.1, 343.1], [-67.2, 345.6], [-173.8, 313.5], [-266.8, 248.8], [-336.4, 156.9], [-374.8, 46.0], [-376.9, -73.3], [-341.4, -189.2], [-270.6, -290.2], [-170.4, -365.4], [-49.9, -406.5], [-0.0, -412.0], [430, -412], [430, -168], [266.0, -168]]) }
+  back = extrude(back_plan, 26)
+  // The inlet, with the ring that holds its vanes.
+  sketch inlet_plan on xz { inlet = polygon([[-250, 128], [-250, 196], [-222, 196], [-222, 156], [-140, 156], [-108, 190], [-90, 190], [-90, 128]]) }
+  inlet = revolve(inlet_plan, axis: x)
+  sketch window_plan on yz(-130) { window = polygon([[0, 0], [-560, 330], [-560, -300]]) - ngon(24, across: 390) }
+  window = cut(window_plan)
+  // The gear case and the motor.
+  sketch gear_plan on yz(110) { gear = ngon(24, across: 540) }
+  gear = extrude(gear_plan, 150)
+  sketch motor_plan on yz(256) { motor = ngon(24, across: 480) + spin(rect(26, 16, center: [246, 0]), count: 16) }
+  motor = extrude(motor_plan, 620)
+  sketch bell_plan on xz { bell = polygon([[872, 0], [872, 262], [906, 262], [950, 214], [956, 0]]) }
+  bell = revolve(bell_plan, axis: x)
+  sketch ring_plan on yz(250) { ring = ngon(24, across: 580) }
+  ring = extrude(ring_plan, 26)
+  sketch bolt_plan on yz(274) { bolts = repeat(ngon(6, across: 30), at: ring(center: [0, 0], d: 540, count: 12)) }
+  bolts = extrude(bolt_plan, 16)
+  // The box where the power comes in.
+  sketch box_plan on xy(220) { box = rect(330, 260, center: [600, 0], corner: 14) }
+  box = extrude(box_plan, 170)
+  sketch lid_plan on xy(386) { lid = rect(350, 280, center: [600, 0], corner: 18) }
+  lid = extrude(lid_plan, 14)
+  // Two legs down to the vessels.
+  sketch leg_plan on yz(330) { leg = polygon([[-150, -190], [150, -190], [330, -560], [240, -560], [100, -300], [-100, -300], [-240, -560], [-330, -560]]) }
+  leg = extrude(leg_plan, 40)
+  other_leg = repeat(leg, count: 2, by: [440, 0, 0])
+}

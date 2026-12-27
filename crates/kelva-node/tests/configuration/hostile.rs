@@ -6,11 +6,12 @@ use kelva_base::id::kind::{Device, Point};
 use kelva_node::configuration::{MAX_BYTES, MAX_FINDINGS, MAX_POINTS, Refused, check};
 
 use crate::fixture::{
-    accepted, assert_found, assert_found_at, edit, good, id, line_of, name_of, refused,
+    accepted, assert_found, assert_found_at, edit, good, id, line_of, name_of, place_of, refused,
 };
+use crate::made_up_zones::none;
 
 fn refused_bytes(file: &[u8]) -> Refused {
-    check(file).err().unwrap()
+    check(file, &none()).err().unwrap()
 }
 
 /// The one finding on bytes that are not looked into.
@@ -19,7 +20,8 @@ fn assert_unread(file: &[u8], line: usize, name: &str) {
     let [finding] = refused.findings.as_slice() else {
         panic!("{refused}");
     };
-    assert_eq!((finding.place.line, &*finding.place.key), (line, ""));
+    let place = place_of(finding);
+    assert_eq!((place.line, &*place.key), (line, ""));
     assert_eq!(name_of(&finding.problem), name);
 }
 
@@ -113,7 +115,7 @@ fn text_that_is_not_toml_is_refused_with_a_line_for_each_mistake() {
         let text = edit(&good(), old, new);
         let refused = refused(&text);
         let first = &refused.findings[0];
-        assert_eq!(first.place.line, line_of(&text, line), "{refused}");
+        assert_eq!(place_of(first).line, line_of(&text, line), "{refused}");
         assert!(
             refused
                 .findings
@@ -205,7 +207,7 @@ stale_after_seconds = 60
 fn a_list_has_a_limit_and_a_file_with_the_most_points_fits() {
     let text = with_points(MAX_POINTS);
     assert!(text.len() < MAX_BYTES * 2 / 3, "{}", text.len());
-    assert_eq!(accepted(&text).points().len(), MAX_POINTS);
+    assert_eq!(accepted(&text).site().points().len(), MAX_POINTS);
     let text = with_points(MAX_POINTS + 1);
     assert_found(&text, &[("[[points]] # command", "points", "TooMany")]);
 

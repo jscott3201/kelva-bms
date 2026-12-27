@@ -1,11 +1,12 @@
 //! A site with one device, and the node that runs there.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::io::{self, BufRead, BufReader, PipeReader, PipeWriter, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
@@ -13,9 +14,12 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use bacnet_types::primitives::PropertyValue;
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
+use kelva_base::supervision::faults::FROM_OUTSIDE;
 use kelva_bench_device::{DeviceOptions, Point, SimulatedDevice};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value as Json, json};
+
+use crate::node_user::{self, Identity};
 
 /// How long anything may take that these tests wait for. The node reads its device each five seconds.
 pub const LONG: Duration = Duration::from_secs(30);
@@ -35,21 +39,23 @@ pub fn id<K: Kind>(number: u8) -> Id<K> {
     Id::mint(UNIX_EPOCH, [number; 10]).unwrap()
 }
 
-fn free_tcp_port() -> u16 {
-    let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    free.local_addr().unwrap().port()
-}
-
 fn free_udp_port() -> u16 {
     let free = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     free.local_addr().unwrap().port()
 }
 
-/// What is there without the node: its folder, the device, and the ports that are free for it.
+/// The address of the API in the file of the node. The operating system chooses the port, so that no other program can
+/// have it, and [`Node::api`] knows which.
+pub const API: &str = "127.0.0.1:0";
+
+/// What is there without the node: its folder, the device, and the port of the network that is free for it.
 pub struct Site {
     pub folder: PathBuf,
+    /// Which folder this made at `folder`.
+    pub made: Identity,
     pub device: SimulatedDevice,
-    pub api: SocketAddr,
+    /// What its nodes have in the variable that makes [a part fail](FROM_OUTSIDE).
+    pub fault: Option<String>,
     own_port: u16,
 }
 
@@ -67,16 +73,17 @@ impl Site {
         let folder = std::env::temp_dir().join(name);
         // One that a killed test of an earlier process with this number left behind.
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir(&folder).unwrap();
+        let made = node_user::make_folder(&folder);
         let options = DeviceOptions {
             instance: DEVICE,
             clock: None,
         };
-        let device = SimulatedDevice::start_on_loopback_udp(options).await;
+        let device = SimulatedDevice::start_on_free_loopback_udp_port(options).await;
         Self {
             folder,
+            made,
             device: device.unwrap(),
-            api: (Ipv4Addr::LOCALHOST, free_tcp_port()).into(),
+            fault: None,
             own_port: free_udp_port(),
         }
     }
@@ -105,7 +112,7 @@ impl Site {
         let bundle = open_control_library::bundle("AHU-0039").unwrap();
         let rule = kelva_runtime::rule::FaultRule::load(bundle).unwrap();
         let key = rule.identity().key;
-        let (api, own_port, store) = (self.api, self.own_port, self.store());
+        let (own_port, store) = (self.own_port, self.store());
         let address = self.device.udp_address().unwrap();
         format!(
             r#"
@@ -174,7 +181,7 @@ points = ["{fan}"]
 path = {store:?}
 
 [api]
-address = "{api}"
+address = "{API}"
 "#
         )
     }
@@ -187,7 +194,55 @@ address = "{api}"
     /// Starts a node from a file with this text.
     pub fn launch_from(&self, text: &str) -> Node {
         fs::write(self.path_of_the_file(), text).unwrap();
-        Node::spawn(&mut self.command(), self.api)
+        self.spawn(&mut self.command())
+    }
+
+    /// Starts `command` as a node of this site, as the node's user: the folder and what the test put there are given
+    /// to that user first ([`node_user`]).
+    pub fn spawn(&self, command: &mut Command) -> Node {
+        Node::spawn(self.for_the_node_user(command))
+    }
+
+    /// Lets `command` start a node of this site as the node's user.
+    fn for_the_node_user<'a>(&self, command: &'a mut Command) -> &'a mut Command {
+        if let Err(refused) = node_user::hand_over(&self.folder, self.made) {
+            panic!("{:?} is not handed over: {refused}", self.folder);
+        }
+        node_user::as_the_node_user(command)
+    }
+
+    /// Starts the node of this site with a log that takes no line any more once the node runs.
+    pub fn launch_with_a_log_that_gets_stuck(&self) -> (Node, StuckLog) {
+        fs::write(self.path_of_the_file(), self.file()).unwrap();
+        let (reader, writer) = io::pipe().unwrap();
+        let mut command = self.command();
+        let command = self.for_the_node_user(&mut command);
+        command.stdin(Stdio::null()).stdout(Stdio::null());
+        let process = command.stderr(writer.try_clone().unwrap()).spawn();
+        let (sender, lines) = channel();
+        let mut node = Node {
+            process: process.unwrap(),
+            lines,
+            log: Vec::new(),
+        };
+        let reading = thread::spawn(move || {
+            let mut reader = BufReader::new(reader);
+            let mut line = String::new();
+            while !line.contains("the node runs") {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                sender.send(line.trim_end().to_owned()).unwrap();
+            }
+            reader.into_inner()
+        });
+        node.until_line("the node runs");
+        (node, fill(reading.join().unwrap(), writer))
+    }
+
+    /// Starts `command` as it is, as the user of this test, and so as root when the test is root. Only the test of the
+    /// refusal of root wants that; every other test starts its node by [`Site::spawn`].
+    pub fn spawn_as_the_test_user(&self, command: &mut Command) -> Node {
+        Node::spawn(command)
     }
 
     fn path_of_the_file(&self) -> PathBuf {
@@ -198,6 +253,9 @@ address = "{api}"
     pub fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_kelva-node"));
         command.arg("--config").arg(self.path_of_the_file());
+        // Whoever runs the tests may have one.
+        command.env_remove("NOTIFY_SOCKET");
+        command.envs(self.fault.iter().map(|fault| (FROM_OUTSIDE, fault)));
         command
     }
 
@@ -212,6 +270,17 @@ address = "{api}"
         command
     }
 
+    /// What runs the node where no file may grow past so many `blocks` of the shell, which is what a full disk does.
+    /// The shell lets the node see the error instead of ending it.
+    ///
+    /// In a coverage build each node leaves a profile, and one that was cut off here would break the whole report. So
+    /// this node leaves none.
+    pub fn command_on_a_full_disk(&self, blocks: u32) -> Command {
+        let mut command = self.command_in_a_shell(&format!("trap '' XFSZ; ulimit -f {blocks}"));
+        command.env("LLVM_PROFILE_FILE", "/dev/null");
+        command
+    }
+
     /// Starts the node and waits until it runs and has read the fan.
     pub fn start(&self) -> Node {
         self.start_by(self.command())
@@ -220,7 +289,7 @@ address = "{api}"
     /// The same with this command.
     pub fn start_by(&self, mut command: Command) -> Node {
         fs::write(self.path_of_the_file(), self.file()).unwrap();
-        let mut node = Node::spawn(&mut command, self.api);
+        let mut node = self.spawn(&mut command);
         node.until_line("the node runs");
         let end = Instant::now() + LONG;
         loop {
@@ -248,13 +317,55 @@ address = "{api}"
     }
 }
 
+/// A log that is full. It takes lines again when this is dropped.
+pub struct StuckLog {
+    _reader: PipeReader,
+    /// How many bytes the thread has written that fills it.
+    written: Arc<AtomicU64>,
+    /// How many of them it took to fill it.
+    full: u64,
+}
+
+impl StuckLog {
+    /// Whether there was no room in it ever since: that thread would have taken it.
+    pub fn has_stayed_full(&self) -> bool {
+        self.written.load(Ordering::Relaxed) == self.full
+    }
+}
+
+/// Fills the pipe from `writer` to `reader`, byte by byte, so that not even a short line finds room in it. The thread
+/// that does so waits at the full pipe until `reader` is dropped.
+fn fill(reader: PipeReader, mut writer: PipeWriter) -> StuckLog {
+    let written = Arc::new(AtomicU64::new(0));
+    let count = Arc::clone(&written);
+    thread::spawn(move || {
+        while writer.write_all(b"\n").is_ok() {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    let end = Instant::now() + LONG;
+    let mut before = 0;
+    loop {
+        thread::sleep(10 * PAUSE);
+        let now = written.load(Ordering::Relaxed);
+        if now > 0 && now == before {
+            return StuckLog {
+                _reader: reader,
+                written,
+                full: now,
+            };
+        }
+        assert!(Instant::now() < end, "the pipe takes more and more: {now}");
+        before = now;
+    }
+}
+
 /// A node that was started as a process. It is killed when this is dropped.
 pub struct Node {
     process: Child,
     lines: Receiver<String>,
     /// What came from `lines` so far.
     pub log: Vec<String>,
-    api: SocketAddr,
 }
 
 impl Drop for Node {
@@ -265,7 +376,9 @@ impl Drop for Node {
 }
 
 impl Node {
-    pub fn spawn(command: &mut Command, api: SocketAddr) -> Self {
+    /// Starts `command` as it is. Tests go through [`Site::spawn`] or, for the refusal of root only,
+    /// [`Site::spawn_as_the_test_user`].
+    fn spawn(command: &mut Command) -> Self {
         let command = command.stdin(Stdio::null()).stdout(Stdio::null());
         let mut process = command.stderr(Stdio::piped()).spawn().unwrap();
         let stderr = BufReader::new(process.stderr.take().unwrap());
@@ -280,7 +393,6 @@ impl Node {
             process,
             lines,
             log: Vec::new(),
-            api,
         }
     }
 
@@ -341,6 +453,24 @@ impl Node {
         lines.filter(|line| line.contains(words)).collect()
     }
 
+    /// The lines of what is not as it should be, but for those of the clock. Whether that is trusted hangs on the machine
+    /// that runs the test.
+    pub fn complaints(&self) -> Vec<&String> {
+        let is_bad = |line: &&String| line.contains(" WARN ") || line.contains(" ERROR ");
+        let lines = self.log.iter().filter(is_bad);
+        lines.filter(|line| !line.contains("clock is")).collect()
+    }
+
+    /// Where the API listens, by the one line that says so. Wait for that line first.
+    pub fn api(&self) -> SocketAddr {
+        let lines = self.lines_with(" api=");
+        let [line] = &*lines else {
+            panic!("{lines:?} in {:#?}", self.log);
+        };
+        let (_, address) = line.split_once("INFO the API listens api=").unwrap();
+        address.parse().unwrap()
+    }
+
     pub fn get(&self, path: &str) -> (u16, Json) {
         self.ask(&format!("GET {path} HTTP/1.1"), "")
     }
@@ -350,13 +480,29 @@ impl Node {
     /// When the disk takes longer than the node waits for it, the node sends nothing to the device and answers that the
     /// same key is to be used again after a while. This does so. Any other answer than a success fails the test.
     pub fn turn_on_the_fan(&self) -> String {
+        self.turn_on_the_fan_once("one")
+    }
+
+    /// The same as a request with this key. A second one with the same key gets the claim of the first.
+    pub fn turn_on_the_fan_once(&self, key: &str) -> String {
+        self.command_the_fan(key, &Json::Null)
+    }
+
+    /// The same, and the claim ends by itself after this time.
+    pub fn turn_on_the_fan_for(&self, time: Duration) -> String {
+        let after_ms = u64::try_from(time.as_millis()).unwrap();
+        self.command_the_fan("timed", &json!({"after_ms": after_ms}))
+    }
+
+    fn command_the_fan(&self, key: &str, ends: &Json) -> String {
         let value = json!({"kind": "boolean", "boolean": true});
-        let body =
-            json!({"value": value, "level": "operator", "by": "Ada", "reason": "Filter change"});
+        let body = json!({
+            "value": value, "level": "operator", "by": "Ada", "reason": "Filter change", "ends": ends,
+        });
         let body = body.to_string();
         let fan: PointId = id(1);
         let head = format!(
-            "POST /api/v0/points/{fan}/commands HTTP/1.1\r\nIdempotency-Key: one\r\n\
+            "POST /api/v0/points/{fan}/commands HTTP/1.1\r\nIdempotency-Key: {key}\r\n\
              Content-Type: application/json\r\nContent-Length: {}",
             body.len()
         );
@@ -388,9 +534,9 @@ impl Node {
     }
 
     fn ask(&self, head: &str, body: &str) -> (u16, Json) {
-        let mut stream = TcpStream::connect(self.api).unwrap();
+        let host = self.api();
+        let mut stream = TcpStream::connect(host).unwrap();
         stream.set_read_timeout(Some(LONG)).unwrap();
-        let host = self.api;
         let request = format!("{head}\r\nHost: {host}\r\nConnection: close\r\n\r\n{body}");
         stream.write_all(request.as_bytes()).unwrap();
         let mut answer = String::new();

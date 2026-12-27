@@ -1,0 +1,27 @@
+partdown 2
+part "Compressor scroll" {
+  // The pump at the top: a frame that holds the shaft, and two spirals, one inside the other. The shaft is the Z axis.
+  // why: it has the same window as the shell, so that the spirals can be seen. A page does not move them.
+  material "Cast iron" (density: 0.0072 g/mm3)
+  color "#b9c3ca"
+  bought
+  sketch frame_plan on xz { plate = polygon([[20, 306], [40, 306], [46, 322], [80, 328], [91, 336], [91, 350], [20, 350]]) }
+  carrier = revolve(frame_plan, axis: y)
+  // Each spiral is a wall of even thickness; the second is the first turned by half a turn.
+  let wind = plot(t, from: 0, to: 1, count: 31, at: [(14 + 58 * t) * cos(t * 900 deg), (14 + 58 * t) * sin(t * 900 deg)])
+  sketch spiral_plan on xy(349) {
+    still = stroke(wind, width: 5)
+    moving = turn(stroke(wind, width: 5), 180 deg)
+  }
+  spirals = extrude(spiral_plan, 42)
+  sketch rim_plan on xy(349) { rim = circle(d: 182) - circle(d: 164) }
+  rim = extrude(rim_plan, 42)
+  sketch lid_plan on xy(390) { lid = circle(d: 182) }
+  lid = extrude(lid_plan, 14)
+  sketch port_plan on xy(402) { port = circle(d: 40) - circle(d: 20) }
+  port = extrude(port_plan, 18)
+  sketch bolt_plan on xy(402) { bolts = repeat(ngon(6, across: 15), at: ring(center: [0, 0], d: 150, count: 6, start: 30 deg)) }
+  bolts = extrude(bolt_plan, 9)
+  sketch window_plan on xy(440) { window = polygon([[0, 0], [-122, -100], [-122, -170], [122, -170], [122, -100]]) - circle(d: 44) }
+  window = cut(window_plan, depth: 140)
+}

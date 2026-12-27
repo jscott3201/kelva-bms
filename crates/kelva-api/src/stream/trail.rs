@@ -20,7 +20,7 @@ use crate::answer::recording::StoreTrouble;
 use crate::app::{App, NoAnswer};
 use crate::event_id::EventId;
 use crate::limits::PAGE;
-use crate::place::{LookBack, Place, look_back, newest};
+use crate::place::{LookBack, Place, look_back};
 
 /// Where a stream begins.
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +30,7 @@ pub(super) enum Start {
     /// After the event that the client named. `None` when that was no id.
     After(Option<EventId>),
     /// With now, and the store has not answered yet. No event since the start of the node may be left out
-    /// then, because nobody knows which one was the newest.
+    /// then, because nobody knows which one was the newest. A recorder that was replaced has found some of them.
     Unknown,
 }
 
@@ -100,7 +100,7 @@ impl Trail {
             Start::From(place) => place,
             Start::After(Some(id)) => Place::after(id),
             Start::After(None) => self.begin_again().await?,
-            Start::Unknown => self.before_this_session().await?,
+            Start::Unknown => self.before_this_start().await?,
         };
         loop {
             // It counts as seen before the question, so that what comes meanwhile is asked for as well.
@@ -125,6 +125,11 @@ impl Trail {
                     Ok(page.map(|page| (page, is_known)))
                 };
                 let answer = self.ask(question).await;
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the order of the store's answers and the readings, within this \
+                              process alone"
+                )]
                 let answered = Instant::now();
                 match answer {
                     Ok(Some((page, is_known))) => {
@@ -185,18 +190,13 @@ impl Trail {
         }
     }
 
-    /// The place right before the first event of the sessions that run, once the store can be read.
-    async fn before_this_session(&mut self) -> Option<Place> {
-        let mut from = None;
+    /// The place right before the first event of this start of the node, once the store can be read.
+    async fn before_this_start(&mut self) -> Option<Place> {
+        let mut from = self.app.began;
         loop {
-            let app = Arc::clone(&self.app);
-            let question = move |events: &EventReader| {
-                let from = from.map_or_else(|| newest(events), Ok)?;
-                look_back(events, from, |stored| !app.is_of_this_session(stored))
-            };
-            match self.ask(question).await {
+            match self.ask(move |events| look_back(events, from)).await {
                 Ok(LookBack::Found(id)) => return Some(Place::after(id)),
-                Ok(LookBack::Further(number)) => from = Some(number),
+                Ok(LookBack::Further(number)) => from = number,
                 Err(no_answer) => self.try_later(no_answer).await?,
             }
         }
@@ -209,7 +209,13 @@ impl Trail {
     ) -> Result<T, NoAnswer> {
         let answer = self.app.events.ask(question).await;
         if !matches!(answer, Err(NoAnswer::Trouble(_))) {
-            self.answered = Some(Instant::now());
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the order of the store's answers and the readings, within this process \
+                          alone"
+            )]
+            let now = Instant::now();
+            self.answered = Some(now);
         }
         answer
     }
@@ -258,13 +264,17 @@ mod tests {
 
     use super::super::news::Trouble;
     use super::*;
+    use crate::answer::recording::StoreCause;
     use crate::tests::support::{Api, Site};
 
     /// What the desk says: nothing is wrong, or this since then.
-    fn desk(trouble: Option<(StoreTrouble, Instant)>) -> Log {
+    fn desk(trouble: Option<(StoreCause, Instant)>) -> Log {
         Log {
             newest: None,
-            trouble: trouble.map(|(cause, from)| Trouble { cause, from }),
+            trouble: trouble.map(|(cause, from)| Trouble {
+                cause: cause.into(),
+                from,
+            }),
         }
     }
 
@@ -285,9 +295,9 @@ mod tests {
         assert!(nothing.is_err(), "{nothing:?}");
     }
 
-    async fn tells_of(said: &mut Receiver<Item>, cause: StoreTrouble) {
+    async fn tells_of(said: &mut Receiver<Item>, cause: StoreCause) {
         let told = timeout(Duration::from_secs(60), said.recv()).await;
-        let is_told = matches!(told, Ok(Some(Item::Trouble(it))) if it == cause);
+        let is_told = matches!(told, Ok(Some(Item::Trouble(it))) if it == cause.into());
         assert!(is_told, "{told:?}");
     }
 
@@ -297,7 +307,7 @@ mod tests {
         site.until_clear();
         let api = Api::new(&site);
         // The store is back, and the desk has not heard of it yet.
-        let older = desk(Some((StoreTrouble::TookTooLong, Instant::now())));
+        let older = desk(Some((StoreCause::TookTooLong, Instant::now())));
         let (desk_says, mut said) = follow(&api, Start::After(None), older.clone());
         let reset = said.recv().await;
         assert!(matches!(reset, Some(Item::Reset { .. })), "{reset:?}");
@@ -305,9 +315,9 @@ mod tests {
         desk_says.send_replace(older);
         says_nothing(&mut said).await;
 
-        let later = desk(Some((StoreTrouble::TookTooLong, Instant::now())));
+        let later = desk(Some((StoreCause::TookTooLong, Instant::now())));
         desk_says.send_replace(later);
-        tells_of(&mut said, StoreTrouble::TookTooLong).await;
+        tells_of(&mut said, StoreCause::TookTooLong).await;
         desk_says.send_replace(desk(None));
         let readable = said.recv().await;
         assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
@@ -318,7 +328,7 @@ mod tests {
         let mut site = Site::new();
         site.until_clear();
         let api = Api::new(&site);
-        let older = desk(Some((StoreTrouble::Failed, Instant::now())));
+        let older = desk(Some((StoreCause::Failed, Instant::now())));
         let (desk_says, mut said) = follow(&api, Start::After(EventId::parse("0")), desk(None));
         let readable = said.recv().await;
         assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
@@ -331,10 +341,111 @@ mod tests {
 
         let _hanging = api.app.events.hang().await;
         sleep(Duration::from_secs(1)).await;
-        let later = desk(Some((StoreTrouble::Failed, Instant::now())));
+        let later = desk(Some((StoreCause::Failed, Instant::now())));
         desk_says.send_replace(desk(None));
-        tells_of(&mut said, StoreTrouble::TookTooLong).await;
+        tells_of(&mut said, StoreCause::TookTooLong).await;
         desk_says.send_replace(later);
-        tells_of(&mut said, StoreTrouble::Failed).await;
+        tells_of(&mut said, StoreCause::Failed).await;
+    }
+
+    /// One that asked would have to say that the store does not answer.
+    #[tokio::test(start_paused = true)]
+    async fn while_only_other_entries_come_a_stream_asks_for_no_event() {
+        let mut site = Site::new();
+        site.until_clear();
+        let api = Api::new(&site);
+        let newest = Newest::ask(&api.app.events, None).await.unwrap();
+        let says = |newest: &Arc<Newest>| Log {
+            newest: Some(Arc::clone(newest)),
+            trouble: None,
+        };
+        let (desk, mut said) = follow(&api, Start::From(newest.place), says(&newest));
+        let readable = said.recv().await;
+        assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
+        for _ in 0..3 {
+            site.others(10);
+            let known = Some(Arc::clone(&newest));
+            let same = Newest::ask(&api.app.events, known).await.unwrap();
+            assert!(Arc::ptr_eq(&same, &newest));
+            let _hanging = api.app.events.hang().await;
+            desk.send_replace(says(&same));
+            says_nothing(&mut said).await;
+        }
+    }
+
+    /// The store has more of them than it gives at once, and no news comes that would make the stream ask again.
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_has_missed_more_than_two_pages_of_events_gets_each_of_them_at_once() {
+        let mut site = Site::new();
+        site.until_clear();
+        site.events_again(2 * PAGE.get(), 2_000);
+        let api = Api::new(&site);
+        let (_desk, mut said) = follow(&api, Start::After(EventId::parse("0")), desk(None));
+        let readable = said.recv().await;
+        assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
+        for number in 1..=2 * PAGE.get() as u64 + 3 {
+            let event = timeout(Duration::from_secs(60), said.recv()).await;
+            let is_next =
+                matches!(&event, Ok(Some(Item::Event { stored, .. })) if stored.sequence == number);
+            assert!(is_next, "{number}: {event:?}");
+        }
+        says_nothing(&mut said).await;
+    }
+
+    /// They are of the start before this one, and more than one question passes over.
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_begins_before_the_first_answer_goes_back_over_events_that_cannot_be_read()
+     {
+        let mut site = Site::new();
+        site.until_clear();
+        site.events_again(150, 2_000);
+        site.spoil("sequence > 2");
+        let mut site = site.restart();
+        site.until_clear();
+        let api = Api::new(&site);
+        let (_desk, mut said) = follow(&api, Start::Unknown, desk(None));
+        let readable = said.recv().await;
+        let is_after = |id: &EventId| id.sequence() == 2;
+        assert!(
+            matches!(&readable, Some(Item::Readable(id)) if is_after(id)),
+            "{readable:?}"
+        );
+        for number in 3..=153 {
+            let next = said.recv().await;
+            assert!(
+                matches!(next, Some(Item::Unreadable(it)) if it == number),
+                "{number}: {next:?}"
+            );
+        }
+        // The entry of the stop is between them.
+        for number in 155..158 {
+            let next = said.recv().await;
+            let is_next =
+                matches!(&next, Some(Item::Event { stored, .. }) if stored.sequence == number);
+            assert!(is_next, "{number}: {next:?}");
+        }
+        says_nothing(&mut said).await;
+    }
+
+    /// More entries of other kinds are behind them than one question passes over.
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_begins_before_the_first_answer_begins_with_the_events_of_this_start() {
+        let mut site = Site::new();
+        site.until_clear();
+        let mut site = site.restart();
+        site.others(200);
+        site.until_clear();
+        site.others(200);
+        let api = Api::new(&site);
+        let (_desk, mut said) = follow(&api, Start::Unknown, desk(None));
+        let readable = said.recv().await;
+        assert!(matches!(readable, Some(Item::Readable(_))), "{readable:?}");
+        for number in 205..208 {
+            let event = said.recv().await;
+            let is_next =
+                matches!(&event, Some(Item::Event { stored, .. }) if stored.sequence == number);
+            assert!(is_next, "{event:?}");
+        }
+        says_nothing(&mut said).await;
     }
 }

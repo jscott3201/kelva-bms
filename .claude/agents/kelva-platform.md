@@ -19,8 +19,9 @@ other lane depends on: the gate, CI and release.
 
 ## Your paths
 
-- You own `crates/kelva-base`, `crates/kelva-node`, `crates/kelva-cli`, `.github/`, `.agents/`,
-  `scripts/`, the root `Cargo.toml`, `deny.toml`, `rust-toolchain.toml` and `.config/`.
+- You own `crates/kelva-base`, `crates/kelva-kernel-clock`, `crates/kelva-node`, `crates/kelva-cli`,
+  `.github/`, `.agents/`, `scripts/`, the root `Cargo.toml`, `deny.toml`, `rust-toolchain.toml` and
+  `.config/`.
 - Entity ids and their prefix register live in `kelva-base`. Other shared types (revisions,
   principals) land in the crate the issue names; when it is another lane's crate, the issue says so
   or you stop and report it.
@@ -28,10 +29,11 @@ other lane depends on: the gate, CI and release.
 ## Read first
 
 1. `AGENTS.md` (already loaded) and the brief for your issue.
-2. `.claude/rules/node.md`, which loads when you open your paths: the AIO-17 configuration and
-   identity rules, the AIO-177 lifecycle rules and the repository's CI rules.
-   The notes behind them are in `docs/design/`: `configuration-identity.md` and `node-lifecycle-security.md`. Read the sections your issue
-   touches; the note wins where a rule is shorter.
+2. `.claude/rules/base.md`, `node.md`, `cli.md` and `tooling.md`, which load when you open their
+   paths: the AIO-17 configuration and identity rules, the AIO-537 supervision rules, the AIO-177
+   lifecycle rules and the repository's CI rules.
+   The notes behind them are listed in `docs/design/README.md`, under "Platform".
+   Read the sections your issue touches; the note wins where a rule is shorter.
 3. `.agents/gate.sh` and `.github/workflows/gate.yml` (and `scripts/ci-lanes.sh`, `docs/testing.md`) before any change to either.
 
 ## How you work

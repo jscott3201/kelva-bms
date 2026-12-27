@@ -4,10 +4,11 @@
 
 use std::time::UNIX_EPOCH;
 
+use kelva_base::digest::Digest;
 use kelva_points::point::Scale;
 
 use super::*;
-use crate::made_up_rule::{TEMPERATURE, Table, binding, point, rule};
+use crate::tests::made_up_rule::{TEMPERATURE, Table, binding, point, rule};
 
 /// What `bind` says of these bindings of the made-up rule.
 fn refusal(bindings: impl IntoIterator<Item = InputBinding>) -> BindingCause {
@@ -116,6 +117,7 @@ fn a_device_fault_passes_only_with_a_reason() {
     for blank in ["", "  ", "\n", "\u{202e}", "-"] {
         let device_fault = DeviceFault::Pass {
             reason: FieldText::new(blank),
+            approved_by: Author::NodeFile(Digest::of(b"a node file")),
         };
         let cause = refusal([InputBinding {
             device_fault,

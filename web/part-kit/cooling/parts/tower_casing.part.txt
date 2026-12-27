@@ -1,0 +1,23 @@
+partdown 2
+part "Tower casing" {
+  // The frame, the back wall, the deck and the two basins on top that spread the hot water over the fill. Air comes in at -X and +X.
+  // why: the wall at -Y is left off, so that the inside can be seen.
+  material "1018 steel"
+  color "#8b97a1"
+  sketch post_plan on xy(584) { posts = repeat(rect(90, 90), at: [[-1775, -1075], [1775, -1075], [-1775, 1075], [1775, 1075], [-640, -1090], [640, -1090]]) - repeat(rect(74, 74), at: [[-1763, -1063], [1763, -1063], [-1763, 1063], [1763, 1063]]) }
+  posts = extrude(post_plan, 2380)
+  sketch wall_plan on xz(-1114) { wall = rect(3500, 2380, center: [0, 1774]) }
+  wall = extrude(wall_plan, 8)
+  sketch rib_plan on xz(-1108) { ribs = repeat(rect(40, 2380), at: [[-1200, 1774], [-600, 1774], [0, 1774], [600, 1774], [1200, 1774]]) }
+  ribs = extrude(rib_plan, 34)
+  sketch rail_plan on xy(2920) { rail = rect(3640, 2240) - rect(3500, 2100) + repeat(rect(80, 2200), at: [[-640, 0], [640, 0]]) }
+  rail = extrude(rail_plan, 60)
+  sketch deck_plan on xy(2974) { deck = rect(1420, 2240) - ngon(36, across: 1900) }
+  deck = extrude(deck_plan, 18)
+  sketch basin_plan on xy(2974) { basins = repeat(rect(1100, 2240), at: [[-1260, 0], [1260, 0]]) - repeat(rect(1070, 2210), at: [[-1260, 0], [1260, 0]]) + repeat(rect(1080, 60), at: [[-1260, 0], [1260, 0]]) }
+  basins = extrude(basin_plan, 190)
+  sketch pan_plan on xy(2970) { pans = repeat(rect(1090, 2230), at: [[-1260, 0], [1260, 0]]) }
+  pans = extrude(pan_plan, 12)
+  sketch belt_plan on xz(1088) { belts = rect(3560, 60, center: [0, 1780]) }
+  belts = extrude(belt_plan, 30)
+}

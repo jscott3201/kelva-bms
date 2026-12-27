@@ -17,6 +17,8 @@ use crate::contract::{
 pub(super) struct State {
     pub(super) network: NetworkState,
     pub(super) since: Moment,
+    /// How often [`network`](Self::network) has changed.
+    pub(super) changes: u64,
     pub(super) restarts: u64,
     pub(super) reopened: u64,
     pub(super) last_failure: Option<Failure>,
@@ -48,7 +50,12 @@ pub(in crate::bacnet) struct Mark {
 pub(super) struct Device {
     pub(super) state: DeviceState,
     pub(super) since: Moment,
+    /// How often [`state`](Self::state) has changed.
+    pub(super) changes: u64,
     pub(super) last_answer: Option<Moment>,
+    /// The time of the newest sample of it that was handed on beside the regular reads: what a write read
+    /// back. A regular read moves [`last_answer`](Self::last_answer), and its samples arrived no later.
+    pub(super) handed_on: Option<Moment>,
     pub(super) missed: u32,
     pub(super) last_error: Option<LastError>,
     /// Why its points are down, while it is lost.
@@ -128,7 +135,9 @@ impl Device {
         Self {
             state: DeviceState::NotAsked,
             since: now,
+            changes: 0,
             last_answer: None,
+            handed_on: None,
             missed: 0,
             last_error: None,
             lost: None,
@@ -165,15 +174,29 @@ impl Device {
         is_newest || (!self.is_replaced && found > self.answered)
     }
 
-    /// When its points go down that were found so at `at`: not before its last answer.
+    /// When its points go down that were found so at `at`: not before its last answer, and not before a
+    /// sample of it that was handed on. No down mark is dated before a sample the driver handed on.
     ///
     /// What is found out while a read is under way is told after it, and is older than its values then. A
     /// mark from before them would look outdated to whoever keeps the newest of a point, and the point
     /// would stay as if it were answered for.
     pub(super) fn down_from(&self, at: Moment) -> Moment {
-        let last = self.last_answer;
-        last.filter(|last| last.monotonic() > at.monotonic())
-            .unwrap_or(at)
+        let floors = [self.last_answer, self.handed_on].into_iter().flatten();
+        floors.fold(at, |at, floor| {
+            if floor.monotonic() > at.monotonic() {
+                floor
+            } else {
+                at
+            }
+        })
+    }
+
+    /// Notes that a sample of it that arrived at `at` was handed on beside the regular reads.
+    pub(super) fn hands_on(&mut self, at: Moment) {
+        let newer = self
+            .handed_on
+            .filter(|was| was.monotonic() >= at.monotonic());
+        self.handed_on = Some(newer.unwrap_or(at));
     }
 
     /// Why its points are down when `reason` says so too. That another device is in its place stands
@@ -340,6 +363,7 @@ impl State {
         if self.device.state != device {
             self.device.state = device;
             self.device.since = at;
+            self.device.changes = self.device.changes.saturating_add(1);
         }
     }
 
@@ -347,6 +371,7 @@ impl State {
         if self.network != network {
             self.network = network;
             self.since = at;
+            self.changes = self.changes.saturating_add(1);
         }
     }
 

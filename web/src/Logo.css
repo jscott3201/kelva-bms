@@ -1,0 +1,17 @@
+/* The smallest height the logo may have is 20 px. */
+.kelva-logo {
+  display: block;
+  /* In a full row it would shrink below that. */
+  flex: none;
+  width: auto;
+  height: 24px;
+}
+
+.kelva-logo__ink {
+  fill: currentColor;
+}
+
+/* Signal blue on a light ground, until the theme's tokens are in the workspace (AIO-739). */
+.kelva-logo__chevron {
+  fill: var(--primary, #1d5aa6);
+}

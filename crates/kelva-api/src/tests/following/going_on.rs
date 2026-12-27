@@ -7,7 +7,6 @@ use serde_json::json;
 
 use super::until_open;
 use crate::limits::Limits;
-use crate::place::newest;
 use crate::tests::support::*;
 
 /// The numbers of the events that come after the first snapshot, as long as there are any.
@@ -67,6 +66,28 @@ async fn one_that_comes_back_misses_no_event_and_gets_none_twice() {
     until_gone(&api, follower).await;
     let mut follower = Follower::open(&mut api, Some(&last_id)).await;
     assert_eq!(missed(&mut follower).await, [] as [u64; 0]);
+}
+
+/// The API ends in the middle of the stream, and things go on before the next one is there.
+#[tokio::test(start_paused = true)]
+async fn one_that_comes_back_to_the_next_api_misses_no_event_and_gets_none_twice() {
+    let mut site = Site::new();
+    site.until_clear();
+    let mut api = Api::new(&site);
+    let mut follower = Follower::open(&mut api, None).await;
+    follower.expect("snapshot").await;
+    let last_id = follower.last_id.clone().unwrap();
+    drop(api);
+    while follower.next().await.is_some() {}
+    site.until_fault();
+
+    let mut api = Api::new(&site);
+    let ids = ids(&mut api).await;
+    let got_before = 1 + ids.iter().position(|id| *id == last_id).unwrap();
+    let expected: Vec<u64> = (got_before as u64 + 1..=ids.len() as u64).collect();
+    assert!(!expected.is_empty());
+    let mut follower = Follower::open(&mut api, Some(&last_id)).await;
+    assert_eq!(missed(&mut follower).await, expected);
 }
 
 async fn until_gone(api: &Api, follower: Follower) {
@@ -174,7 +195,7 @@ async fn one_that_begins_with_now_gets_an_event_that_the_node_has_not_noticed_ye
 
 /// A site with more events than the buffers of a connection hold, and how many they are.
 pub(super) fn with_many_events() -> (Site, u64) {
-    let mut site = Site::new();
+    let mut site = Site::with_the_event_of_another_fan();
     // Each of these frames says something else than the one before.
     for number in 0..230 {
         site.take(COMMAND, Value::Boolean(false));
@@ -185,9 +206,15 @@ pub(super) fn with_many_events() -> (Site, u64) {
         }
         site.frame_as_is();
     }
-    let count = newest(&site.reader()).unwrap();
+    let count = site.reader().newest().unwrap();
     assert!(count > 200, "{count}");
     (site, count)
+}
+
+/// The numbers of the events of that site up to `last`. The recorder of the other fan was stopped in order after the first
+/// one, and that entry is no event.
+pub(super) fn events_up_to(last: u64) -> impl Iterator<Item = u64> {
+    (1..=last).filter(|number| *number != 2)
 }
 
 #[tokio::test(start_paused = true)]
@@ -195,7 +222,7 @@ async fn many_events_come_page_by_page_and_all_of_them() {
     let (site, count) = with_many_events();
     let mut api = Api::new(&site);
     let mut follower = Follower::open(&mut api, Some("0")).await;
-    let all: Vec<u64> = (1..=count).collect();
+    let all: Vec<u64> = events_up_to(count).collect();
     assert_eq!(missed(&mut follower).await, all);
 }
 
@@ -272,6 +299,47 @@ async fn after_a_restart_the_last_event_of_before_is_not_shown_as_what_led_to_no
     assert_eq!(snapshot["last_events"], json!([]));
     let now = &snapshot["rules"][0]["now"];
     assert_eq!(now["because"]["code"], "no_frame_yet");
+}
+
+/// The recorder has an entry of its own for a stop in order, behind the last event.
+#[tokio::test(start_paused = true)]
+async fn one_that_comes_back_after_a_planned_restart_sees_nothing_of_the_entry_of_the_stop() {
+    let mut site = Site::new();
+    site.until_clear();
+    let before = Api::new(&site).get("/api/v0/events").await.json();
+    let last_id = ids(&mut Api::new(&site)).await.pop().unwrap();
+    let mut site = site.restart();
+    assert_eq!(site.last_entry(), 4);
+    let mut api = Api::new(&site);
+    let after = api.get("/api/v0/events").await.json();
+    for part in ["events", "newest", "more"] {
+        assert_eq!(after[part], before[part], "{part}");
+    }
+    let mut follower = Follower::open(&mut api, Some(&last_id)).await;
+    assert_eq!(missed(&mut follower).await, [] as [u64; 0]);
+    until_gone(&api, follower).await;
+    site.until_clear();
+    let mut follower = Follower::open(&mut api, Some(&last_id)).await;
+    assert_eq!(missed(&mut follower).await, [5, 6, 7]);
+}
+
+/// As when another program holds the store while the node starts. Then nobody knows which session it is, but no event in
+/// the store is of it.
+#[tokio::test(start_paused = true)]
+async fn while_the_session_is_not_known_no_event_is_shown_as_what_led_to_now() {
+    let mut site = Site::new();
+    site.until_clear();
+    site.until_fault();
+    site.refuse_the_next_recorder();
+    let site = site.restart();
+    assert_eq!(site.status().session, None);
+    let mut api = Api::new(&site);
+    let page = api.get("/api/v0/events").await.json();
+    assert_eq!(page["rules"][0]["session"], json!(null));
+    let mut follower = Follower::open(&mut api, None).await;
+    let snapshot = follower.expect("snapshot").await;
+    assert_eq!(snapshot["last_events"], json!([]));
+    assert_eq!(snapshot["newest"], 4);
 }
 
 #[tokio::test(start_paused = true)]

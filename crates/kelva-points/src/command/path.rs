@@ -7,21 +7,28 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::convert::Infallible;
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
+use kelva_base::clock::trust::BootWait;
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
-use kelva_base::id::PointId;
+use kelva_base::id::{ClaimId, PointId};
 use kelva_base::store::Store;
-use kelva_drivers::contract::{Levels, NotSent, ReleaseOrder, WriteBlocked, WriteHalf, WritePlace};
+use kelva_base::supervision::{Calls, Heartbeat, Pass};
+use kelva_drivers::contract::{
+    Levels, NotSent, Pending, ReleaseOrder, WriteBlocked, WriteHalf, WritePlace,
+};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
+use tracing::{info, warn};
 
 use self::releasing::First;
 use super::claim::{Claim, Hold, Orphan, Outcome, Sent};
-use super::handle::{Commands, Order, Release};
+use super::handle::{Asked, LossRefused, NodeCommands, Order, Release};
 use super::held::{Held, Step};
 use super::ledger::{Ledger, to_the_microsecond};
 use super::level::LevelTable;
+use super::loopback::is_on_loopback;
 use super::settings::{Boot, CommandSettings, StartRefused};
 use super::verdict::held_by;
 use crate::point::{Accepts, Point};
@@ -46,6 +53,23 @@ const LONGEST_WAIT_WHILE_LOST: Duration = Duration::from_secs(5 * 60);
 /// After this time an end that was not brought about is marked for a person. The tries go on.
 const ABANDONED_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How long an end that is not tried goes before the node stores how long it has been under way, for that alone.
+/// Each try stores it as well, and comes sooner while the device can be asked. So a start in another run of the
+/// boot clock loses about this much of it, beside the time that the machine was off: this and one step of the
+/// path, which may sit in a call to a device, and more while the disk fails, since nothing is stored then. The
+/// count adds no change of the ledger to the tries, and none to an end that is marked already.
+const COUNT_EVERY: Duration = LONGEST_WAIT_WHILE_LOST.saturating_mul(2);
+
+/// How long this path waits for the clock after a restart of the machine when nobody says that the wait is over. The clock's
+/// own wait ends after two minutes, but only what looks at the clock can say so, and nothing watches that. Without a limit
+/// here a claim would stay in force for as long as it hangs. It is far above the two minutes, so that it does not decide
+/// while the clock is looked at. Whoever makes those longer, or a setting, has to look at this one.
+///
+/// There is one exception: when the process stood still until the limit was over, this path can step before the next look
+/// at the clock, and then releases a claim that had time left, even if the time service has set the clock meanwhile. That
+/// stays as it is, because it is rare and errs towards a release.
+const LONGEST_WAIT_FOR_THE_CLOCK: Duration = Duration::from_secs(10 * 60);
+
 /// The most writes that wait, and the most releases. Each have a line of their own, so that no write takes the
 /// place of a release.
 const MOST_WAITING: usize = 64;
@@ -53,15 +77,16 @@ const MOST_WAITING: usize = 64;
 /// The one path by which the node changes anything on a device.
 ///
 /// It takes the write half of a driver **by value**. A driver has one, and nothing leads from any other
-/// half to it, so nobody else can write. What others have are [`Commands`].
+/// half to it, so nobody else can write. What others have are [`Commands`](super::Commands).
 ///
 /// It does one thing at a time: a request, or one read or release that is due. So two writes to one point
 /// keep their order, and nothing else of the node touches a slot between the read and the write of it. The
 /// regular reads of the driver go on beside it.
 ///
-/// Writes are carried out in the order in which they were asked for. A release does not wait for them: its end is
-/// decided and stored before the device is asked for anything new. [`Commands::release`] says what that means for
-/// a write to the same point.
+/// Writes are carried out in the order in which they were asked for, unless the part of the node that asked is over by
+/// then: [`Commands`](super::Commands) says what that is. A release does not wait for them: its end is
+/// decided and stored before the device is asked for anything new. [`release`](super::Commands::release) says what that
+/// means for a write to the same point.
 ///
 /// [`run`](Self::run) has to run for as long as the node does. **Without it no write ends in time**: treat
 /// its end as a failure of the node.
@@ -75,11 +100,15 @@ pub struct CommandPath {
     clock: Clock,
     table: LevelTable,
     boot: Boot,
+    /// When this path stops [waiting for the clock](LONGEST_WAIT_FOR_THE_CLOCK), whatever is said of it.
+    waits_until: MonotonicTime,
     /// The points that may be written, and those that have a claim from before.
     spots: BTreeMap<PointId, Spot>,
     ledger: Ledger,
     /// How long a write without an answer may still land, as the driver says.
     in_flight: Duration,
+    /// The calls that the driver makes for an order.
+    calls: Calls,
     /// How often the driver had lost a device when that was last looked at.
     losses: u64,
     orders: mpsc::Receiver<Order>,
@@ -130,7 +159,8 @@ struct Spot {
 /// Whether the device of a point can be asked for what its slots hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reach {
-    /// No: the driver does not run, or another device is in the place of the configured one.
+    /// No: the driver does not run, or another device is in the place of the configured one. Or the point has a
+    /// claim, and its device is not on loopback.
     Nothing,
     /// The driver counts it as lost. It may be there all the same, if it does not answer for the points that
     /// are collected. So a release is tried, now and then, and whoever only wants to look waits.
@@ -198,7 +228,9 @@ fn is_writable(point: &Point) -> bool {
 
 impl CommandPath {
     /// Opens the ledger in the node's `store`, and takes up every claim in it that is not over. The table is
-    /// made when it is not there. Nothing is sent before [`run`](Self::run).
+    /// made when it is not there. Nothing is sent before [`run`](Self::run), which marks `heartbeat`. The
+    /// [`NodeCommands`] are the node's own, and each part that commands has [its own](NodeCommands::for_part) from
+    /// them.
     ///
     /// It waits for the disk, and up to five seconds for another connection. Open one only for a store, and no
     /// second one after it in the same process.
@@ -206,14 +238,18 @@ impl CommandPath {
     /// # Errors
     ///
     /// [`StartRefused`]. A claim that cannot be read is no reason: every other one has to end in time. It is
-    /// [listed](Commands::unreadable_claims), and nothing is written to its point.
+    /// [listed](super::Commands::unreadable_claims), and nothing is written to its point.
     pub fn open(
         settings: CommandSettings,
         device: Box<dyn WriteHalf>,
         store: &Store,
         clock: Clock,
-    ) -> Result<(Self, Commands), StartRefused> {
-        let now = clock.now();
+        heartbeat: Heartbeat,
+    ) -> Result<(Self, NodeCommands), StartRefused> {
+        // The wait first, as in each step: when it is over, the reading is from after that.
+        let wait = settings.boot.clock.now().wait;
+        // The one answer for every claim. The clock may be synchronised while the ledger opens.
+        let now = settings.boot.clock.read(&clock);
         let mut spots = BTreeMap::new();
         for point in settings.allowed {
             if !is_writable(&point) {
@@ -222,32 +258,48 @@ impl CommandPath {
             match spots.entry(point.id) {
                 Entry::Occupied(_) => return Err(StartRefused::AllowedTwice(point.id)),
                 Entry::Vacant(spot) => {
-                    spot.insert(Spot::new(Some(point), None, now.monotonic()));
+                    spot.insert(Spot::new(Some(point), None, now.moment.monotonic()));
                 }
             }
         }
         let (mut ledger, open) =
-            Ledger::open(store, clock.clone()).map_err(StartRefused::Ledger)?;
+            Ledger::open(store, clock.clone(), heartbeat).map_err(StartRefused::Ledger)?;
         let in_flight = device.in_flight();
         for (claim, earlier) in open {
             let point = claim.point;
-            let held = Held::resumed(claim, earlier, &settings.boot, in_flight, now);
+            let held = Held::resumed(claim, earlier, &settings.boot.id, in_flight, now, wait);
             ledger.keep(vec![held.claim.clone()]);
             let spot = spots.entry(point);
-            let spot = spot.or_insert_with(|| Spot::new(None, None, now.monotonic()));
+            let spot = spot.or_insert_with(|| Spot::new(None, None, now.moment.monotonic()));
             spot.held = Some(held);
         }
-        ledger.view().expect_orphans(spots.keys().copied());
+        let held = spots.values().filter_map(|spot| spot.held.as_ref());
+        let claims = held.filter(|held| held.is_itself_undecided()).count();
+        if claims > 0 {
+            info!(
+                claims,
+                "claims from before the machine started wait until its clock is known"
+            );
+        }
+        let view = ledger.view();
+        view.expect_orphans(spots.keys().copied());
+        let reader = view.reader();
+        let reader = reader.map_err(|error| StartRefused::Ledger(error.into()))?;
         let (sender, orders) = mpsc::channel(MOST_WAITING);
         let (releaser, releases) = mpsc::channel(MOST_WAITING);
-        let commands = Commands::new(sender, releaser, ledger.view());
+        let commands = NodeCommands::new(sender, releaser, view, Arc::new(reader));
         let path = Self {
             losses: device.losses(),
             in_flight,
+            calls: device.calls(),
             device,
             clock,
             table: settings.table,
             boot: settings.boot,
+            waits_until: now
+                .moment
+                .monotonic()
+                .saturating_add(LONGEST_WAIT_FOR_THE_CLOCK),
             spots,
             ledger,
             orders,
@@ -260,7 +312,7 @@ impl CommandPath {
     }
 
     /// Works until it is dropped: it ends what is due, looks at what is in force, and carries out what
-    /// [`Commands`] ask for.
+    /// [`Commands`](super::Commands) ask for.
     pub async fn run(mut self) -> Infallible {
         // Nobody can ask any more when a line is closed. What is in force still has to end.
         let (mut are_orders_open, mut are_releases_open) = (true, true);
@@ -290,6 +342,15 @@ impl CommandPath {
                 self.step().await;
             }
             if let Some(order) = order.or_else(|| self.orders.try_recv().ok()) {
+                // Each write waits long for a store that is busy or slow. So the ends that are due go before it, for as
+                // long as the ledger rests now: a second and a step at most. A step may begin another rest, which is for
+                // the ends after this write.
+                let rest = self.ledger.rests_until();
+                while rest.is_some_and(|until| self.clock.now().monotonic() < until)
+                    && self.is_an_end_due()
+                {
+                    self.step().await;
+                }
                 self.carry_out(order).await;
             }
             self.step().await;
@@ -298,9 +359,15 @@ impl CommandPath {
 
     /// Does what is due at this moment: every end is decided, and one slot is read or released.
     async fn step(&mut self) {
+        // First, so that the time of a claim is over in this very step if it is.
+        self.judge_what_waited().await;
         let now = self.clock.now();
         self.notice_losses(now).await;
         self.end_what_is_over(now).await;
+        // Not before that: what a write has just waited for the store, an end that came meanwhile has waited too.
+        if !self.is_an_end_due() {
+            self.ledger.no_end_waits();
+        }
         self.ledger.retry().await;
         self.decide_releases().await;
         if let Some((had, point)) = self.due(self.clock.now().monotonic()) {
@@ -354,6 +421,12 @@ impl CommandPath {
         longest.map(|(_, point)| point)
     }
 
+    /// Whether the slot of a claim that is to end can be released now, or somebody waits for the first try of that.
+    fn is_an_end_due(&self) -> bool {
+        let now = self.clock.now().monotonic();
+        self.first.is_some() || self.longest_due(true, now).is_some()
+    }
+
     fn reach(&self, point: PointId) -> Reach {
         let Ok(place) = self.place(point) else {
             return Reach::Nothing;
@@ -361,11 +434,42 @@ impl CommandPath {
         if self.device.may_release(&place).is_err() {
             return Reach::Nothing;
         }
+        // The node writes to devices on loopback alone, so the slots of one at another address say nothing of the
+        // claim. A point without a claim is only read, wherever its device is.
+        if self.has_claim(point) && !self.is_on_loopback(&place) {
+            return Reach::Nothing;
+        }
         match self.device.may_write(place.device) {
             Err(WriteBlocked::DeviceLost(_)) => Reach::Lost,
             // That nothing may be written for another reason does not matter here.
             _ => Reach::There,
         }
+    }
+
+    fn has_claim(&self, point: PointId) -> bool {
+        self.spots
+            .get(&point)
+            .is_some_and(|spot| spot.held.is_some())
+    }
+
+    fn is_on_loopback(&self, place: &WritePlace) -> bool {
+        is_on_loopback(self.device.address_of(place.device).as_ref())
+    }
+
+    /// The claims that this path can neither look at nor end, because their device is not on the loopback interface
+    /// now, each with its point. They stay open, and are to end when their time comes, until the node starts with
+    /// the device on loopback again. A claim whose device changed its instance together with its address is not among
+    /// them, because its place has no name any more: only the node's line on a claim from before this start names it.
+    ///
+    /// Read it before [`run`](Self::run). The driver never changes where a device is.
+    #[must_use]
+    pub fn claims_off_loopback(&self) -> Vec<(ClaimId, PointId)> {
+        let claims = self.spots.iter().filter_map(|(point, spot)| {
+            let place = self.place(*point).ok()?;
+            let claim = spot.held.as_ref()?.claim.id;
+            (!self.is_on_loopback(&place)).then_some((claim, *point))
+        });
+        claims.collect()
     }
 
     /// Puts every claim in doubt when the driver has lost a device since the last time, or cannot ask it now.
@@ -396,7 +500,46 @@ impl CommandPath {
         self.record(changed).await;
     }
 
-    /// Decides every end whose time has come. This alone ends a claim by time, and by the boot clock alone.
+    /// Decides how long each claim from before a restart of the machine still lasts, as soon as the node does not wait
+    /// for its clock any more. Until then such a claim has no end by time, and **nothing is written to its slot for the
+    /// sake of time**. The wait ends in any case: this path goes on without the clock when it has waited for
+    /// [too long](LONGEST_WAIT_FOR_THE_CLOCK).
+    ///
+    /// All of them are judged by one reading, which is taken after the answer about the wait, and stored in one change. The
+    /// same reading says whether this path has waited for too long. Such a clock is not trusted, unless that has come since
+    /// the answer. Each step asks for the answer, since nobody tells the path when it comes.
+    async fn judge_what_waited(&mut self) {
+        let mut held = self.spots.values().filter_map(|spot| spot.held.as_ref());
+        if !held.any(Held::is_undecided) {
+            return;
+        }
+        let is_waiting = self.boot.clock.now().wait == BootWait::Waiting;
+        let now = self.boot.clock.read(&self.clock);
+        if is_waiting {
+            if now.moment.monotonic() < self.waits_until {
+                return;
+            }
+            warn!(
+                waited_s = LONGEST_WAIT_FOR_THE_CLOCK.as_secs(),
+                "claims from before the machine started wait no longer, because the wait for the clock does not end"
+            );
+        }
+        let mut changed = Vec::new();
+        for spot in self.spots.values_mut() {
+            let was_to_end = spot.is_to_end();
+            if let Some(held) = &mut spot.held {
+                changed.extend(held.judge(now));
+            }
+            if spot.is_to_end() && !was_to_end {
+                spot.hurry(now.moment.monotonic());
+            }
+        }
+        self.record(changed).await;
+    }
+
+    /// Decides every end whose time has come. This alone ends a claim by time, and by the boot clock alone. It
+    /// also marks an end that has been under way for a day, and stores how long one has been that nothing else
+    /// stored for a while.
     async fn end_what_is_over(&mut self, now: Moment) {
         let mut changed = Vec::new();
         for spot in self.spots.values_mut() {
@@ -404,7 +547,9 @@ impl CommandPath {
                 continue;
             };
             let is_expired = held.expire(now);
-            if is_expired || held.abandon(ABANDONED_AFTER, now.monotonic()) {
+            let is_marked = held.abandon(ABANDONED_AFTER, now.monotonic());
+            let is_counted = held.count_after(COUNT_EVERY, now.monotonic());
+            if is_expired || is_marked || is_counted {
                 changed.push(held.claim.clone());
             }
             if is_expired {
@@ -416,6 +561,9 @@ impl CommandPath {
 
     async fn record(&mut self, claims: Vec<Claim>) {
         if !claims.is_empty() {
+            if self.is_an_end_due() {
+                self.ledger.ends_wait();
+            }
             self.ledger.record(claims).await;
         }
     }
@@ -448,7 +596,7 @@ impl CommandPath {
     /// Reads the slots of `point`, and takes what that means for its claim.
     async fn look(&mut self, point: PointId) {
         let levels = match self.place(point) {
-            Ok(place) => self.device.inspect(place).await,
+            Ok(place) => self.answer(self.device.inspect(place)).await,
             Err(error) => Err(error),
         };
         let now = self.clock.now();
@@ -485,6 +633,8 @@ impl CommandPath {
         let Some(held) = &mut spot.held else {
             return;
         };
+        // The try is stored with how long the end has been under way.
+        held.count(now.monotonic());
         let claim = &mut held.claim;
         let was = claim.release.sent;
         claim.release_tries = claim.release_tries.saturating_add(1);
@@ -499,9 +649,9 @@ impl CommandPath {
             ours: held.ours(),
         };
         let claim = held.claim.clone();
-        self.ledger.record(vec![claim]).await;
+        self.record(vec![claim]).await;
         self.decide_releases().await;
-        let result = self.device.release(order).await;
+        let result = self.answer(self.device.release(order)).await;
 
         let now = self.clock.now();
         let Some(held) = self.take_held(point) else {
@@ -514,6 +664,13 @@ impl CommandPath {
         let levels = levels.cloned();
         let step = held.released(result, was, self.in_flight, now);
         self.take(point, step, levels.as_ref(), now).await;
+    }
+
+    /// Waits for what the driver says to an order, or to a look. It shows that the path is alive for as long as each call
+    /// that the driver makes for that keeps to its limit.
+    async fn answer<T>(&mut self, order: Pending<'static, T>) -> T {
+        let heartbeat = &self.ledger.heartbeat;
+        heartbeat.while_calling(&self.calls, order).await
     }
 
     /// Takes the claim on `point` out, for what the device has just said of it.
@@ -586,15 +743,31 @@ impl CommandPath {
         orphans.collect()
     }
 
+    /// Carries out one order to its end, unless the part of the node that asked is over.
+    ///
+    /// **Here and nowhere else is that looked at**, once for each order and before anything of it is looked up. An order
+    /// may have waited for long, so the look does not come when it is asked for or taken from the line. What passes here
+    /// has begun, and nothing refuses it half way because the part ends meanwhile. A release does not come here.
     async fn carry_out(&mut self, order: Order) {
+        let may_begin = order.pass.as_ref().is_none_or(Pass::is_good);
         // Whoever asked may be gone. What was asked is done all the same.
-        match order {
-            Order::Write(request, answer) => {
-                let _ = answer.send(self.write(*request).await);
+        match order.what {
+            Asked::Write(request, answer) => {
+                let told = if may_begin {
+                    self.write(*request).await
+                } else {
+                    self.part_has_ended(&request).await
+                };
+                let _ = answer.send(told);
             }
-            Order::TimeWasLost(length, answer) => {
-                self.shorten(length).await;
-                let _ = answer.send(());
+            Asked::TimeWasLost(length, answer) => {
+                let told = if may_begin {
+                    self.shorten(length).await;
+                    Ok(())
+                } else {
+                    Err(LossRefused::PartEnded)
+                };
+                let _ = answer.send(told);
             }
         }
     }

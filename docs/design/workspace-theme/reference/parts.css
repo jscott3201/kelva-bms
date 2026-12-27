@@ -432,3 +432,18 @@ body { margin: 0; font-family: var(--font-sans); font-size: 14px; line-height: 2
 .kv-icons__cell span { font-family: var(--font-mono); font-size: 11px; color: var(--muted-foreground); text-align: center; word-break: break-word; }
 .kv-report__head + .kv-report__table { margin-top: 0; border-top: 0; }
 
+/* Shared graph canvas (graph-views.md): mode line, origin, status line, diff marks, the path that drove a fault, frames */
+.kv-canvas__mode { position: absolute; top: var(--space-2); right: var(--space-3); font-size: 11px; color: var(--muted-foreground); }
+.kv-blk__origin { font-family: var(--font-sans); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 4px; margin-right: 4px; }
+.kv-blk__status { display: flex; gap: var(--space-1); align-items: center; padding: 4px var(--space-3); border-top: 1px solid var(--border); font-size: 11px; color: var(--muted-foreground); }
+.kv-blk__diff { margin-left: var(--space-2); font-weight: 400; font-size: 11px; color: var(--muted-foreground); }
+.kv-blk--added { border-style: solid; border-width: 2px; }
+.kv-blk--removed { border-style: dashed; opacity: 0.7; }
+.kv-blk--retuned { border-width: 2px; }
+.kv-blk--path { border-color: var(--danger); border-width: 2px; }
+.kv-edge--path { stroke: var(--danger); stroke-width: 2.5; }
+.kv-edge--substituted { stroke-dasharray: 1 3; }
+.kv-frame { position: absolute; border: 1px dashed var(--flow-node-border); border-radius: var(--radius-lg); }
+.kv-frame--folded { border-style: solid; background: var(--flow-node); }
+.kv-frame__name { position: absolute; top: -18px; left: 0; font-size: 11px; font-weight: 600; color: var(--muted-foreground); }
+.kv-frame__note { position: absolute; bottom: 4px; left: 8px; font-size: 11px; color: var(--muted-foreground); }

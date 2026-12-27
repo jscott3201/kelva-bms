@@ -1,0 +1,119 @@
+{
+  "licence": "MIT OR Apache-2.0",
+  "symbols_drawn_by": "design lead",
+  "limits": {
+    "stray_mm": 2,
+    "stray_share": 0.004,
+    "piece_triangles": 3000,
+    "kit_triangles": 60000,
+    "kit_kb": 300
+  },
+  "pieces": {
+    "chiller_shells": {
+      "source": "chiller_shells",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [2860, 1573, 868],
+      "bodies": 2
+    },
+    "chiller_tubes": {
+      "source": "chiller_tubes",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [1500, 524, 454],
+      "bodies": 49
+    },
+    "chiller_water_boxes": {
+      "source": "chiller_water_boxes",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [3440, 1577, 807],
+      "bodies": 4
+    },
+    "chiller_compressor": {
+      "source": "chiller_compressor",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [1206, 773, 960]
+    },
+    "chiller_impeller": {
+      "source": "chiller_impeller",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [144, 502, 502],
+      "moves": {
+        "turns": "x"
+      }
+    },
+    "chiller_pipes": {
+      "source": "chiller_pipes",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [1416, 1232, 1648],
+      "bodies": 3
+    },
+    "chiller_panel": {
+      "source": "chiller_panel",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [620, 396, 860]
+    },
+    "tower_basin": {
+      "source": "tower_basin",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [3700, 2472, 584]
+    },
+    "tower_casing": {
+      "source": "tower_casing",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [3640, 2255, 2580]
+    },
+    "tower_fill": {
+      "source": "tower_fill",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [3460, 1930, 2260],
+      "bodies": 4
+    },
+    "tower_louvres": {
+      "source": "tower_louvres",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [3538, 2040, 2280],
+      "bodies": 2
+    },
+    "tower_water_pipe": {
+      "source": "tower_water_pipe",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [2758, 832, 2949]
+    },
+    "tower_rail": {
+      "source": "tower_rail",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [3650, 2385, 4010],
+      "bodies": 2
+    },
+    "tower_fan_ring": {
+      "source": "tower_fan_ring",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [2200, 2200, 550]
+    },
+    "tower_fan_blade": {
+      "source": "tower_fan_blade",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [1780, 1678, 200],
+      "moves": {
+        "turns": "z"
+      }
+    },
+    "tower_fan_drive": {
+      "source": "tower_fan_drive",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [1800, 560, 850],
+      "bodies": 2
+    },
+    "basin_heater_element": {
+      "source": "basin_heater_element",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [914, 178, 148],
+      "bodies": 3
+    },
+    "basin_heater_head": {
+      "source": "basin_heater_head",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [856, 290, 295],
+      "bodies": 2
+    }
+  }
+}

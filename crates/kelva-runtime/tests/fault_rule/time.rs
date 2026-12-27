@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use kelva_runtime::continuity::Reason;
 use kelva_runtime::frame::{Answer, Frame, RunStart};
 
 use crate::support::{CLEAR, COMMAND, Fan, PERIOD, RESTARTED, STATUS, is_on, start};
@@ -91,7 +90,7 @@ fn a_frame_more_than_a_quarter_of_the_period_late_counts_for_no_tick() {
     fan.clock.advance(late_by);
     let late = frame_now(&mut fan, true, true);
     assert_eq!((late.number, late.run.number, late.skipped), (0, 2, 0));
-    assert_eq!(late.run.cause, RunStart::NotContinuous(Reason::Unplaced));
+    assert_eq!(late.run.cause, RunStart::FrameLate);
     assert_eq!((late.engine_time, &late.answer), (late_by, &RESTARTED));
     assert_eq!(late.outputs.len(), 3);
     assert_eq!((late.run.origin, late.run.began), (late.due, late.read_at));
@@ -100,7 +99,8 @@ fn a_frame_more_than_a_quarter_of_the_period_late_counts_for_no_tick() {
     fan.clock.advance(PERIOD - late_by);
     let next = frame_now(&mut fan, true, true);
     assert_eq!((next.number, next.run.number, next.skipped), (0, 3, 0));
-    assert_eq!(next.run.cause, RunStart::NotContinuous(Reason::Missed));
+    // No instant was missed. The host starts fresh because the frame before was late.
+    assert_eq!(next.run.cause, RunStart::FrameLate);
     assert_eq!(
         (next.engine_time, next.late_by()),
         (Duration::ZERO, Duration::ZERO)
@@ -118,7 +118,7 @@ fn a_thread_held_up_before_it_copies_the_inputs_runs_a_late_frame() {
     let late = fan.step_held_up(held_up, true, false);
     assert_eq!((late.late_by(), late.read_at), (held_up, fan.now()));
     assert_eq!((late.number, late.engine_time), (0, held_up));
-    assert_eq!(late.run.cause, RunStart::NotContinuous(Reason::Unplaced));
+    assert_eq!(late.run.cause, RunStart::FrameLate);
     assert_eq!((&late.answer, late.continuous), (&RESTARTED, false));
 
     // So the 15 s count from the next tick, and not from the one that the thread looked at.
@@ -142,23 +142,27 @@ fn a_thread_held_up_for_no_more_than_a_quarter_of_the_period_is_on_time() {
 #[test]
 fn a_thread_held_up_into_a_later_tick_runs_a_late_frame_and_goes_on_from_that_tick() {
     let ms = Duration::from_millis;
-    // How long it is held up, the frames that it misses altogether, and how late the next then is.
-    for (held_up, missed, next_late_by) in [
-        (ms(5_000), 0, ms(0)),
-        (ms(5_500), 0, ms(500)),
-        (ms(16_000), 2, ms(1_000)),
+    let (late, missed) = (RunStart::FrameLate, RunStart::FrameMissed);
+    // How long it is held up, the frames that it misses altogether, how late the next then is, and why that
+    // one starts fresh.
+    for (held_up, skipped, next_late_by, cause) in [
+        (ms(5_000), 0, ms(0), late),
+        (ms(5_500), 0, ms(500), late),
+        (ms(16_000), 2, ms(1_000), missed),
     ] {
         let mut fan = Fan::new();
         fan.until_clear();
-        let late = fan.step_held_up(held_up, true, true);
-        assert_eq!((late.late_by(), late.engine_time), (held_up, held_up));
-        assert_eq!((&late.answer, late.continuous), (&RESTARTED, false));
+        let frame = fan.step_held_up(held_up, true, true);
+        assert_eq!((frame.late_by(), frame.engine_time), (held_up, held_up));
+        assert_eq!((&frame.answer, frame.continuous), (&RESTARTED, false));
+        assert_eq!((frame.run.number, frame.run.cause), (2, late));
 
         assert!(fan.instance.next_due() <= fan.now().monotonic());
         let next = fan.step().unwrap();
-        assert_eq!((next.skipped, next.late_by()), (missed, next_late_by));
+        assert_eq!((next.skipped, next.late_by()), (skipped, next_late_by));
         assert_eq!((next.number, next.engine_time), (0, Duration::ZERO));
         assert_eq!((next.run.number, next.continuous), (3, true));
+        assert_eq!(next.run.cause, cause);
         assert_eq!(next.answer, RESTARTED);
         assert_eq!(fan.step(), None);
     }
@@ -177,7 +181,9 @@ fn a_mismatch_first_seen_in_a_late_frame_is_proven_from_the_next_tick_on() {
     fan.clock.advance(PERIOD - late_by);
     let on_time = fan.frame(true, false);
     assert_eq!((on_time.number, on_time.engine_time), (0, Duration::ZERO));
+    // The engine's tracker finds nothing lost since the late frame. The host starts fresh all the same.
     assert_eq!(on_time.run.number, first.run.number + 1);
+    assert_eq!(on_time.run.cause, RunStart::FrameLate);
     assert_eq!(on_time.answer, RESTARTED);
     assert_eq!(fan.answers(2, true, false), [RESTARTED, RESTARTED]);
     let fault = fan.frame(true, false);
@@ -213,7 +219,7 @@ fn after_a_missed_frame_the_rule_is_fresh_and_its_run_says_why() {
     // Nothing came before it in its run.
     assert_eq!((at_15.continuous, at_15.skipped), (true, 1));
     assert_eq!((at_15.number, at_15.engine_time), (0, Duration::ZERO));
-    assert_eq!(at_15.run.cause, RunStart::NotContinuous(Reason::Missed));
+    assert_eq!(at_15.run.cause, RunStart::FrameMissed);
 
     let at_20 = fan.frame(true, true);
     assert_eq!(at_20.due, first_due.saturating_add(PERIOD * 4));

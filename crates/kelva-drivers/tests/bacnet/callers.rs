@@ -1,6 +1,8 @@
 //! Callers that take long, or make a call and never come back for its answer. None of them stops the
 //! regular reads.
 
+use std::future::poll_fn;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -9,6 +11,7 @@ use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
     CallError, Cause, DeviceState, NetworkState, Operation, Outcome, ScanScope,
 };
+use tokio::runtime::{Builder, Runtime};
 use tokio::time::timeout;
 
 use crate::support::{Bench, POLL, READ, SECOND, device_id, person, point, samples, waiting};
@@ -120,6 +123,34 @@ async fn a_device_that_is_back_during_a_long_call_keeps_its_link_and_its_callers
     bench.pass(30 * SECOND).await;
     assert!(scan.await.unwrap().is_ok());
     assert_eq!(bench.read.health().reopened, reopened);
+}
+
+/// Polls `call` as a task of `caller` does.
+async fn polled_on<F: Future + Unpin>(caller: &Runtime, mut call: F) -> F::Output {
+    let polled = poll_fn(|context| {
+        let _is_there = caller.enter();
+        Pin::new(&mut call).poll(context)
+    });
+    let ended = timeout(10 * SECOND, polled).await;
+    ended.expect("the call runs without the runtime of its caller")
+}
+
+/// A service has a runtime of its own, and that may freeze while the call has the turn of the device. Nobody runs anything
+/// on the one of the caller here.
+#[tokio::test(start_paused = true)]
+async fn a_call_runs_with_the_driver_and_not_on_the_runtime_of_its_caller() {
+    let (bench, _device) = Bench::with_device().await;
+    let _updates = bench.watch(&READ);
+    bench.settle().await;
+    let caller = Builder::new_current_thread().build().unwrap();
+    let points = [point(1)];
+    let read = bench.read.read_now(&points, person());
+    assert!(polled_on(&caller, read).await.is_ok());
+    let inventory = bench.read.inventory(device_id(), person());
+    assert!(polled_on(&caller, inventory).await.is_ok());
+    let scan = bench.read.scan(everything(), person());
+    assert!(polled_on(&caller, scan).await.is_ok());
+    caller.shutdown_background();
 }
 
 #[tokio::test(start_paused = true)]

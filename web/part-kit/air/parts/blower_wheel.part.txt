@@ -1,0 +1,19 @@
+partdown 2
+part "Blower wheel" {
+  // A forward curved wheel with an inlet on each side. The shaft is the Y axis.
+  material "1018 steel"
+  color "#7f93a3"
+  param wide: length = 236 in 100..460 "Width"
+  param blades: count = 30 in 20..48 "Blades"
+  // rough: fewer and thicker blades than a real wheel.
+  sketch blade_plan on xz { set = spin(polygon([[98, 2], [110, 2], [120, -9], [117, -12], [109, -1], [98, -1]]), count: blades) }
+  blade_set = extrude(blade_plan, wide, both: true)
+  sketch end_plan on xz(wide / 2 - 8) { ring = circle(d: 244) - circle(d: 202) }
+  near_ring = extrude(end_plan, 8)
+  sketch far_plan on xz(-wide / 2) { ring = circle(d: 244) - circle(d: 202) }
+  far_ring = extrude(far_plan, 8)
+  sketch mid_plan on xz { disc = circle(d: 236) }
+  disc = extrude(mid_plan, 6, both: true)
+  sketch hub_plan on xz { hub = circle(d: 50) }
+  hub = extrude(hub_plan, 70, both: true)
+}

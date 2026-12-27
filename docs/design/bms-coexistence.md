@@ -2,7 +2,7 @@
 
 Exported on 2026-12-19 from the accepted note. This file is now the source: amend it by pull request. Diagrams were not exported; a line in italics marks where each one stands in the original.
 
-Accepted by the owner on 2026-12-19 as the baseline for running beside a building management system (BMS), with all five owner decisions answered. Design only: nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source.
+Accepted by the owner on 2026-12-19 as the baseline for running beside a building management system (BMS), with all five owner decisions answered. Design only: nothing here is built or measured. Amended on 2026-12-19 with the corrections of the cross-feature reviews; the section “Amendments after the cross-feature reviews” lists each change and its source. Amended on 2026-12-21 after the priority array cross-note pass (Rule 2, steps 5 and 6).
 
 “The BMS” in this note is the building management system of the site, whatever the product, as long as it is compatible with BACnet or Haystack. “The studied BMS” is the one product whose documents and bench record this note draws on; “The studied BMS and its versions” names it. What the note says of the studied BMS is not known to hold for another product.
 
@@ -12,7 +12,7 @@ The site already runs a BMS. The node stays outside it and treats it as three th
 
 1. **Read controllers directly, read the BMS for the rest.** This is already decided (AIO-8). The BMS’s BACnet export works on day one because it is an ordinary BACnet device. The Haystack path is added for what the export cannot give: the whole BMS without export engineering, tags, site and equipment references, and history.
 2. **One automation owner per piece of equipment.** Each unit carries a recorded owner: the BMS, the node, or nobody. The node refuses to activate a sequence on equipment the BMS still owns. Ownership moves by a named person, one unit at a time.
-3. **Survey before the level table is confirmed.** At a site with a BMS the node reads the priority arrays of commandable points before any write is allowed, shows which slots other writers already use, and refuses a level table that shares a slot with one of them.
+3. **Survey before the level table is confirmed.** At a site with a BMS the node reads the priority arrays of commandable points before any write is allowed, shows which slots other writers already use, and refuses a level table that shares a slot with one of them. A slot a field schedule writes is refused per point, not for the whole table.
 4. **The BMS is evidence, never authority, for the site model.** Its names, tags and references arrive as proposed facts with the BMS as their source. People accept them, as the site model note requires.
 5. **Histories are copied once, alarms are not copied.** The node backfills history from the BMS at import and then collects directly. Each system keeps its own alarms and the site chooses which one notifies people.
 6. **BACnet is the durable path.** The Haystack path may be missing. Not every BMS serves Haystack, and the studied BMS does it with a separate module that its next major version loads only if it is signed. Nothing the node needs for control may depend on it.
@@ -30,7 +30,7 @@ This note adds to the accepted notes and does not reopen them.
 | At a site with a BMS the node talks to controllers directly; the BMS is used only for what the node cannot reach directly | [Driver binding](driver-binding.md) (AIO-8) |
 | MS/TP is reached only through BACnet routers; the node does not join trunks | Driver binding |
 | The node collects only enabled points, and serves only a minimal BACnet Device object | Driver binding |
-| Polite second client: paced requests, a subscription budget per device, scoped scans, no configuration writes, foreign device and not BBMD | Driver binding |
+| Polite second client: paced requests, a subscription budget per device, scoped scans, no configuration writes except by a person's device action or engineering write, each off unless enabled for that device, foreign device and not BBMD | Driver binding |
 | Seven named command levels mirror to their own BACnet slots; the shipped table (7, 8, 10, 12, 13, 14, 15) must be confirmed on site before any write | [Command authority](command-authority.md) (AIO-15) |
 | A slot changed by something else is rewritten only if it is empty; the node never fights | Command authority |
 | Every point needs a recorded on-site test write before automation or agents may command it | Command authority |
@@ -38,7 +38,7 @@ This note adds to the accepted notes and does not reopen them.
 | A sequence commands equipment only after a shadow run with a divergence report and promotion by a named person | [Sequence deployment](sequence-deployment.md) (AIO-31) |
 | Site model facts are proposed, then accepted by people; changes go through drafts and published revisions | [Site model](site-model.md) (AIO-9) |
 | The Haystack driver uses rusty-haystack core and client | Owner, 2026-12-19 |
-| The pilot building is needed only for the final run; earlier milestones run on simulators and bench gear | First release (AIO-20) |
+| No real building is needed for a release, v0.12 included: every milestone runs on simulators and bench gear | First release (AIO-20), as the owner changed it on 2026-12-23 (AIO-1137) |
 
 ## How the two systems connect
 
@@ -76,7 +76,7 @@ The export needs nothing new on the node, which is why it comes first. Three pro
 The Haystack path gives the whole BMS without export work, and it is the only path that carries tags and the point’s path inside the BMS. The bench record in rusty-haystack, made against the studied BMS, gives four facts that the driver must be able to handle.
 
 - **HTTP Basic only.** The studied BMS answered a Haystack SCRAM hello with a plain 401. There the node signs in with HTTP Basic as a dedicated read-only BMS user.
-- **Self-signed certificate.** The bench needed certificate checks turned off. The node should pin the BMS’s certificate instead: a person confirms the fingerprint once, and the driver refuses any other certificate. Turning checks off is not offered.
+- **Self-signed certificate.** The bench needed certificate checks turned off. The node should trust the BMS’s certificate by its key digest instead (a `kd_` row of purpose Haystack server, [certificates-and-keys.md](certificates-and-keys.md)): a person at the box confirms the fingerprint once, and the driver refuses any other certificate. Turning checks off is not offered.
 - **Ids follow the path.** Renaming or moving a component in the studied BMS changes its id. The node stores the id and the display name, and a missing id with a matching name becomes a proposed rematch.
 - **A BMS without tags still answers.** The Haystack module of the studied BMS serves every control point and history as a point record with current value and history tags. Site and equipment references exist only where the integrator added them.
 
@@ -105,7 +105,7 @@ Each piece of equipment in the site model carries an automation owner: **BMS**, 
 
 - The node refuses to activate a sequence, a schedule or an agent command on equipment owned by the BMS. Shadow runs and fault rules are unaffected, because they write nothing.
 - People’s commands from the node (the Operator and Emergency levels) are allowed on any point that passed its test write, whoever owns the automation.
-- Ownership moves by a named person with the command right, one unit at a time, and the change is recorded with its reason. An agent may propose a handover and cannot make one.
+- Ownership is a fact of the allow list, so moving it is an authority change: a named person with Administer access and a fresh sign-in ([settings-and-rights.md](settings-and-rights.md)), one unit at a time, with a reason that is recorded (design lead, 2026-12-22, AIO-907; it was the Publish right). An agent may propose a handover and cannot make one.
 - The owner is a fact in the command ledger’s allow list, so the check sits on the write path and cannot be skipped by a caller.
 
 ### Rule 2: survey the slots before confirming the level table
@@ -115,9 +115,11 @@ The level table already has to be confirmed on site before any write. At a site 
 1. With writes still off, the node reads the priority array of every enabled commandable point, paced like any other read.
 2. It shows, per network and per device, which slots hold a value, and where the device supports it, who wrote them (the per-slot source that RB-3123 adds).
 3. It lays the proposed level table over that picture and marks each conflict.
-4. A table that places a node level on a slot another writer uses on the same point is refused. Sharing a slot would make “release only if still ours” impossible to decide. The default priority table of the studied BMS likely uses priority 8, where the node’s default table may also sit; the survey refuses that table, so the site’s own table is set before option A. The clash is not verified and is checked on the BMS stand-in (AIO-144, AIO-150).
+4. A table that places a node level on a slot another writer uses on the same point is refused. Sharing a slot would make “release only if still ours” impossible to decide. The default priority table of the studied BMS likely uses priority 8, where the node’s default table may also sit; the survey refuses that table, so the site’s own table is set before option A. The clash is not verified and is checked on the BMS stand-in (AIO-144, AIO-150). A re-survey after the table is confirmed that finds another writer on a node level’s slot does not undo the confirmation: claims at that level are refused on that point alone, the point is listed for a person with the writer recorded, and the rest of the table stands, as for a field schedule in step 5.
+5. A slot that a field schedule writes (its references name the point and its Priority\_For\_Writing is the slot; schedules-calendars.md, “The slot a field schedule writes”) is not a table conflict. Claims at the level that maps to it are refused on that point alone, the point is listed for a person, and the rest of the table stands. The slot is that schedule’s: never an orphan, never offered for takeover and never counted as a manual override.
+6. **Proposing a shared point.** For a point on a virtual array (a BACnet property with no priority array, a Modbus register beside the BMS), the allow list proposes marking it shared when any of these holds: the survey or the watch before writes saw its value change with no node claim and no node write on its way; the BMS’s export or Haystack server offers the same source as a writable point; or a person declared the network shared with the BMS. The proposal names its evidence, and a person accepts or refuses it as a recorded configured value act (command-authority.md, “The relinquish default”). Nothing marks a point shared on its own. A point already on the allow list that shows an outside value later gets the same offer through the “outside override seen” event.
 
-The survey is repeated on request and after a BMS upgrade, and its result is kept with the confirmed table.
+The survey is repeated on request and after a BMS upgrade, and its result is kept with the confirmed table. A point whose survey shows another writer is recorded with that writer, so its slot is not an orphan at the next start-up.
 
 ### Rule 3: handing equipment from the BMS to the node
 
@@ -147,10 +149,10 @@ The owner decided on 2026-12-19 that the first release does not write through th
 
 ### What the node never does at a site with a BMS
 
-- It does not write priorities 1, 2 or 6, as everywhere.
+- It does not write slots 1, 2, 5, 6 or 16 from the site table, as everywhere; slot 5 is used only by the per-device Emergency rule (command-authority.md).
 - It does not relinquish, overwrite or clean up a slot it did not write, including stale BMS slots. It lists them.
 - It does not write through the BMS’s export or Haystack server in the first release.
-- It does not add itself to notification recipient lists, change COV increments, or send time synchronisation. The BMS stays the time master. Every device action (time synchronisation, reinitialise, acknowledge on the controller, a field schedule write) is off at a site with a BMS unless a person enables it for one device, and then goes through command authority as its own ledger entry (AIO-15).
+- It never changes a COV increment or sends time synchronisation by itself, and it adds itself to a controller's notification recipient list only through the alarm recipient entry device action. The BMS stays the time master. Every device action (time synchronisation, reinitialise, acknowledge on the controller, a field schedule write, the node's alarm recipient entry) is off at a site with a BMS unless a person enables it for one device, and then goes through command authority as its own ledger entry (AIO-15). An engineering write, which is how a person could change a COV increment, is off in the same way: an Administrator enables it for one device, and a person with the Engineering write right makes it in engineering mode ([remote-administration.md](remote-administration.md), “Toolbox engineering mode”).
 
 ## Importing points, tags and hierarchy
 
@@ -200,7 +202,7 @@ The [histories note](histories.md) (AIO-55) provides one import door with three 
 
 Each system keeps its own alarms. The node does not read, acknowledge or clear the BMS’s alarms, and the BMS does not see the node’s.
 
-- Controller alarms are read by the node with a paced event query. The node does not add itself as a notification recipient, because that is a configuration write. This matches the [alarms and events note](alarms-events.md) (AIO-10).
+- Controller alarms are read by the node with a paced event query. The node does not add itself as a notification recipient unless a person enables the alarm recipient entry device action for that controller, which changes only the node's own entry ([remote-administration.md](remote-administration.md), engineering mode item 7). This matches the [alarms and events note](alarms-events.md) (AIO-10).
 - Acknowledging on the node is local by default. Sending the acknowledgement to the controller is a per-network setting in the alarms note, and at a site with a BMS it stays off, because the BMS is the console of record and two systems acknowledging one alarm put both audit trails in doubt.
 - Alarms that exist only in the BMS, such as those it raises on its own copy of a point, may not be reachable over BACnet; in the studied BMS they are not. The first release does not read them. The tagging paper of the studied BMS mentions alarm operations in its Haystack module; they were not examined, and reading BMS alarms is left for after the first release.
 - To keep people from being paged twice, the site picks one system as the notifier for each kind of event. That routing is for the alarms note.
@@ -215,11 +217,11 @@ A site moves through five stages. Each one is useful if the site stops there, an
 
 | Stage | The node | The integrator | The operator | BMS changes | Release |
 | --- | --- | --- | --- | --- | --- |
-| 1. Survey | Listens passively, then runs scoped scans. Reads priority arrays. Writes nothing | Gives the node a checked device instance and a read-only BMS user. Reviews the survey | Nothing changes | A service user; a Haystack module if wanted | v0.2 |
-| 2. Watch | Collects enabled points directly, imports names and tags, backfills history, runs fault rules | Reviews and accepts proposed matches, classes and equipment. Picks which system notifies | Works in the BMS as before. Reads faults and trends in the node | None | v0.2 |
-| 3. Command by people | Accepts operator commands on tested points at the confirmed levels | Confirms the level table against the survey. Records a test write per point | May override from either system. Sees both systems’ overrides in the node | None | v0.3 |
-| 4. Shadow | Runs sequences in shadow against BMS-owned equipment and reports divergence from what the BMS commanded | Binds sequence inputs, reads divergence reports, tunes by new revision | Nothing changes | None | v0.4 |
-| 5. Handover, unit by unit | Commands handed-over units. Yields to a BMS override it can see | Moves the automation owner per unit. With option B, disables the BMS’s logic for it | Overrides in the node, or in the BMS where rule 4 holds | Per unit, only with option B | v0.4 |
+| 1. Survey | Listens passively, then runs scoped scans. Writes nothing | Gives the node a checked device instance (in the node file until v0.7, with the rest of the network row; [configuration-identity.md](configuration-identity.md), “The confirm window”) and a read-only BMS user. Reviews the survey | Nothing changes | A service user; a Haystack module if wanted | v0.3 |
+| 2. Watch | Collects enabled points directly, imports names and tags, backfills history, runs fault rules | Reviews and accepts proposed matches, classes and equipment. Picks which system notifies | Works in the BMS as before. Reads faults and trends in the node; as an installed package, works one list of alarms and fault cases there and logs complaints | None | v0.5.1; as an installed package v0.5.2 |
+| 3. Command by people | Reads the priority arrays of commandable points (the slot survey, AIO-144), then accepts operator commands on tested points at the confirmed levels | Confirms the level table against the survey. Records a test write per point | May override from either system. Sees both systems’ overrides in the node | None | v0.6 |
+| 4. Shadow | Runs sequences in shadow against BMS-owned equipment and reports divergence from what the BMS commanded | Binds sequence inputs, reads divergence reports, tunes by new revision | Nothing changes | None | v0.10 |
+| 5. Handover, unit by unit | Commands handed-over units. Yields to a BMS override it can see | Moves the automation owner per unit. With option B, disables the BMS’s logic for it | Overrides in the node, or in the BMS where rule 4 holds | Per unit, only with option B | v0.10 |
 
 Two things hold at every stage.
 
@@ -265,11 +267,11 @@ Three design consequences follow.
 
 Nothing is asked of the engine or the library. The automation owner, the slot survey, the BMS import and the divergence report against observed commands are all node work. The engine positions of 2026-12-19 apply unchanged: the node takes its engine commit from the library’s pin, and shadow runs at a site with a BMS use the same frame timing as anywhere else.
 
-The asks are of the protocol stacks and of the bench. They were filed on 2026-12-19 with the owner’s go-ahead: RB-3129 (priority array survey), RB-3130 (interoperability run against the BMS’s BACnet export), AIO-76 (bench BMS), and the two Haystack client asks as a comment on AIO-60. The owner has since made the bench BMS a stretch goal: AIO-76 is low priority and blocks nothing, and AIO-150 builds a scripted BMS stand-in on the simulator in its place, at v0.2.
+The asks are of the protocol stacks and of the bench. They were filed on 2026-12-19 with the owner’s go-ahead: RB-3129 (priority array survey), RB-3130 (interoperability run against the BMS’s BACnet export), AIO-76 (bench BMS), and the two Haystack client asks as a comment on AIO-60. The owner has since made the bench BMS a stretch goal: AIO-76 is low priority and blocks nothing, and AIO-150 builds a scripted BMS stand-in on the simulator in its place, at v0.7.
 
 | Ask | Of | Why |
 | --- | --- | --- |
-| Certificate pinning in the client configuration, beside the current verify on or off switch | rusty-haystack client | The studied BMS ships with a self-signed certificate; the node must not turn checks off |
+| Certificate pinning in the client configuration, beside the current verify on or off switch | rusty-haystack client | The studied BMS ships with a self-signed certificate; the node must not turn checks off. Not needed once the node supplies the HTTP client ([driver-binding.md](driver-binding.md)), because it then checks the certificate itself |
 | A paged, bounded history read with a pause point | rusty-haystack client | The one-time backfill must be paced and resumable |
 | A recorded interoperability run against the BACnet export of the studied BMS at version 4.15: object list size, segmentation, multiple-property read limits, status flags including overridden | rusty-bacnet | The export is one device with thousands of objects, which is unlike a field controller |
 | A priority array survey call that reads many points under one pacing budget and returns occupied slots per point | rusty-bacnet operations layer | Rule 2. It builds on the existing priority array read and on RB-3123 |
@@ -296,8 +298,12 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 1. The interim rule for option A is restated so it can hold: until a point has its override test and the slot survey ships, node automation on BMS-owned equipment needs a site acceptance per point, at every automation level, not only Sequence and Schedule (C4; AIO-147). Request is included with Demand, Agent, Sequence and Schedule, since it also writes from the node.
 2. A BMS override status that cannot be read: read the device’s priority array first, else count the point as overridden, withhold automation, and alarm after two BMS read periods (G15, data flow 19; AIO-147).
 3. The likely priority 8 clash with the default table of the studied BMS is refused by the survey and checked on the stand-in (G14; AIO-144, AIO-150).
-4. Device actions, time synchronisation included, are off at a site with a BMS unless enabled per device, through command authority (C3; AIO-15).
-5. The scripted BMS stand-in (AIO-150) is the v0.2 replacement for the bench BMS (AIO-76). AIO-148 is folded into AIO-134 as a duplicate (plan check).
+4. Device actions, time synchronisation and the node's alarm recipient entry included, are off at a site with a BMS unless enabled per device, through command authority (C3; AIO-15).
+5. The scripted BMS stand-in (AIO-150) is the v0.7 replacement for the bench BMS (AIO-76). AIO-148 is folded into AIO-134 as a duplicate (plan check).
+
+### Amendment after the priority array cross-note pass
+
+Made on 2026-12-21 by the design lead, from the build lead’s findings (AIO-818, AIO-822), to match command-authority.md, “One priority array for every point”, and schedules-calendars.md, “The slot a field schedule writes”. Rule 2 gains step 5 (a field schedule’s slot is refused per point, not as a table conflict) and step 6 (when the allow list proposes a shared point, and on what evidence). No owner decision of this note changed.
 
 ## What was checked and what was not
 

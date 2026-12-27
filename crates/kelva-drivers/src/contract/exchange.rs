@@ -216,6 +216,8 @@ struct Ring {
     last: u64,
     /// The octets of text in all records.
     text_octets: usize,
+    /// How many texts there are in all records.
+    texts: usize,
     /// The numbers of the records that hold any, the oldest first.
     with_texts: VecDeque<u64>,
 }
@@ -238,6 +240,7 @@ impl ExchangeLog {
             && let Some(oldest) = ring.records.pop_front()
         {
             ring.text_octets -= octets_in(&oldest);
+            ring.texts -= oldest.texts.len();
             if ring.with_texts.front() == Some(&oldest.id.0) {
                 ring.with_texts.pop_front();
             }
@@ -256,6 +259,7 @@ impl ExchangeLog {
         };
         if !record.texts.is_empty() {
             ring.text_octets += octets_in(&record);
+            ring.texts += record.texts.len();
             ring.with_texts.push_back(id.0);
         }
         ring.records.push_back(Arc::new(record));
@@ -281,6 +285,17 @@ impl ExchangeLog {
         }
     }
 
+    /// About how many bytes of memory it takes now. It looks at no record for that, however many there are.
+    pub(crate) fn memory(&self) -> usize {
+        // The two counts of an `Arc` stand before what it shares.
+        const RECORD: usize = 2 * size_of::<usize>() + size_of::<Exchange>();
+        let ring = self.ring();
+        let places = size_of_val(&ring.last) * ring.with_texts.capacity()
+            + size_of::<Arc<Exchange>>() * ring.records.capacity();
+        let texts = size_of::<RawText>() * ring.texts + ring.text_octets;
+        places + RECORD * ring.records.len() + texts
+    }
+
     fn ring(&self) -> MutexGuard<'_, Ring> {
         // No code that can panic runs between two changes that belong together.
         self.ring.lock().unwrap_or_else(PoisonError::into_inner)
@@ -299,6 +314,7 @@ impl Ring {
             && let Some(record) = self.records.get_mut(place)
         {
             self.text_octets -= octets_in(record);
+            self.texts -= record.texts.len();
             // A reader that holds the record keeps its own copy.
             Arc::make_mut(record).texts = Vec::new();
         }
@@ -392,6 +408,40 @@ mod tests {
         assert_eq!(kept(log.page(None, 10)), [0; 5]);
         log.record(ended(10));
         assert_eq!(kept(log.page(None, 10)), [0, 0, 0, 0, 0, 10]);
+    }
+
+    /// The ring makes room for records and texts in steps, and no row here needs another one.
+    #[test]
+    fn the_log_takes_what_its_records_and_their_texts_take_and_no_more_once_it_is_full() {
+        let log = log(100, 1_000);
+        assert_eq!(log.memory(), 0);
+        for _ in 0..100 {
+            log.record(ended(0));
+        }
+        let full = log.memory();
+        let records = 100 * size_of::<Exchange>();
+        assert!((records..records * 3 / 2).contains(&full), "{full}");
+        log.record(ended(0));
+        assert_eq!(log.memory(), full);
+        let text = |octets| {
+            log.record(ended(octets));
+            log.memory() - full
+        };
+        let one = text(300);
+        assert!((300 + size_of::<RawText>()..500).contains(&one), "{one}");
+        // Its place is there already.
+        assert_eq!(text(500), one + 500 + size_of::<RawText>());
+        assert_eq!(text(900), one + 600, "the two before it are gone");
+        for _ in 0..100 {
+            log.record(ended(0));
+        }
+        let places = one - 300 - size_of::<RawText>();
+        assert_eq!(log.memory(), full + places, "no text is left");
+        let mut several = ended(10);
+        several.texts = vec![several.texts[0].clone(); 3];
+        log.record(several);
+        let texts = 3 * (size_of::<RawText>() + 10);
+        assert_eq!(log.memory(), full + places + texts);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::net::TcpListener as StdListener;
 use std::time::Duration;
 
 use axum::http::Request;
+use kelva_base::supervision::{Heartbeat, ROUND};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, sleep};
 
@@ -36,23 +37,34 @@ impl Listen for Flaky {
     }
 }
 
+fn flaky(
+    site: &Site,
+    fails: fn(f64) -> bool,
+    connection: Option<(f64, TcpStream)>,
+) -> Server<Flaky> {
+    let address = ([127, 0, 0, 1], PORT).into();
+    Server {
+        listener: Flaky {
+            began: Instant::now(),
+            fails,
+            connection,
+        },
+        parts: Parts::new(address, site.state(), Limits::default(), &operations()),
+    }
+}
+
 /// Serves on such a listener for four minutes. Gives after how many seconds it gave up, if it did.
 async fn gave_up_after(
     fails: fn(f64) -> bool,
     connection: Option<(f64, TcpStream)>,
 ) -> Option<f64> {
     let site = Site::new();
-    let address = ([127, 0, 0, 1], PORT).into();
     let began = Instant::now();
-    let server = Server {
-        listener: Flaky {
-            began,
-            fails,
-            connection,
-        },
-        parts: Parts::new(address, site.state(), Limits::default(), &operations()),
-    };
-    match server.run(sleep(Duration::from_secs(240))).await {
+    let server = flaky(&site, fails, connection);
+    match server
+        .run(Heartbeat::default(), sleep(Duration::from_secs(240)))
+        .await
+    {
         Ok(()) => None,
         Err(ServeError::Listener(error)) => {
             assert_eq!(error.to_string(), "no file handles");
@@ -60,6 +72,24 @@ async fn gave_up_after(
         }
         Err(other) => panic!("{other}"),
     }
+}
+
+/// Nobody asks for an hour. Nothing says so of a listener that fails now and then either.
+#[tokio::test(start_paused = true)]
+async fn serving_shows_all_the_time_that_it_takes_connections() {
+    let site = Site::new();
+    let fails = |now: f64| now % 600.0 < 20.0;
+    let server = flaky(&site, fails, None);
+    let heartbeat = Heartbeat::default();
+    let mut pulse = heartbeat.pulse();
+    let hour = async {
+        for second in 0..3600 {
+            sleep(SECOND).await;
+            let silence = pulse.look(SECOND);
+            assert!(silence <= ROUND, "{silence:?} at {second}");
+        }
+    };
+    server.run(heartbeat, hour).await.unwrap();
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 160" width="60" height="160" role="img">
+  <title>Heating coil</title>
+  <desc>A shallow water coil from its pipe side. The two headers feed the tubes, and the short bends join one tube to the next.</desc>
+  <g data-piece="coil_frame">
+    <rect class="tone-painted part-line" x="13" y="20" width="34" height="120" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-bare part-line" x="16.5" y="26" width="27" height="108" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M16.5 20V26M43.5 20V26M16.5 134V140M43.5 134V140" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-dark" cx="14.85" cy="38" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="14.85" cy="66" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="14.85" cy="94" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="14.85" cy="122" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="45.15" cy="38" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="45.15" cy="66" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="45.15" cy="94" r="0.8" fill="#4a5661"/>
+    <circle class="tone-dark" cx="45.15" cy="122" r="0.8" fill="#4a5661"/>
+  </g>
+  <g data-piece="coil_fins">
+    <rect class="tone-bare part-line" x="18" y="27" width="24" height="106" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.8"/>
+    <path class="part-line" d="M21 27V133M24 27V133M27 27V133M30 27V133M33 27V133M36 27V133M39 27V133" fill="none" stroke="#5b6b7a" stroke-width="0.45"/>
+    <rect class="part-tint" data-tint="air" x="13" y="20" width="34" height="120" fill="#5b6b7a" fill-opacity="0"/>
+  </g>
+  <g data-piece="coil_circuit">
+    <path class="part-line" d="M37 41L23 49" fill="none" stroke="#5b6b7a" stroke-width="6" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M37 41L23 49" fill="none" stroke="#c98a62" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="butt"/>
+    <path class="part-line" d="M37 59L23 67" fill="none" stroke="#5b6b7a" stroke-width="6" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M37 59L23 67" fill="none" stroke="#c98a62" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="butt"/>
+    <path class="part-line" d="M37 77L23 85" fill="none" stroke="#5b6b7a" stroke-width="6" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M37 77L23 85" fill="none" stroke="#c98a62" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="butt"/>
+    <path class="part-line" d="M37 95L23 103" fill="none" stroke="#5b6b7a" stroke-width="6" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M37 95L23 103" fill="none" stroke="#c98a62" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="butt"/>
+    <path class="part-line" d="M37 113L23 121" fill="none" stroke="#5b6b7a" stroke-width="6" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M37 113L23 121" fill="none" stroke="#c98a62" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="butt"/>
+  </g>
+  <g data-piece="coil_headers">
+    <path class="part-line" d="M23 33V27M37 128V136" fill="none" stroke="#5b6b7a" stroke-width="2.2"/>
+    <path class="part-line" d="M23 127V40Q23 34 18 34H12" fill="none" stroke="#5b6b7a" stroke-width="8.9" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M23 127V40Q23 34 18 34H12" fill="none" stroke="#c98a62" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="butt"/>
+    <path class="part-line" d="M37 33V121Q37 127 42 127H48" fill="none" stroke="#5b6b7a" stroke-width="8.9" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M37 33V121Q37 127 42 127H48" fill="none" stroke="#c98a62" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-copper part-line" x="18.4" y="125" width="9.2" height="4.4" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-copper part-line" x="32.4" y="31" width="9.2" height="4.4" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-copper part-line" x="6" y="29" width="6.5" height="10" rx="1" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-copper part-line" x="47.5" y="122" width="6.5" height="10" rx="1" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="part-line" d="M9.2 29V39M50.8 122V132M19.8 42H26.2M33.8 119H40.2" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-dark" x="20.6" y="22.5" width="4.8" height="5" rx="1" fill="#4a5661"/>
+    <rect class="tone-dark" x="34.6" y="134.5" width="4.8" height="4.5" rx="1" fill="#4a5661"/>
+    <circle class="tone-copper part-line" cx="37" cy="41" r="1.5" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-copper part-line" cx="23" cy="49" r="1.5" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-copper part-line" cx="37" cy="59" r="1.5" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-copper part-line" cx="23" cy="67" r="1.5" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-copper part-line" cx="37" cy="77" r="1.5" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-copper part-line" cx="23" cy="85" r="1.5" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-copper part-line" cx="37" cy="95" r="1.5" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-copper part-line" cx="23" cy="103" r="1.5" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-copper part-line" cx="37" cy="113" r="1.5" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-copper part-line" cx="23" cy="121" r="1.5" fill="#c98a62" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+  <circle class="part-heating" cx="30" cy="9.5" r="7.5" fill="#c4552d"/>
+  <path class="part-sign" d="M26 9.5H34M30 5.5V13.5" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+</svg>

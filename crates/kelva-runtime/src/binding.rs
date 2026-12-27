@@ -11,13 +11,16 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kelva_base::digest::Digest;
 use kelva_base::id::PointId;
 use kelva_points::point::{Accepts, Kind, Point, PointUnit};
 use kelva_points::table::LatestValues;
 use kelva_points::text::FieldText;
+use oce_cadence::MaxGap;
 
-use crate::period::Period;
-use crate::rule::{FaultRule, Port, Program};
+use crate::author::Author;
+use crate::continuity::{Grid, longest_silence};
+use crate::rule::{FaultRule, Port, Program, RestartClass};
 
 /// One input of a rule and the point that feeds it.
 ///
@@ -73,6 +76,8 @@ pub enum DeviceFault {
     Pass {
         /// Why, in the words of whoever decided it. Without a letter or a digit it is refused.
         reason: FieldText,
+        /// Who approved it.
+        approved_by: Author,
     },
 }
 
@@ -90,10 +95,15 @@ pub enum OutOfService {
 /// A rule with a point for each of its inputs, ready to run. It never changes.
 #[derive(Clone, Debug)]
 pub struct BoundRule {
+    /// The id of the rule, for the log and for the instance's [offset](crate::offset).
+    pub(crate) id: String,
     pub(crate) program: Arc<Program>,
-    pub(crate) period: Period,
+    /// When its frames are due.
+    pub(crate) grid: Grid,
     /// See [`FaultRule::settling`].
     pub(crate) settling: Duration,
+    /// Whether it may go on after a start of the node.
+    pub(crate) restart_class: RestartClass,
     /// In the order of the program's inputs.
     pub(crate) inputs: Vec<BoundInput>,
 }
@@ -104,6 +114,14 @@ pub(crate) struct BoundInput {
     pub(crate) name: Arc<str>,
     pub(crate) kind: Kind,
     pub(crate) binding: InputBinding,
+    /// What the point is bound to. `None` until somebody [says it](BoundRule::with_basis).
+    pub(crate) basis: Option<Digest>,
+    /// The age limit that is in force: the binding's own, or the point's.
+    pub(crate) age_limit: Duration,
+    /// The same for the range. `None` when neither has one.
+    pub(crate) range: Option<RangeInclusive<f64>>,
+    /// How long the input may be silent, when that is longer than a period of the rule.
+    pub(crate) longest_silence: Option<MaxGap>,
 }
 
 impl FaultRule {
@@ -147,6 +165,10 @@ impl FaultRule {
                 .read(binding.point)
                 .map_err(|_| refuse(BindingCause::NoSuchPoint(binding.point)))?;
             check(port, &binding, reading.point()).map_err(refuse)?;
+            // The binding's own is never the longer one.
+            let age_limit = binding.max_age.unwrap_or(reading.point().stale_after);
+            let longest_silence = longest_silence(age_limit, self.grid().period())
+                .map_err(|_| refuse(BindingCause::AgeLimit))?;
             let mut before = inputs.iter();
             if let Some(other) = before.find(|other| other.binding.point == binding.point) {
                 return Err(refuse(BindingCause::SamePoint {
@@ -154,26 +176,61 @@ impl FaultRule {
                     point: binding.point,
                 }));
             }
+            let range = binding.range.clone().or_else(|| declared(reading.point()));
             inputs.push(BoundInput {
                 name: Arc::clone(&port.name),
                 kind: port.kind,
                 binding,
+                basis: None,
+                age_limit,
+                range,
+                longest_silence,
             });
         }
         Ok(BoundRule {
+            id: self.id().to_owned(),
             program: Arc::clone(program),
-            period: self.period(),
+            grid: self.grid(),
             settling: self.settling(),
+            restart_class: self.restart_class(),
             inputs,
         })
     }
 }
 
 impl BoundRule {
+    /// The id of the rule in the library, such as `AHU-0039`.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
     /// The rule's inputs, in the order of the program: the order of
     /// [`Frame::inputs`](crate::frame::Frame::inputs).
     pub fn inputs(&self) -> impl Iterator<Item = &InputBinding> {
         self.inputs.iter().map(|input| &input.binding)
+    }
+
+    /// The same rule, which knows what each of its points is bound to: the thing that the values come from. `basis` gives
+    /// one digest of that for a point, and nobody here looks into it.
+    ///
+    /// It is part of the [name](crate::snapshot::InstanceName) of the instance, and of no record. So the rule starts fresh
+    /// when one of its points was bound to another thing at the last stop. It always does when `basis` gives `None` for one
+    /// of them, and when nobody calls this.
+    #[must_use]
+    pub fn with_basis(mut self, basis: impl Fn(PointId) -> Option<Digest>) -> Self {
+        for input in &mut self.inputs {
+            input.basis = basis(input.binding.point);
+        }
+        self
+    }
+}
+
+/// The range that the point declares.
+fn declared(point: &Point) -> Option<RangeInclusive<f64>> {
+    match &point.accepts {
+        Accepts::Number { range, .. } => range.clone(),
+        _ => None,
     }
 }
 
@@ -207,12 +264,17 @@ fn check(port: &Port, binding: &InputBinding, point: &Point) -> Result<(), Bindi
             return Err(BindingCause::Range);
         }
     }
-    if let DeviceFault::Pass { reason } = &binding.device_fault
-        && !reason.as_str().contains(char::is_alphanumeric)
+    if let DeviceFault::Pass { reason, .. } = &binding.device_fault
+        && !says_something(reason)
     {
         return Err(BindingCause::NoReason);
     }
     Ok(())
+}
+
+/// Whether a reason has a letter or a digit.
+pub(crate) fn says_something(reason: &FieldText) -> bool {
+    reason.as_str().contains(char::is_alphanumeric)
 }
 
 /// Why a rule cannot be bound as asked.

@@ -1,0 +1,9 @@
+partdown 2
+part "Heat wheel media" {
+  // The mass that takes heat from one air stream and gives it to the other. It turns with the wheel, about the X axis.
+  material "Aluminum" (density: 0.0005 g/mm3)
+  color "#b4bfc7"
+  // rough: the real mass is a fine honeycomb wound in a spiral. Ring shaped grooves in both faces read as one.
+  sketch half_plan on xz { half = polygon([[-88, 50], [-79, 75], [-88, 100], [-79, 125], [-88, 150], [-79, 175], [-88, 200], [-79, 225], [-88, 250], [-79, 275], [-88, 300], [-79, 325], [-88, 350], [-79, 375], [-88, 400], [-79, 425], [-88, 450], [88, 450], [79, 425], [88, 400], [79, 375], [88, 350], [79, 325], [88, 300], [79, 275], [88, 250], [79, 225], [88, 200], [79, 175], [88, 150], [79, 125], [88, 100], [79, 75], [88, 50]]) }
+  media = revolve(half_plan, axis: x)
+}

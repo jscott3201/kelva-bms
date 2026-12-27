@@ -1,0 +1,18 @@
+partdown 2
+part "Deep coil circuit" {
+  // One bent tube of a coil with four rows, from header to header. The coil places it five times, 200 apart; its straight runs are seen between the fins.
+  // It leaves the supply header on the leaving side, X+, runs across and back in each row, and steps from row to row toward the entering air.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b07a55"
+  param thick: length = 200 in 120..320 "Coil depth"
+  param wide: length = 860 in 300..1500 "Width of the frame"
+  param pitch: length = 100 in 40..200 "Height between two tubes of one row"
+  let near = -thick / 2 + 24
+  let far = thick / 2 - 24
+  let step = (far - near) / 3
+  let half = pitch / 2
+  let head = -wide / 2 - 68
+  let back = wide / 2 + 42
+  let front = -wide / 2 - 36
+  circuit = tube(along: [[far, head, 0], [far, back, 0], [far, back, pitch], [far, front, pitch], [far - step, front, half], [far - step, back, half], [far - step, back, -half], [far - step, front, -half], [near + step, front, 0], [near + step, back, 0], [near + step, back, pitch], [near + step, front, pitch], [near, front, half], [near, back, half], [near, back, -half], [near, head, -half]], d: 16, bend: 20)
+}

@@ -2,9 +2,10 @@
 
 use std::borrow::Cow;
 
-use kelva_base::clock::MonotonicTime;
+use kelva_base::clock::{BootId, MonotonicTime};
+use kelva_base::redacted::Personal;
 use kelva_points::command::{
-    BootId, Claim, ClaimState, EndCause, Level, Outcome, Refusal, Sent, Slot, Writer,
+    Claim, ClaimState, EndCause, Level, Outcome, Refusal, Sent, Slot, Writer,
 };
 use kelva_points::point::PointUnit;
 use kelva_points::sample::Value;
@@ -94,6 +95,7 @@ pub(crate) struct ClaimAnswer {
     read_back: Option<SlotAnswer>,
     /// The priority of the slot on the device, from 1 to 16. 1 is the strongest. Null when the request was refused
     /// before that was settled.
+    #[schemars(range(min = 1, max = 16))]
     priority: Option<u8>,
     /// When it ends by itself. Null when the request was refused before that was settled.
     ends: Option<EndsAnswer>,
@@ -104,8 +106,8 @@ pub(crate) struct ClaimAnswer {
     ending: Option<EndingAnswer>,
     /// When it was over: its slot was read without its value, and nothing that was sent for it can still land.
     over_at: Option<Utc>,
-    /// Whether the disk has the claim as it is here. While the disk takes nothing a claim ends all the same, and this
-    /// is false until that is stored. A restart before that can forget a release: read the claim after it, and
+    /// Whether the disk has the claim as it is here. While the disk takes nothing or is slow a claim ends all the same,
+    /// and this is false until that is stored. A restart before that can forget a release: read the claim after it, and
     /// release it again if it has not ended.
     is_recorded: bool,
 }
@@ -116,7 +118,11 @@ pub(crate) struct ClaimAnswer {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum WriterAnswer {
     /// A person, by the name that came with the request. There is no sign-in yet, so nobody has checked it.
-    PersonAsNamed { name: UntrustedText },
+    PersonAsNamed {
+        #[serde(serialize_with = "raw")]
+        #[schemars(with = "UntrustedText")]
+        name: Personal<UntrustedText>,
+    },
 }
 
 /// What came of a write. It says no more than was read back from the device, and stays as it is once it is known.
@@ -131,6 +137,7 @@ pub(crate) enum OutcomeAnswer {
     /// The value was read in its slot, and a stronger slot decided what the point did.
     Shadowed {
         /// The priority of the strongest slot in use. It was in control.
+        #[schemars(range(min = 1, max = 16))]
         by_priority: u8,
     },
     /// Nothing that writes was sent.
@@ -159,15 +166,17 @@ pub(crate) enum StateAnswer {
     /// The value was read in its slot, and a stronger slot decides what the point does.
     Shadowed {
         /// The priority of the strongest slot in use. It is in control.
+        #[schemars(range(min = 1, max = 16))]
         by_priority: u8,
     },
-    /// Nobody knows what the slot holds. It is read as soon as the device answers. Until then the claim counts as in
-    /// force.
+    /// Nobody knows what the slot holds. It is read as soon as the device answers, if that is on loopback. Until then
+    /// the claim counts as in force.
     Unconfirmed,
     /// Its end is decided, and the node brings it about. Its slot was not seen without its value yet, or something
     /// that was sent for it may still land.
     Ending {
-        /// Whether the node has tried for a day. It goes on, and a person should look at the device.
+        /// Whether this has lasted for a day. A person should look at the device. The node goes on if that is on
+        /// loopback.
         is_abandoned: bool,
     },
     /// It is over.
@@ -273,11 +282,16 @@ impl SlotAnswer {
     }
 }
 
+/// Writes a name into an answer, which is to have it.
+fn raw<S: Serializer>(name: &Personal<UntrustedText>, serializer: S) -> Result<S::Ok, S::Error> {
+    name.reveal_personal().serialize(serializer)
+}
+
 impl From<&Writer> for WriterAnswer {
     fn from(writer: &Writer) -> Self {
         // The ledger knows no other kind yet. One that it gets needs a case of its own here.
         Self::PersonAsNamed {
-            name: UntrustedText::recorded(writer.name()),
+            name: Personal::new(UntrustedText::recorded(writer.name().reveal_personal())),
         }
     }
 }

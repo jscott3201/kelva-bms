@@ -1,0 +1,13 @@
+partdown 2
+part "Thermowell" {
+  // The closed tube that stands in the water and holds the sensor.
+  material "Brass" (density: 0.0085 g/mm3)
+  color "#c19a4b"
+  bought
+  sketch half_plan on xz { half = polygon([[0, -42], [6, -40], [8, -34], [11, 104], [11, 112], [0, 112]]) }
+  half = revolve(half_plan, axis: y)
+  sketch nut_plan on xy(110) { nut = ngon(6, across: 40) }
+  nut = extrude(nut_plan, 22)
+  sketch neck_plan on xy(130) { neck = circle(d: 24) }
+  neck = extrude(neck_plan, 40)
+}

@@ -1,0 +1,13 @@
+partdown 2
+part "Refrigerant pressure sensor" {
+  // A pressure sensor screwed onto a tap, with a six sided foot, a round steel body and its plug.
+  material "304 stainless"
+  color "#b9c3ca"
+  bought
+  sketch nut_plan on xy(34) { nut = ngon(6, across: 26) }
+  nut = extrude(nut_plan, 18)
+  sketch body_plan on xz { body = polygon([[0, 50], [10, 50], [10, 54], [16, 56], [16, 92], [14, 96], [0, 96]]) }
+  body = revolve(body_plan, axis: y)
+  sketch ring_plan on xz { ring = polygon([[0, 60], [17.5, 60], [17.5, 64], [0, 64]]) }
+  ring = revolve(ring_plan, axis: y)
+}

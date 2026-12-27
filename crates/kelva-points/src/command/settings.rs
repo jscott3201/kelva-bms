@@ -3,10 +3,11 @@
 use std::error::Error;
 use std::fmt;
 
+use kelva_base::clock::BootId;
+use kelva_base::clock::trust::ClockTrust;
 use kelva_base::id::PointId;
 use kelva_base::store::StoreError;
 
-use super::claim::BootId;
 use super::level::LevelTable;
 use crate::point::Point;
 
@@ -25,14 +26,15 @@ pub struct CommandSettings {
     pub boot: Boot,
 }
 
-/// Which run of the boot clock this is, and whether the civil clock can be trusted.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Which run of the boot clock this is, and what says whether the civil clock can be trusted.
+#[derive(Clone, Debug)]
 pub struct Boot {
     /// The run.
     pub id: BootId,
-    /// Whether the civil clock is known to be right. `false` until something can tell. A claim that is
-    /// made while it is not does not outlive this run.
-    pub clock_is_trusted: bool,
+    /// Asked at each act that hangs on it. A claim that is made while the civil clock is not trusted does not outlive
+    /// this run. While it [waits](kelva_base::clock::trust::BootWait) for the clock, no claim from an earlier run ends for
+    /// the sake of time, but for ten minutes at most.
+    pub clock: ClockTrust,
 }
 
 /// Why the command path did not start. Nothing was sent.
@@ -64,8 +66,8 @@ impl Error for StartRefused {}
 pub enum LedgerError {
     /// The node store itself.
     Store(StoreError),
-    /// A row holds something that the node does not write. It is not left out silently, and nothing is put
-    /// in its place.
+    /// A row holds something that the node does not write, and nobody has altered the table. It is not left out
+    /// silently, and nothing is put in its place.
     Unreadable {
         /// The number of the row.
         sequence: i64,

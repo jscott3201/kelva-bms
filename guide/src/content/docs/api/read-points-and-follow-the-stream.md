@@ -8,7 +8,7 @@ change. Every operation on this page reads, and none sends anything to a device.
 [Command a point and release it](/api/command-a-point/).
 
 :::caution[For the simulator only]
-There is no sign-in yet, so version 0.1 of the API is for the simulated building and not for a real
+There is no sign-in yet, so this version of the API is for the simulated building and not for a real
 one. It listens on loopback, which only programs on the same machine can reach.
 :::
 
@@ -88,22 +88,74 @@ comes at once: a message that waits in a buffer gets older without a sign.
    curl "http://127.0.0.1:8470/api/v0/events?after=4.1.1800000040000000"
    ```
 
+The number of an event is its `sequence`. A later event has a higher number, but not always the next one, because
+the node numbers other records along with the events. Whether something is missing, `missing_before` says.
+
 A rule says `fault`, `clear` or `not_evaluated`. The last one is not `clear`: nobody knows whether there
 is a fault, and `reason` says why.
+
+A rule measures how long something lasts, so it starts fresh whenever it may have missed something. It
+then says `not_evaluated` with the reason `restarted` until it has run for long enough. In an event,
+`run.began_because` says why the rule last started. After a
+[short stop of the node](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop) a rule can go
+on without a fresh start.
+
+| `began_because` | Meaning |
+| --- | --- |
+| `load` | It is the first run since the node started. |
+| `restored` | The node was stopped in good order for so short a time that the rule missed nothing. It goes on with what it remembered. |
+| `inputs_back` | An input had no usable value, and now every input has one. |
+| `input_gap` | The rule had no new reading of an input for longer than the input may be silent, or the node lost its subscription to it. |
+| `clock_step` | The clock of the node jumped forward, as after a virtual machine was paused, or a rule found that time went back. |
+| `frame_missed` | The rule did not run at a moment when it should have. |
+| `frame_late` | The rule ran too late to count. |
+| `panicked` | The rule failed inside the node, and the node built it again. |
+| `not_continuous` | Something else was missed. |
+
+After a lost subscription or a jump of the clock the rule first waits for a new reading. Until then it says
+`input_held` with the cause `stale`, also when the point itself is still `ok`.
+
+### See what a rule made of its last state
+
+When you [stop the node](/configure/run-and-stop-the-node/#stop-the-node), it stores the last state of its rules. After
+the next start, `run.stored_state` in an event says whether the rule went on from that, or why it started fresh. Each
+event has it from the first time that the rule runs until it starts fresh for another cause. In the others it is null.
+
+`gap_ms` in it is the time from the last run of the rule before the stop to the next moment at which it could go on. A
+moment that comes much sooner than one period after that last run does not count, because the rule would take it for a
+whole period. A rule that starts fresh runs at that moment all the same, so its first run can be earlier than `gap_ms`
+says. `gap_ms` is null unless the code is `restored` or `gap_too_long`.
+
+| `stored_state.code` | What happened |
+| --- | --- |
+| `restored` | The rule went on with what it remembered. |
+| `no_snapshot` | The store had no state of the rule. The rule is new here, its equipment has a new `id`, no stop has been in good order yet, or the last one [kept nothing of it](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop). |
+| `not_the_last_stop` | The state was from an earlier stop. Since then the node crashed, the machine lost power, a [start failed](/configure/run-and-stop-the-node/#when-the-node-does-not-start) after the line `this start has its number`, or a stop could not store a new one. |
+| `gap_too_long` | The time in `gap_ms` was so long that the rule may have missed something. After a restart of the machine that can be so after a short stop too: the first moment came too soon to go on at, and the next one too late. |
+| `gap_unknown` | Nobody can tell how long the rule was away. The machine started again and its clock was not trusted, or time may have been lost. On systems other than Linux nobody ever can. A rule has this code there when no other row of this table kept it from going on before. |
+| `other_instance` | The program of the rule, one of its points or a setting of its inputs has [changed](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop) since the stop. |
+| `other_engine_version` | Another version of the node stored the state, with another engine for the rules. |
+| `damaged` | The state could not be read, the store did not give it in time, or it was not as the node had stored it. In the first two cases the log has the line [`the last state of a fault rule cannot be read, so the rule starts fresh`](/configure/run-and-stop-the-node/#read-the-log), which gives the reason. If you did not alter the store, look for errors of the disk. |
+| `refused_by_engine` | The engine did not take the state, or the rule failed before it had run once with it. The log has the line [`a fault rule does not go on from its stored state`](/configure/run-and-stop-the-node/#read-the-log), which gives the reason. |
+| `class_starts_fresh` | A rule of this kind always starts fresh, such as one that counts events. |
+
+### Know what an event does not say
 
 An event says what a rule said then. For what it says now, read `rules` in the same answer. There `now`
 can be `unknown`, for example after a restart or when the rule no longer runs.
 
-Look at two things before you take a list without a fault for good news. The first is
+Look at three things before you take a list without a fault for good news. The first is
 `ends_before_unreadable`. When it is true, the list ends early because the next event cannot be read. Ask
 for that event with the last `id`, and the refusal has its number. Ask with `?after=` and that number to go
-on.
+on. When the refusal is `events_unavailable` instead, the file of the events is damaged there or the disk had an
+error. Then the list cannot go on from that place. New events are still stored, and a stream that begins with now
+has them. When the damage is among the newest events, no stream has them either: its `event_log` says `unavailable`.
 
 The second is `event_log`. It says whether the events got into the store:
 
 | `event_log.is` | Meaning |
 | --- | --- |
-| `all_stored` | Every event since the node started was stored. |
+| `all_stored` | Every event that the node found since it started was stored. |
 | `not_all_stored` | Events are missing in the store, or may be. |
 | `unavailable` | The events cannot be read now. Only the stream says this: the list is refused instead. |
 
@@ -113,6 +165,11 @@ When it is `not_all_stored`, these say why:
 - `events_lost`: so many were given up. They never come.
 - `frames_dropped`: a rule ran so many times and nobody took down what it said.
 - `file_is_gone`: the file of the events was deleted, moved or replaced. No new event is stored.
+
+The third is `now` of each rule in `rules`. When it is `unknown` with the code `ended`, nobody takes down what the rule
+says, and it may be in fault. `event_log` can still say `all_stored`, because it counts only what the event recorder found.
+The node [starts the event recorder again](/configure/run-and-stop-the-node/#when-a-part-fails) by itself, unless it is
+parked.
 
 `all_stored` does not say that every event can be read. A disk can damage one later. You hear of it when you
 get there: by `ends_before_unreadable` in the list, and by an `unreadable_event` in the stream. A stream that
@@ -222,4 +279,4 @@ that there is no room. A request that is no stream lasts 60 seconds at most.
 These limits are for all programs together. One program on the same machine can use them up and keep
 others out, until there is sign-in.
 
-The file `crates/kelva-api/openapi.json` in the repository describes every operation, message and code.
+The [API reference](/reference/) lists every operation, message and code.

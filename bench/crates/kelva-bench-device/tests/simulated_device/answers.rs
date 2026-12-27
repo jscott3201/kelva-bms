@@ -169,6 +169,30 @@ async fn a_device_with_too_long_a_list_of_objects_gives_its_elements_only() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_list_of_objects_in_segments_is_whole_and_no_other_answer_is_divided() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let object = device_object(&DeviceOptions::default());
+    let list = PropertyIdentifier::OBJECT_LIST;
+    let whole = client.read_all(object, list).await.unwrap();
+    device.send_whole_list_in_segments(4, Duration::from_secs(2));
+    let began = Instant::now();
+    let found = client.read_all(object, list).await.unwrap();
+    assert_eq!(found, whole);
+    assert_eq!(began.elapsed(), Duration::from_secs(6));
+
+    let began = Instant::now();
+    read_multiple(&client, &Point::ALL.map(Point::object))
+        .await
+        .unwrap();
+    let count = client
+        .bacnet
+        .read_property(&client.device_mac, object, list, Some(0))
+        .await;
+    count.unwrap();
+    assert_eq!(began.elapsed(), Duration::ZERO);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_device_with_short_messages_refuses_to_answer_for_more_properties_than_fit() {
     let (device, client) = start(DeviceOptions::default()).await;
     let objects = Point::ALL.map(Point::object);

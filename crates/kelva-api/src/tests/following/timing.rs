@@ -258,9 +258,7 @@ async fn an_event_with_a_number_that_was_given_before_is_not_taken_for_the_old_o
     let last_id = ids(&mut api).await.swap_remove(1);
     sleep(Duration::from_millis(2_300)).await;
     // An older copy of the store is put in place, without event 3. The fault gets that number then.
-    let older = "DELETE FROM faults_event WHERE sequence = 3;
-        UPDATE sqlite_sequence SET seq = 2 WHERE name = 'faults_event'";
-    site.sqlite().execute_batch(older).unwrap();
+    site.go_back_to(2);
     site.fault_at_once();
     let mut tap = Tap::open(&api, Some(&last_id)).await;
     tap.expect("snapshot").await;

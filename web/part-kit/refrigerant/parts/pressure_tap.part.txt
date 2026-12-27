@@ -1,0 +1,15 @@
+partdown 2
+part "Pressure tap" {
+  // A short length of refrigerant pipe with a small branch for a pressure sensor. The pipe is the X axis.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  sketch pipe_plan on yz(-80) { pipe = circle(d: 34) }
+  pipe = extrude(pipe_plan, 160)
+  sketch cuff_plan on yz(62) { cuff = circle(d: 41) }
+  cuff = extrude(cuff_plan, 30)
+  bore = hole(cuff.end, at: [0, 0], d: 33, depth: 26)
+  sketch saddle_plan on xy(8) { saddle = circle(d: 26) }
+  saddle = extrude(saddle_plan, 14)
+  sketch branch_plan on xy(10) { branch = circle(d: 14) }
+  branch = extrude(branch_plan, 32)
+}

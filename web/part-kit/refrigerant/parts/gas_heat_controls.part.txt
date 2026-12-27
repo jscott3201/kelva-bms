@@ -1,0 +1,25 @@
+partdown 2
+part "Gas heat controls" {
+  // What makes the gas heat safe, in the burner box: the ignition control, the switch that proves the draft, and the flame sensor.
+  material "ABS"
+  color "#3b4650"
+  bought
+  // The ignition control on the back wall, with its rows of terminals.
+  sketch board_plan on xz(431) { board = rect(176, 116, center: [-52, 60], corner: 6) }
+  board = extrude(board_plan, 34)
+  sketch cover_plan on xz(464) { cover = rect(120, 72, center: [-66, 66], corner: 5) }
+  cover = extrude(cover_plan, 14)
+  sketch pin_plan on xz(464) { pins = repeat(rect(9, 16, corner: 2), at: row(from: [-126, 14], to: [22, 14], count: 9)) }
+  pins = extrude(pin_plan, 10)
+  // The draft switch: a round case with a hose up to the blower.
+  sketch switch_plan on xz(431) { switch = circle(d: 84, center: [98, 74]) }
+  switch = extrude(switch_plan, 30)
+  sketch rim_plan on xz(441) { rim = circle(d: 94, center: [98, 74]) }
+  rim = extrude(rim_plan, 7)
+  sketch hub_plan on xz(460) { hub = circle(d: 34, center: [98, 74]) }
+  hub = extrude(hub_plan, 12)
+  hose = tube(along: [[98, -466, 74], [98, -486, 74], [98, -486, 210], [60, -500, 250]], d: 10, bend: 14)
+  // The flame sensor and the igniter at the two outer burners, with their leads.
+  sensor_lead = tube(along: [[-144, -470, -300], [-144, -500, -270], [-120, -448, -60], [-120, -448, 14]], d: 6, bend: 12)
+  igniter_lead = tube(along: [[144, -470, -300], [144, -500, -270], [16, -448, -90], [16, -448, 14]], d: 6, bend: 12)
+}

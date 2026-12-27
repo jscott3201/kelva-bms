@@ -1,11 +1,17 @@
 //! Answers that come in several parts.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use bacnet_types::enums::ObjectType;
+use bacnet_types::primitives::ObjectIdentifier;
 use kelva_drivers::bacnet::Limits;
-use kelva_drivers::contract::{DeviceState, DownReason, Exchange, Operation, Outcome};
+use kelva_drivers::contract::{CallError, DeviceState, DownReason, Exchange, Operation, Outcome};
 
-use crate::support::{Bench, POLL, READ, SECOND, downs, samples, waiting};
+use crate::orders::finished;
+use crate::support::{
+    Bench, INSTANCE, POLL, READ, SECOND, device_id, downs, person, samples, waiting,
+};
 
 fn took(record: &Exchange) -> Duration {
     let (began, ended) = (record.began.monotonic(), record.ended.monotonic());
@@ -81,4 +87,22 @@ async fn an_answer_that_does_not_end_is_given_up_at_the_limit_of_a_call() {
     assert_eq!(lost[0].reason, DownReason::NoAnswer { missed: 3 });
     let error = bench.device().last_error.unwrap().text;
     assert!(error.contains("time for the call"), "{error}");
+}
+
+/// The device answers all the time, so it is not told as one that does not.
+#[tokio::test(start_paused = true)]
+async fn a_list_of_objects_that_is_given_up_at_the_limit_of_a_call_and_has_no_elements_took_too_long()
+ {
+    let (bench, device) = Bench::with_device().await;
+    device.send_whole_list_in_segments(16, 2 * SECOND);
+    let itself = ObjectIdentifier::new(ObjectType::DEVICE, INSTANCE).unwrap();
+    let read = Arc::clone(&bench.read);
+    let inventory = tokio::spawn(async move { read.inventory(device_id(), person()).await });
+    // The facts are read by then, and the list is on its way.
+    bench.pass(SECOND).await;
+    device.ignore(itself);
+    let found = finished(&bench, Box::pin(inventory)).await.unwrap();
+    assert_eq!(found, Err(CallError::TookTooLong));
+    let of_the_list = bench.exchanges().pop().unwrap();
+    assert_eq!(of_the_list.outcome, Outcome::Abandoned);
 }

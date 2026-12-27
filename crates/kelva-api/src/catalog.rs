@@ -184,7 +184,7 @@ const COMMAND_POINT: Operation = Operation {
     path: "/api/v0/points/{id}/commands",
     effect: Effect::Change,
     summary: "Write one value to a point for a time, and get the claim of it",
-    description: "It writes at the level `operator`, and the value goes away by itself at its end: after 4 hours unless the command says otherwise, and after 7 days at most. The node sends the write to the device and reads it back before it answers. That takes a second or so, and half a minute when the device does not answer.\n\nThere are four answers, and only the first is a success. **The value was read in its slot** (200): `outcome` is `applied`, or `shadowed` when a stronger level decides what the point does. `state` says how the claim stands now. **The write was refused** (a problem with the rule as its code, `sent_to_device` is `no`): this request sent nothing. **The write failed** (502): its value is not in force. **Nobody knows** (504 or 500): the value may be in force or come into force. When the answer has a `claim`, read that until its `outcome` is known. When it has none, ask again with the same key.\n\nAsking again with the same key and the same body never writes twice. It gives the claim as it stands then, so after a 200 the claim may be over already: look at `state`. A refusal speaks of the request that it answers. An earlier one with the same key may have sent its value, also when the key comes with another body and is refused for that. `ask_again_with` says which key to use next: the node keeps most refusals, and gives the same one again for the same key.\n\nAnybody who reaches this port can write, and nobody checks the name in `by`.",
+    description: "It writes at the level `operator`, and the value goes away by itself at its end: after 4 hours unless the command says otherwise, and after 7 days at most. To take it away before that, release the claim with `claims.release`. The node sends the write to the device and reads it back before it answers. That takes a second or so, and half a minute when the device does not answer.\n\nThere are four answers, and only the first is a success. **The value was read in its slot** (200): `outcome` is `applied`, or `shadowed` when a stronger level decides what the point does. `state` says how the claim stands now. **The write was refused** (a problem with the rule as its code, `sent_to_device` is `no`): this request sent nothing. **The write failed** (502): its value is not in force. **Nobody knows** (504 or 500): the value may be in force or come into force. When the answer has a `claim`, read that until its `outcome` is known. When it has none, ask again with the same key.\n\nAsking again with the same key and the same body never writes twice. It gives the claim as it stands then, so after a 200 the claim may be over already: look at `state`. While the node runs and the claim is open, that answer comes at once: it waits for no other command, and it is not one of the commands that the node takes in a minute. A refusal speaks of the request that it answers. An earlier one with the same key may have sent its value, also when the key comes with another body and is refused for that. `ask_again_with` says which key to use next: the node keeps most refusals, and gives the same one again for the same key.\n\nAnybody who reaches this port can write, and nobody checks the name in `by`.",
     parameters: COMMAND_POINT_TAKES,
     media_type: "application/json",
     errors: &[
@@ -198,6 +198,7 @@ const COMMAND_POINT: Operation = Operation {
         Code::KeyOfAnotherRequest,
         Code::LevelTableNotConfirmed,
         Code::PointNotAllowed,
+        Code::NotOnLoopback,
         Code::LevelNotOffered,
         Code::WrongKind,
         Code::NotFinite,
@@ -221,6 +222,7 @@ const COMMAND_POINT: Operation = Operation {
         Code::StorageFailed,
         Code::StorageNotKnown,
         Code::TooManyWaiting,
+        Code::PartEnded,
         Code::WriteFailed,
         Code::WriteNotConfirmed,
         Code::ReplacedByAnotherWriter,
@@ -248,7 +250,7 @@ const READ_CLAIM: Operation = Operation {
     path: "/api/v0/claims/{id}",
     effect: Effect::Read,
     summary: "Read what came of a command and how its claim stands now",
-    description: "It asks no device. The node itself looks at the slot of a claim once a minute, and as soon as the device answers again after it did not. While `outcome` is `unknown` nobody knows whether the value is in force: read it again.",
+    description: "It asks no device. The node itself looks at the slot of a claim once a minute, and as soon as the device answers again after it did not. A claim whose device is not on loopback is not looked at until the node starts with the device on loopback again. While `outcome` is `unknown` nobody knows whether the value is in force: read it again.",
     parameters: CLAIM_TAKES,
     media_type: "application/json",
     errors: &[
@@ -269,7 +271,7 @@ const RELEASE_CLAIM: Operation = Operation {
     path: "/api/v0/claims/{id}/release",
     effect: Effect::Change,
     summary: "Let a point go before the end of its claim",
-    description: "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is.\n\nNo limit on commands holds a release back. It needs no reason, and works while the node takes no new writes. One thing can keep it out: slow callers that hold every connection. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
+    description: "The node empties the slot of the claim, and the next level in use decides what the point does. It never empties a slot that holds the value of somebody else.\n\nThe end is decided with the answer. `state` is `over` when the slot was read without the value. It is `ending` when the device has not shown that yet: that is a success that is not over, and the node goes on by itself until it is, if the device is on loopback.\n\nNo limit on commands holds a release back. It needs no reason, and works while the node takes no new writes. One thing can keep it out: slow callers that hold every connection. It can be asked for as often as you like, so it needs no `Idempotency-Key`: a claim that is over is given as it is, and nothing is sent.",
     parameters: CLAIM_TAKES,
     media_type: "application/json",
     errors: &[

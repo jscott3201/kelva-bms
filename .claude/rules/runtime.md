@@ -7,11 +7,15 @@ paths:
 
 # kelva-runtime and kelva-faults: hosting the engine
 
-Source: [`docs/design/runtime-host.md`](../../docs/design/runtime-host.md) (AIO-7),
+Source: [`runtime-host.md`](../../docs/design/runtime-host.md) (AIO-7),
 [`fault-detection.md`](../../docs/design/fault-detection.md) (AIO-16),
-[`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31) and the engine facts
-recorded on them. If a rule here disagrees with a note or a
-later decision, the note wins: tell the lead so this file is corrected.
+[`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31), the memory and
+snapshot budgets in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and
+the engine facts recorded on them. If a rule here disagrees with a note or a later decision, the
+note wins: tell the lead.
+
+A rule here binds code that exists or that the next releases add. For a later release, read the note
+that the table at the end names before you build a part of it.
 
 ## The engine and its pin
 
@@ -19,15 +23,16 @@ later decision, the note wins: tell the lead so this file is corrected.
   `ENGINE_PIN` equals the library's engine pin, not the engine tip (AIO-75).
 - Each pin advance is its own issue and re-runs the requalification pass. Engine content ids
   change across engine versions: never treat a stored id as permanent.
-- Call the public facade (`oce-api`). Leverage crates sit outside the engine's 1.0 freeze; pin them
-  as one set with the engine.
+- Call the public facade (`oce-api`). Pin the leverage crates as one set
+  with the engine.
 
 ## Running programs
 
 - One engine instance per deployment (active sequence, shadow sequence, fault rule); a few shared
   scan threads, each instance pinned to one; scan threads never block.
 - States: Loading, Warming, Running, Holding, Parked, Retired. An instance is Warming until every
-  required input has been good once.
+  required input has been good once since the instance started; a substitute does not count, and a rebuild after a panic
+  keeps it.
 - Periods from the closed set 1, 2, 5, 10, 15, 30 and 60 s; fault rules may also run at 150, 180
   and 300 s, and a rule runs only at the period its vectors were verified at.
 - Each instance has its own engine time: zero at a cold load or fresh start, the snapshot's last
@@ -37,14 +42,18 @@ later decision, the note wins: tell the lead so this file is corrected.
   again (owner, 2026-12-20). The run of a fault rule that counts begins at that next frame on a
   fresh engine, never in the late one. Wall time is recorded beside engine time, never turned into
   it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
-- Journal every break reported to a tracker, with cause and time, and every fresh start and restore.
-  Replay needs them, and they cannot be added later.
-- Within one process, first report every known loss of time to the old engine's trackers, then seed
-  a new input tracker only from the old engine's tracker for that input (`last_sighting()`, moved
-  to the new engine's time, given with `sighted`); with `None`, no seed. Never seed from the
-  point table. Report every accepted frame as accepted, a late one included, and make the next frame
-  not continuous with `report(Break::Other)`, never by leaving out an `accept`. A refused frame gets
-  no `accept`. Never copy a tracker. Names as in `oce-cadence` at engine `837b7a63`.
+- Journal each reported break once, with cause and time, and each fresh start and restore, for replay.
+  A fault rule's first event after a start says which, with its code.
+- An input whose stale-after is longer than the period has a gap tracker. After a report of lost time
+  or a lapse each input concerned holds the frame until a new one. Order: `panicked`, `clock_step`, `input_gap`.
+- A sighting of an input carries its reading's arrival, or the time of the first frame that reads it
+  when that is earlier. A new run takes nothing from the old trackers: its first frame's reading is the
+  first sighting. Only one that arrived after the last report of lost time, or a lapse of its point,
+  counts. Report a step that only a tracker found to the node, once a start;
+  park a rule at its 2nd in 1 h.
+- Report every accepted frame as accepted, a late one included, and make the next frame not continuous
+  with `report(Break::Other)`, never by leaving out an `accept`. A refused frame gets no `accept`.
+  Never copy a tracker.
 - The input gate checks quality, age, the device's fault flag, unit and range. The fault flag holds
   the input by default; only a binding that names a reason and an approver passes it, for a sequence
   too. An unknown flag passes and is journaled at first sight. Out of service passes with a mark
@@ -63,84 +72,79 @@ later decision, the note wins: tell the lead so this file is corrected.
   timers stood still, else it starts fresh with an event. Over 10 min of paused time in an hour parks it
   (paused time runs from the end of the lease to a release that restores; a hold past the limit, a
   restart, a suspend or a panic does not count), and so does the third fresh start after a hold within
-  an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock as long as command authority does.
-- A fault rule continues after a restart only from an orderly stop and within a period and a
-  quarter. While it runs, a frame that is not continuous starts it fresh, at the first frame in
-  which every input is current; so does the next frame on time after a late one, although it reads
-  continuous. The two daily rules run every slot instead, and the close of a day that did not run
+  an hour. Both counts survive a node restart and apply to shadows too. After a reboot the loader waits for a trusted clock.
+  A clock that now reads earlier than at the last accepted frame gives an unknown gap: start fresh.
+  A confirmed loss adds to a boot clock gap, never to a UTC gap.
+- A restored state leaves out an instant less than 3/4 period after its last accepted frame; the gap
+  runs to the next. A fault rule continues only from an orderly stop, within 1.25 periods and the silence its inputs had left.
+  While it runs, a frame that is not continuous starts it fresh, at the first frame in which every
+  input is current; so does the next frame on time after a late one, although it is continuous.
+  The two daily rules run every slot instead, and the close of a day that did not run
   from local midnight, or lost over an hour of readings, is hidden. A restore with no slot missed
   keeps the day under the four conditions in the note. The eight counter rules never continue.
-  Admission refuses a rule without a restart class. A second panic within an hour parks.
+  Admission refuses a rule without a restart class. A second panic within an hour parks
+  (boot clock, from the first, in memory). Everything that works for one instance is inside its panic
+  boundary, its gate included. A fresh engine is made on the scan thread, from the seed, in a frame that
+  is not continuous, a late one too, and again in the next on time; the loader does the first and the one
+  after a panic, and never takes an order again that hung it: that program's waiting and later orders park
+  (AIO-663), and so does a running instance of it in the frame that needs a fresh engine, after a panic too
+  (AIO-756).
 - A fresh fault rule answers "not evaluated: restarted" for its warm-up span: the latest time at
   which a condition present from the start can reach the fault output, from the bound parameters.
   Carry it along each path as an arrival time, by the list of blocks in the note, and never as a
   plain sum: a sampler or a unit delay behind a delay waits for its own next instant. Round it up to
-  a whole frame after each block. Clear also needs every ready output of the rule to be true. The
+  a whole frame after each block. Clear also needs every ready output true. The
   rule's vectors check the span in tests; admission refuses nothing for a difference. It refuses a
   rule with a block on that path that has no such time (a hysteresis, a counter, a latch, a loop),
-  unless the rule is on the note's named list of 13. An edge (`Edge`, `FallingEdge`, both
+  unless the rule is on the note's named list. An edge (`Edge`, `FallingEdge`, both
   `Change` classes) passes the arrival on when only stateless blocks stand between it and a
   `MovingAverage`, plus one frame when its arrival is 0; anything with state between them leaves
-  no figure. So 124 rules have a figure (HW-0011 3900 s, VAV-0005 4500 s, VFD-0004 2100 s).
+  no figure. HW-0011 (3900 s), VAV-0005 (4500 s) and VFD-0004 (2100 s) have one.
 - Admission refuses `CalendarTime` and `CivilTime`, except in the eight counter rules. A time table,
   pulse, sample trigger, ramp or sine needs a named person's confirmation. A sequence that starts compressors
   or burners writes only after a person confirms the device's own minimum on and off times (AIO-257);
   the node works out from the site model which sequences these are.
-- A sequence that moves a setpoint other equipment follows (the node works the list out from the
-  site model) is promoted only with a closed-loop bench receipt for its exact revision and this
-  engine version, unless the site or the deployment carries a recorded waiver (owner, 2026-12-20).
-  An unclassed setpoint or equipment gets a named yes or no at promotion. A receipt from an earlier
-  engine never parks or stops an active deployment; only the next promotion needs a new one. Whoever
-  imports a receipt is recorded (a person, or an agent with its sponsor); it is read with a bounded
-  size and refused with a typed error. The promoter sees who imported it; an agent never waives or
-  acknowledges. A waiver records its kind of reason
-  (the bench has no such equipment, or another reason).
-- Snapshots: every instance at an orderly stop, to flash; sequences also to memory when a hold
-  has lasted as long as the lease and, for the one that becomes active, at promotion and rollback;
-  active sequences also to memory on a timer and to flash inside their share of the daily write budget.
-  They are compressed and restore to exactly the engine's bytes.
+- Snapshots: every instance whose run would go on, at an orderly stop, to flash; sequences also to memory when a hold
+  has lasted as long as the lease and, for one that becomes active, at promotion and rollback;
+  active ones also to memory on a timer and to flash inside their share of the daily write budget.
+  They restore to the engine's exact bytes. A fault rule's serves only the next start.
+- Memory budget: measure an instance's footprint per program revision and engine version; a pin
+  advance re-measures before admission. A load refused for memory refuses the deployment, not a frame.
+- Run-time warnings count per instance and code; a repeated one raises one condition while it lasts.
 - When wall time jumps forward and the boot clock did not see it, time may have been lost, as
-  after a hypervisor pause: every frame tracker is told, the next frame is not continuous, and a last
+  after a hypervisor pause: each tracker is told, the next frame is not continuous, and a last
   good value from before the loss ends. Engine time does not jump.
-- Shedding order under load: shadows, then fault rules, never an active sequence; report what was
-  shed.
+- Shedding (v0.5.1): a rule that overloads by itself, shadows, fault rules, never an active
+  sequence; by processor time over five minutes.
 
-## Fault rules and cases
+## Supervision
+
+- The scan threads are core children of the node's supervisor; the loader and the state writer
+  are services, restarted in place, so slow flash never restarts the node
+  ([`supervision-recovery.md`](../../docs/design/supervision-recovery.md), AIO-537). The runtime's
+  watchdog reports each scan thread's progress to it; the supervisor alone talks to systemd.
+
+## Fault rules
 
 - A fault rule never writes. Each frame answers fault, clear or not evaluated, with one reason from
   a closed ordered list, stored as intervals.
-- A rule opens cases only after a trial (default 7 days silent, 1,000 evaluated frames), with a
-  gate or a named waiver, made live by a named person.
-- A gate is data (`fault-gates.json`, one entry per rule, keys defined in the file): tests on one
-  bound point each (true, false, operating state in a set, above or below a value in a unit,
-  known), with at most one of steady_for_s (restarts at a change of value) or held_for_s (restarts
-  when the test turns false), counted in frame times, on the unit or the air handler serving it,
-  optional with a fallback fact. No arithmetic between points. Answers count only once the gate has
-  stayed open for the rule's warm-up span (the two add up); until then, or with a gate point not
-  good, the answer is "not evaluated: gate unmet", never clear. A fan status counts as not good
-  while AHU-0039 is in fault on that air handler. A suppressor in fault gives "suppressed" (the open case is
-  marked, no escalation); one that cannot answer (two of its periods without an answer) gives
-  "suppressor unavailable"; the span runs again after either, under the same reason. Admitted:
-  tier first, or operating-state with a state point bound, gate_complete true, every output with a
-  role; offered only where every required gate point and every suppressor is bound and live. The node computes no operating state
-  itself.
-- One case per rule and subject: the equipment, or the point for a rule that runs per point. Its
-  evidence is frozen and replayable. Never key a case on a rule's diagnostic outputs. It closes on a
-  passing re-test, or unverified with a person's reason, and nothing else closes it. A re-test cannot
-  verify a fault the running revision does not cover.
 - A library advance adds revisions. It never removes or stops an admitted revision or a running
   deployment.
-- A replaced rule keeps running on a piece of equipment until its live successors there cover
-  everything it watched, by the library's map, or a person records, with a reason, that a part is
-  left unwatched. If the map does not say what a successor covers, assume that no single successor
-  covers everything.
-- If an engine advance marks a replaced rule changed, it goes to trial; if it cannot load, it stops.
-  Either way it opens and extends no case until a person makes it live again, its open cases stay
-  open and say why, and the coverage report shows what it watched as not watched.
-- Cases of a replaced rule stay open by default. A person picks the ones to close, and enabling rules
-  in bulk closes none.
-- A library rule's card, vectors and mutants are stored with its revision. Read starting severity,
-  timers and playbook from the card of the revision that ran.
-- Grouping only by relations the library declares. Impact figures only from measurements, else
-  the card's range, labelled.
+- A library rule's card and vectors are stored beside its revision, each file by its digest; the node gets
+  no mutants and no authoring source. A case names its card by digest: read starting severity, timers and
+  playbook from that card.
 - Rule logic, thresholds and vectors are library content: Kelva never edits them.
+
+## Later releases, in their notes
+
+| Release | What | Note |
+| --- | --- | --- |
+| v0.5.1 Faults | Trials, gates, suppressors and making a rule live; a set started in trial | [`fault-detection.md`](../../docs/design/fault-detection.md) |
+| v0.5.1 Faults | Cases: one per rule and subject, their evidence, re-test and close; replaced rules | [`fault-detection.md`](../../docs/design/fault-detection.md) |
+| v0.7 Diagnose | Live logic values and the case snapshot | [`graph-views.md`](../../docs/design/graph-views.md), [`runtime-host.md`](../../docs/design/runtime-host.md) |
+| v0.8.1 Operate | The findings report | [`fault-detection.md`](../../docs/design/fault-detection.md) |
+| v0.10 Sequences | Replay: `kelva-runtime` owns the run and defines the frame source as a port; first thing shed | [`graph-views.md`](../../docs/design/graph-views.md), [`runtime-host.md`](../../docs/design/runtime-host.md) |
+| v0.10 Sequences | A unit value as an input: bound by name, constant within a site revision, never missing; a missing one stops that deployment's start only | [`engineering-workflows.md`](../../docs/design/engineering-workflows.md) |
+| v0.10 Sequences | Promotion: the closed-loop receipt, the waiver and who sees them; tuned values | [`sequence-deployment.md`](../../docs/design/sequence-deployment.md), [`fault-detection.md`](../../docs/design/fault-detection.md) |
+| v0.10.1 Engineer | Replay on the canvas, comparing two revisions, checks on a drawing, test attempts, kept tests; the roll out: its states, the proving time, what trouble is, a start of the node stops it, going back goes on past a failure, a unit that a person stopped by hand is left alone | [`engineering-workflows.md`](../../docs/design/engineering-workflows.md) |
+| v0.17 Integrate | Fault rule choices in a file pack | [`fault-detection.md`](../../docs/design/fault-detection.md), [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) |

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 140" width="160" height="140" role="img">
+  <title>Cooling tower fan</title>
+  <desc>The fan of a cooling tower, with its ring cut open. The blades are drawn face on so that they can be seen turning. The motor stands below on a beam and turns them through a gear box. Air leaves at the top.</desc>
+  <g data-piece="tower_fan_ring">
+    <path class="tone-painted part-line" d="M22 12H27L31 34V88Q31 96 16 103V99Q26 94 26 87V35ZM138 12H133L129 34V88Q129 96 144 103V99Q134 94 134 87V35Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-painted part-line" x="19" y="9" width="10" height="4.4" rx="1" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-painted part-line" x="131" y="9" width="10" height="4.4" rx="1" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="part-line" d="M25 40H30.6M25 70H30.6M129.4 40H135M129.4 70H135" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+  <g data-piece="tower_fan_drive">
+    <path class="tone-motor part-line" d="M10 122H150V126H146V131H150V134H10V131H14V126H10Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="tone-motor part-line" d="M70 122L73 110H87L90 122Z" stroke-linejoin="round" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-motor part-line" x="68" y="104" width="24" height="11" rx="1.6" fill="#74879a" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-motor part-line" x="75" y="95" width="10" height="9.4" fill="#74879a" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-motor part-line" x="91" y="107.5" width="14" height="5" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-motor part-line" x="104" y="101" width="28" height="18" rx="1.5" fill="#74879a" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M106.5 104.6H129.5M106.5 108.2H129.5M106.5 111.8H129.5M106.5 115.4H129.5" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-motor part-line" x="110" y="95.4" width="14" height="6" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-motor part-line" x="108" y="118.6" width="20" height="3.6" fill="#74879a" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+  <g data-piece="tower_fan_blade" data-pivot="80 56">
+    <path class="tone-wheel part-line" d="M89.61 53.24L96.74 53.05Q107.17 49.23 124.94 53.64A45 45 0 0 1 122.01 72.13Q106.49 70.08 96.34 60.69L89.51 59.09ZM85.59 64.29L87.98 71.01Q94.84 79.75 96.13 98.01A45 45 0 0 1 77.64 100.94Q74.79 85.54 80.59 72.99L80 66ZM73.84 63.88L68.19 68.23Q62 77.45 45.03 84.32A45 45 0 0 1 36.53 67.65Q50.29 60.18 64.03 61.81L70.49 59.09ZM70.6 52.58L64.72 48.55Q54.04 45.51 42.26 31.49A45 45 0 0 1 55.49 18.26Q66.85 29.04 69.53 42.6L74.12 47.91ZM80.35 46.01L82.37 39.17Q81.95 28.07 91.65 12.53A45 45 0 0 1 108.32 21.03Q101.58 35.16 89.51 41.91L85.88 47.91Z" stroke-linejoin="round" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="part-line" d="M97.99 56.63L110.83 59.24L121.48 62.57M84.96 73.3L86.45 86.32L86.57 97.48M65.08 66.07L53.15 71.5L42.58 75.07M65.82 44.92L56.96 35.26L50.3 26.3M86.16 39.09L92.61 27.68L99.07 18.58" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-wheel part-line" cx="80" cy="56" r="12" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-motor part-line" cx="86.96" cy="61.05" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-motor part-line" cx="77.34" cy="64.18" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-motor part-line" cx="71.4" cy="56" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-motor part-line" cx="77.34" cy="47.82" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-motor part-line" cx="86.96" cy="50.95" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.6"/>
+    <circle class="tone-wheel part-line" cx="80" cy="56" r="4.6" fill="#a9bccb" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M80 56V51.4" fill="none" stroke="#5b6b7a" stroke-width="1.5"/>
+  </g>
+</svg>

@@ -1,0 +1,20 @@
+partdown 2
+part "Boiler gas valve and pipe" {
+  // The gas pipe, its shut-off valve and the gas valve that feeds the blower.
+  // The shut-off valve has no handle: one that never turns would seem to say open or shut.
+  material "Brass" (density: 0.0085 g/mm3)
+  color "#c19a4b"
+  bought
+  sketch pipe_end on yz(470) { end = ngon(10, across: 42, center: [60, 1610]) }
+  pipe = sweep(pipe_end, along: [[470, 60, 1610], [330, 60, 1610]], bend: 0)
+  sketch body_plan on xz(-120) { body = rect(150, 110, center: [258, 1610], corner: 14) }
+  body = extrude(body_plan, 120)
+  sketch coil_plan on xy(1662) { coils = repeat(rect(56, 84, corner: 8), at: [[222, 60], [292, 60]]) }
+  coils = extrude(coil_plan, 62)
+  sketch port_plan on yz(150) { port = ngon(16, across: 58, center: [60, 1610]) }
+  port = extrude(port_plan, 40)
+  sketch mixer_end on yz(170) { end = ngon(10, across: 50, center: [60, 1610]) }
+  mixer = sweep(mixer_end, along: [[170, 60, 1610], [60, 60, 1610]], bend: 0)
+  sketch cock_plan on yz(372) { cock = ngon(8, across: 66, center: [60, 1610]) }
+  cock = extrude(cock_plan, 50)
+}

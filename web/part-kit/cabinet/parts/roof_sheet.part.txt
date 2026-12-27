@@ -1,0 +1,14 @@
+partdown 2
+part "Roof sheet" {
+  // One sheet of a roof that stands outside. Its upright seams, along Y, meet those of the next sheet, and its other two edges turn down as drips.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#8b97a1"
+  sketch sheet_plan on xy(0) { sheet = rect(200, 240, center: [100, 100]) }
+  sheet = extrude(sheet_plan, 6)
+  sketch seam_plan on xz(-220) { seams = polygon([[0, 0], [0, 34], [13, 34], [13, 22], [7, 22], [7, 0]]) + polygon([[200, 0], [193, 0], [193, 22], [187, 22], [187, 34], [200, 34]]) }
+  seams = extrude(seam_plan, 240)
+  sketch drip_plan on xy(-34) { drips = rect(200, 5, center: [100, -17.5]) + rect(200, 5, center: [100, 217.5]) }
+  drips = extrude(drip_plan, 38)
+  sketch lip_plan on xy(-38) { lips = rect(200, 11, center: [100, -20.5]) + rect(200, 11, center: [100, 220.5]) }
+  lips = extrude(lip_plan, 5)
+}

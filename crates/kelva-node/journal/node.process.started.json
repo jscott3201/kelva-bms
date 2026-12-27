@@ -1,0 +1,91 @@
+{
+  "$defs": {
+    "RunBefore": {
+      "description": "How the run of the start before this one ended, as far as the journal can say.",
+      "oneOf": [
+        {
+          "description": "No start was counted before.",
+          "properties": {
+            "ended": {
+              "const": "first_start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "ended"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It came to its own end.",
+          "properties": {
+            "ended": {
+              "const": "stopped",
+              "type": "string"
+            },
+            "entry": {
+              "description": "The number of the entry that says so.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "ended",
+            "entry"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It has started and has not said that it stopped.",
+          "properties": {
+            "ended": {
+              "const": "without_notice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "ended"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It has no entry of its start, because it was counted before the store had a journal. Or somebody took the counted\nstarts away and the numbers began again, so the entries that are there may be those of another run.",
+          "properties": {
+            "ended": {
+              "const": "not_known",
+              "type": "string"
+            }
+          },
+          "required": [
+            "ended"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The node started. The entry is stored with the number of the start, so there is one for each start.",
+  "properties": {
+    "engine_version": {
+      "description": "The version of the engine that runs the rules.",
+      "type": "string"
+    },
+    "node_version": {
+      "description": "The version of the node.",
+      "type": "string"
+    },
+    "run_before": {
+      "$ref": "#/$defs/RunBefore",
+      "description": "How the run of the start before this one ended, as far as the journal can say."
+    }
+  },
+  "required": [
+    "node_version",
+    "engine_version",
+    "run_before"
+  ],
+  "title": "node.process.started",
+  "type": "object"
+}

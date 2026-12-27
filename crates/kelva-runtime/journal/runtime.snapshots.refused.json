@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The start found snapshots of fault rules that another version of the engine stored at the stop before it. No version goes on\nfrom what another one wrote, so these rules start fresh. A start that finds none has no such entry.",
+  "properties": {
+    "engine_version": {
+      "description": "The version of the engine that wrote them.",
+      "type": "string"
+    },
+    "snapshots": {
+      "description": "How many there are, one for each fault rule on a piece of equipment.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "engine_version",
+    "snapshots"
+  ],
+  "title": "runtime.snapshots.refused",
+  "type": "object"
+}

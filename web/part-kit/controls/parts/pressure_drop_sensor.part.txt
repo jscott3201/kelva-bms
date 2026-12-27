@@ -1,0 +1,27 @@
+partdown 2
+part "Pressure drop sensor" {
+  // Measures the air pressure on both sides of a filter. Its back lies on y = 0 and it faces -Y. It has no dial and no screen, so it never seems to show a value.
+  material "ABS"
+  color "#3b4650"
+  bought
+  sketch base_plan on xz { base = rect(92, 92, corner: 10) + rect(124, 26, corner: 8) - repeat(circle(d: 9), at: [[-53, 0], [53, 0]]) }
+  base = extrude(base_plan, 8)
+  sketch case_plan on xz(6) { case = rect(88, 88, corner: 10) }
+  case = extrude(case_plan, 30)
+  sketch lid_plan on xz(35) { lid = rect(92, 92, corner: 12) }
+  lid = extrude(lid_plan, 12)
+  soft = chamfer(edges(lid.end, lid.sides), 4)
+  sketch screw_plan on xz(46) { screws = repeat(ngon(6, across: 9), at: grid(center: [0, 0], count: [2, 2], step: [70, 70])) }
+  screws = extrude(screw_plan, 4)
+  sketch panel_plan on xz(46) { panel = rect(48, 48, corner: 4) - rect(40, 40, corner: 2) }
+  panel = extrude(panel_plan, 3)
+  // Two hose barbs under the case, one for each side of the filter, and the cable gland.
+  sketch barb_plan on xy(-74) { barbs = repeat(circle(d: 9), at: [[-26, -20], [-4, -20]]) }
+  barbs = extrude(barb_plan, 34)
+  sketch ring_plan on xy(-68) { rings = repeat(ngon(8, across: 14), at: [[-26, -20], [-4, -20]]) }
+  rings = extrude(ring_plan, 6)
+  sketch seat_plan on xy(-54) { seats = repeat(ngon(8, across: 16), at: [[-26, -20], [-4, -20]]) }
+  seats = extrude(seat_plan, 14)
+  sketch gland_plan on xy(-64) { gland = ngon(6, across: 20, center: [26, -20]) }
+  gland = extrude(gland_plan, 24)
+}

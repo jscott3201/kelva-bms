@@ -28,10 +28,19 @@
 //! found there, after a start or for the same key, is read or released and not written. The driver lets one
 //! request through for each order, and holds back what its stack would send again.
 //!
+//! **A write that nobody wants any more.** A part of the node may hang with a request, and is given up. So each start of
+//! a part has a [handle of its own](NodeCommands::for_part), and an order through one whose part is over is
+//! [refused](Refusal::PartEnded) when its turn comes. A release passes: it takes away what the part has left.
+//!
 //! **A write or a release to another device.** The driver asks for the name of the device together with the
 //! slot, right before it sends, and lets nothing through once another one was found. A claim whose device was
 //! lost counts as [unconfirmed](ClaimState::Unconfirmed) until its slot was read on the right one. A release
 //! goes to the [place](Hold::place) that the claim was written to, wherever its point is now.
+//!
+//! **A write or a release to a device that is not on the loopback interface.** Until v0.6 Command closes, such a
+//! write is [refused](Refusal::NotOnLoopback), by the address that the device has in the driver's settings. A claim
+//! whose device is somewhere else now is neither read nor released. It stays open, and goes on as soon as the node
+//! starts with the device on loopback again. Reads are not concerned.
 //!
 //! **A release that empties a slot with somebody else's value.** Each try reads the slot first, and is sent
 //! only when the slot holds exactly the value that was sent or what the device reported after it. Until the
@@ -48,10 +57,24 @@
 //! Every claim that is not over is taken up at the start. One that cannot be read is
 //! [listed](Commands::unreadable_claims) and left to a person, and nothing new is written to its point. A later
 //! claim takes the place of the one before in one transaction, and only in the same slot at the same place. A
-//! state that is not on the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why.
+//! state that is not on the disk says so in [`Claim::is_recorded`], and [`Commands::storage_error`] says why. There is
+//! no error while the store is only slow.
 //!
-//! **An end that waits for the disk.** An end is stored before anything is sent for it, and waits a second for
-//! that at most. While the disk fails, is busy or never answers, claims end from memory and no claim is made.
+//! **A claim that ends because the clock is not right yet.** After a restart of the machine only a trusted time of day
+//! can tell how much of a claim's time is left, and a time service needs a while for it. So as long as the node
+//! [waits for its clock](kelva_base::clock::trust::BootWait), it is undecided how long a claim from before lasts, and
+//! nothing is written to its slot for the sake of time. Everything that needs no time of day goes ahead: a new write, a
+//! release, an end that was decided before, a claim of this run, and what is read in the slot. When the wait is over,
+//! every undecided claim is judged by one reading of the clock. None gets more time than it had at the beginning.
+//!
+//! The wait ends in any case. The clock's own wait is two minutes at most. If nobody says that it is over, because what
+//! looks at the clock hangs, the [`CommandPath`] stops waiting ten minutes after it was opened, and says so in the log. No
+//! trusted clock is there then, so every claim that is still undecided is released.
+//!
+//! **An end that waits for the disk.** An end is stored before anything is sent for it. So on a healthy disk the last of
+//! many ends goes after the changes of all of them. For a slow one the ends that are due wait about a second, all of them
+//! together. While the disk fails, is busy or slow, or never answers, claims end from memory. No claim is made while it
+//! fails or never answers. While it is only busy or slow each new write is still tried, after the ends that are due.
 //!
 //! **An end that waits for a device.** Right before each call to the device, every release that waits is decided
 //! and stored, all in one change. So it waits for one call at most, however many requests wait, and a node that
@@ -84,20 +107,25 @@
 
 mod check;
 mod claim;
+mod footprint;
 mod handle;
 mod held;
 mod ledger;
 mod level;
+mod loopback;
 mod path;
 mod request;
 mod settings;
+mod told;
 mod verdict;
 
 pub use claim::{
-    Answered, Attempt, BootId, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, NotABootId,
-    Orphan, Orphans, Outcome, Refusal, Refused, Sent, Slot, UnreadableClaim,
+    Answered, Attempt, Claim, ClaimState, EndCause, Ending, Failed, Hold, Made, Orphan, Orphans,
+    Outcome, Refusal, Refused, Sent, Slot, UnderWay, UnreadableClaim,
 };
-pub use handle::{Answer, Commands, ReleaseRefused, Stopped};
+pub use footprint::ClaimsFootprint;
+pub use handle::{Answer, Commands, LossRefused, NodeCommands, ReleaseRefused};
+pub use ledger::SHAPE as LEDGER_SHAPE;
 pub use level::{Confirmation, Level, LevelTable, TableRefused};
 pub use path::CommandPath;
 pub use request::{

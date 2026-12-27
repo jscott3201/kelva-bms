@@ -1,0 +1,23 @@
+partdown 2
+part "Boiler vessel" {
+  // The pressure vessel. Gas burns in the wide chamber at the top, then goes down through the tubes; the water is around them.
+  // why: a real vessel is closed. This one has a quarter cut away toward -Y, so that burner and tubes can be seen.
+  material "316 stainless"
+  color "#566879"
+  sketch half_plan on xz { wall = polygon([[0, 200], [318, 200], [340, 230], [340, 1390], [318, 1420], [118, 1420], [118, 1396], [310, 1396], [322, 1384], [322, 236], [310, 222], [0, 222]]) }
+  wall = revolve(half_plan, axis: y)
+  sketch chamber_plan on xz { chamber = polygon([[250, 930], [262, 930], [262, 1398], [250, 1398]]) }
+  chamber = revolve(chamber_plan, axis: y)
+  // The two plates that hold the tubes.
+  sketch plate_plan on xz {
+    top = polygon([[0, 914], [262, 914], [262, 934], [0, 934]])
+    low = polygon([[0, 400], [326, 400], [326, 420], [0, 420]])
+  }
+  plates = revolve(plate_plan, axis: y)
+  sketch window_plan on xy(1500) { window = polygon([[0, 0], [-560, -300], [-560, -600], [300, -600]]) }
+  window = cut(window_plan, depth: 1320)
+  sketch rim_plan on xy(1412) { rim = ngon(32, across: 330) - ngon(32, across: 236) }
+  rim = extrude(rim_plan, 22)
+  sketch leg_plan on xy(96) { legs = repeat(rect(60, 60, corner: 8), at: [[230, 190], [-230, 190], [230, -190], [-230, -190]]) }
+  legs = extrude(leg_plan, 112)
+}

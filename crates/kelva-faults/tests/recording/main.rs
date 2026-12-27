@@ -5,7 +5,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
-#[path = "../../src/fan.rs"]
+#[path = "../../src/tests/fan.rs"]
 mod fan;
 
 mod changes;

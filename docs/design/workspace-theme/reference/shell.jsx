@@ -5,15 +5,22 @@ import { PointDisplay } from './point.jsx';
 import { AppHeader } from './ops.jsx';
 import { ViewProvider, ViewSwitch, useView, useNarrow } from './view.jsx';
 
-// ---------- Shell: header, band, place rail, main with fixed sections, one side panel ----------
-export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 'Trends', 'Reports'];
-// Each persona's workspace starts from its own section set and landing page. A page itself looks the same to every role.
+// ---------- Shell: header, band, left rail (one tree, set by the section), main with fixed sections, one side panel ----------
+export const SECTIONS = ['Now', 'Attention', 'Cases', 'Overrides', 'Schedules', 'Trends', 'Reports', 'Proposals'];
+// Each workspace's tabs and landing page, as operator-workspace.md "Section tabs" sets them. A page itself looks the same to every role.
+// Landing: the person's own landing choice, then the first tab of `landingByRole` for the role, then `landing`, then the first tab in order; each only once it has arrived and the person can use it.
+// `landingByRole` and `SIGN_IN_WORKSPACE` are for a person whose only role, beside Viewer, is the one named.
 export const WORKSPACES = {
-  operations: { label: 'Operations', sections: SECTIONS, landing: 'Now' },
-  engineering: { label: 'Engineering', sections: ['Readiness', 'Import', 'Model', 'Sequences', 'Tests', 'Drafts', 'Handover'], landing: 'Readiness' },
-  summary: { label: 'Site summary', sections: ['Summary', 'Issues', 'Energy', 'Reports', 'Audit'], landing: 'Summary' },
+  operations: { label: 'Operations', sections: SECTIONS, landing: 'Now', landingByRole: { Analyst: ['Cases'] } },
+  engineering: { label: 'Engineering', sections: ['Readiness', 'Drivers', 'Model', 'Drafts', 'Diagnostics', 'Sequences', 'Tests', 'Handover'], landing: 'Readiness' },
+  administration: { label: 'Administration', sections: ['People and roles', 'Settings', 'Node', 'Sessions and access windows', 'Security', 'Audit', 'Updates and backups', 'Certificates', 'Stop switches'], landing: 'People and roles',
+    landingByRole: { 'Security administrator': ['Security', 'Sessions and access windows'], Auditor: ['Audit'] } },
+  summary: { label: 'Site summary', sections: ['Summary', 'Energy'], landing: 'Summary' },
 };
-export const AI_SECTIONS = ['Proposals', 'Agents'];
+// The workspace a role signs in to once it has arrived, where the person has made no landing choice; everyone else signs in to Operations.
+// The form that gives the Analyst role for energy sets the person's landing choice to Energy in 'summary' (v0.12); it is not in this table.
+export const SIGN_IN_WORKSPACE = { 'Security administrator': 'administration', Auditor: 'administration', Owner: 'summary' };
+export const AI_SECTIONS = ['Agents'];
 
 export function PlaceRail({ items = [], current, view = 'places' }) {
   const [v, setV] = React.useState(view);
@@ -82,12 +89,12 @@ export function Rollup({ count, kind, parts = [], href = '#' }) {
 }
 
 // ---------- "Since you were last here": the AI-off twin of the morning brief ----------
-export const SINCE_SECTIONS = ['Needs you now', 'Changed in control', 'Equipment and devices', 'Schedules', 'Configuration', 'Agents', 'Shift note'];
-// skipAlarms: on a page that already shows the attention list, leave alarm rows out of "Needs you now".
-export function SinceSummary({ since, sections = {}, ai = false, shiftNote, onMarkSeen, skipAlarms = false }) {
+// The summary lists only what changed since the bookmark; what still needs a person is the Now page's one "needs you" list.
+export const SINCE_SECTIONS = ['Changed in control', 'Equipment and devices', 'Schedules', 'Configuration', 'Agents', 'Shift note'];
+export function SinceSummary({ since, sections = {}, ai = false, shiftNote, onMarkSeen }) {
   const detailed = useView() === 'detailed';
   const all = SINCE_SECTIONS.filter((s) => s !== 'Shift note' && (ai || s !== 'Agents'));
-  const rowsOf = (n) => (sections[n] || []).filter((r) => !(skipAlarms && n === 'Needs you now' && r.priority));
+  const rowsOf = (n) => sections[n] || [];
   const names = detailed ? all : all.filter((n) => rowsOf(n).length);
   const quiet = detailed ? [] : all.filter((n) => !rowsOf(n).length);
   return (
@@ -123,7 +130,7 @@ export function SinceSummary({ since, sections = {}, ai = false, shiftNote, onMa
   );
 }
 
-// ---------- Generated schematic strip (air handlers and terminal units) ----------
+// ---------- Generated schematic strip: the look of a stage only; equipment-views.md (AIO-242) holds the contract ----------
 export function SchematicStrip({ stages = [], label = 'Airflow' }) {
   return (
     <figure className="kv-strip" aria-label={label}>

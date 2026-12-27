@@ -1,0 +1,13 @@
+partdown 2
+part "Basin heater element" {
+  // The three heating loops of a basin heater. They lie along X from the wall flange at x = 0.
+  // rough: the metal is drawn in one colour, whether the heater is on or not.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  sketch top_end on yz(0) { end = ngon(8, across: 26, center: [-45, 60]) }
+  top = sweep(top_end, along: [[0, -45, 60], [870.718, -45.0, 60.0], [889.282, -34.282, 60.0], [900.0, -15.718, 60.0], [900.0, 15.718, 60.0], [889.282, 34.282, 60.0], [870.718, 45.0, 60.0], [0, 45, 60]], bend: 0)
+  sketch middle_end on yz(0) { end = ngon(8, across: 26, center: [-75, 0]) }
+  middle = sweep(middle_end, along: [[0, -75, 0], [810.718, -75.0, 0.0], [829.282, -64.282, 0.0], [840.0, -45.718, 0.0], [840.0, 45.718, 0.0], [829.282, 64.282, 0.0], [810.718, 75.0, 0.0], [0, 75, 0]], bend: 0)
+  sketch low_end on yz(0) { end = ngon(8, across: 26, center: [-45, -60]) }
+  low = sweep(low_end, along: [[0, -45, -60], [870.718, -45.0, -60.0], [889.282, -34.282, -60.0], [900.0, -15.718, -60.0], [900.0, 15.718, -60.0], [889.282, 34.282, -60.0], [870.718, 45.0, -60.0], [0, 45, -60]], bend: 0)
+}

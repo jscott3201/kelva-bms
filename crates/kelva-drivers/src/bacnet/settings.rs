@@ -11,6 +11,7 @@ use bacnet_types::enums::ObjectType;
 use bacnet_types::primitives::ObjectIdentifier;
 use kelva_base::id::{DeviceId, NetworkId};
 
+use super::connection::{CLOSING, OPENING};
 use crate::contract::StationAddress;
 
 /// The largest instance a device can have. The one above it stands for any device.
@@ -126,7 +127,10 @@ pub(super) struct Checked {
     pub(super) device: DeviceId,
     /// The device's own Device object. Its instance is the one configured.
     pub(super) identity: ObjectIdentifier,
+    /// Where the device is, as the stack takes it.
     pub(super) address: DeviceAddress,
+    /// The same as it was configured.
+    pub(super) station: StationAddress,
     pub(super) exchanges_kept: NonZeroUsize,
     pub(super) limits: Limits,
 }
@@ -149,6 +153,7 @@ impl NetworkSettings {
             device: id,
             identity,
             address: station(&address)?,
+            station: address,
             exchanges_kept,
             limits,
         })
@@ -198,6 +203,14 @@ impl Limits {
             return Err(InvalidSettings::Limit(name));
         }
         NonZeroUsize::new(self.exchanges_kept).ok_or(InvalidSettings::Limit("exchanges_kept"))
+    }
+
+    /// How long an order may wait for its turn at the device.
+    ///
+    /// Before it are the reads that are under way, side by side, and each of them ends after the
+    /// [longest call](Self::longest_call). Or the network is before it, while it closes its link and opens a new one.
+    pub(super) fn longest_turn(&self) -> Duration {
+        self.longest_call.max(OPENING) + CLOSING
     }
 }
 
@@ -282,7 +295,22 @@ mod tests {
     fn the_default_limits_are_valid() {
         let checked = settings().check().unwrap();
         assert_eq!(checked.address.mac(), [192, 0, 2, 7, 0xBA, 0xC0]);
+        assert_eq!(checked.station, settings().device.address);
         assert_eq!(checked.identity.instance_number(), 1001);
+    }
+
+    /// The guide says these figures: a call may take 15 seconds, and one that hangs shows ten seconds later.
+    #[test]
+    fn a_call_has_fifteen_seconds_and_the_wait_for_a_turn_a_second_more() {
+        let default = Limits::default();
+        assert_eq!(default.longest_call, Duration::from_secs(15));
+        assert_eq!(default.longest_turn(), Duration::from_secs(16));
+        // The network may open its link before an order, also where the calls are short.
+        let short = Limits {
+            longest_call: Duration::from_secs(3),
+            ..default
+        };
+        assert_eq!(short.longest_turn(), Duration::from_secs(11));
     }
 
     #[test]

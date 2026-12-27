@@ -3,16 +3,18 @@
 use std::slice::from_ref;
 
 use bacnet_types::primitives::PropertyValue;
+use kelva_base::clock::trust::SimulatedTrust;
 use kelva_points::command::{
-    Answered, AskedEnd, Claim, ClaimState, CommandSettings, EndCause, LedgerError, Outcome,
-    ReleaseRefused, RequestKey, Sent, Slot, WriteRequest,
+    Answered, AskedEnd, Boot, Claim, ClaimState, CommandSettings, EndCause, LedgerError, Level,
+    Outcome, PersonName, ReleaseRefused, RequestKey, Sent, Slot, WriteRequest, Writer,
 };
-use kelva_points::point::{Accepts, Point};
+use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
 
 use crate::support::{
-    FAN, MINUTE, SECOND, SETPOINT, Site, ada, boot, end_of, lasting, set, setpoint, settings, turn,
+    FAN, MINUTE, SECOND, SETPOINT, Site, ada, boot, end_of, lasting, set, setpoint, settings,
+    synchronise_after, turn,
 };
 
 fn holds(number: f64) -> Option<Slot> {
@@ -64,6 +66,55 @@ async fn a_write_lands_in_slot_8_and_its_end_gives_the_point_back_to_the_value_b
     assert_eq!(over.release.in_control, Some(16));
     assert_eq!(node.commands.open_claims(), []);
     assert_eq!(site.sent(), (1, 1));
+}
+
+/// A clock that is synchronised while the node runs counts from the next write on.
+#[tokio::test(start_paused = true)]
+async fn each_write_has_the_trust_in_the_clock_of_its_own_moment() {
+    let site = Site::new().await;
+    let clock = SimulatedTrust::untrusted();
+    let settings = Boot {
+        clock: clock.trust(),
+        ..boot("first", false)
+    };
+    let node = site.start_node(settings).await;
+    let mut claims = vec![site.claim(&node, set("a", 21.0)).await];
+    clock.set(SimulatedTrust::trusted().trust().now());
+    claims.push(site.claim(&node, set("b", 22.0)).await);
+    let has_an_end = |claim: &Claim| claim.hold.as_ref().unwrap().ends_at.is_some();
+    let found = claims.iter();
+    let found: Vec<_> = found
+        .map(|it| (it.made.clock_was_trusted, has_an_end(it)))
+        .collect();
+    assert_eq!(found, [(false, false), (true, true)]);
+}
+
+/// The clock is 20 minutes fast at the beginning. Each round it is put right one reading later.
+#[tokio::test(start_paused = true)]
+async fn a_synchronisation_anywhere_in_a_write_gives_a_time_from_before_it_no_trust() {
+    let mut found = Vec::new();
+    for readings in 1.. {
+        let (site, trust) = (Site::new().await, SimulatedTrust::untrusted());
+        let clock = trust.trust();
+        let node = site.start_node(Boot {
+            clock: clock.clone(),
+            ..boot("first", false)
+        });
+        let node = node.await;
+        let begins = site.clock.clock().now().civil();
+        synchronise_after(&site, readings, &trust);
+        let claim = site.claim(&node, set("a", 21.0)).await;
+        if !clock.now().is_trusted() {
+            break;
+        }
+        let made = &claim.made;
+        let ends_at = claim.hold.as_ref().unwrap().ends_at;
+        assert_eq!(ends_at.is_some(), made.clock_was_trusted, "{readings}");
+        assert_eq!(made.at < begins, made.clock_was_trusted, "{readings}");
+        found.push(made.clock_was_trusted);
+    }
+    let has_both = found.contains(&true) && found.contains(&false);
+    assert!(has_both, "it came before a write and in the middle of one");
 }
 
 #[tokio::test(start_paused = true)]
@@ -315,6 +366,91 @@ async fn the_same_key_gives_the_same_claim_and_sends_nothing_more() {
     let again = site.write(&node, set("a", 21.0)).await;
     assert_eq!(again.claim, Some(over));
     assert_eq!(site.sent(), (1, 1));
+}
+
+/// A repeat is told its open claim without waiting for the command path, and only a repeat of the same request is.
+#[tokio::test(start_paused = true)]
+async fn a_repeat_finds_its_open_claim_at_once_and_only_for_the_same_request() {
+    let (site, node) = Site::with_node().await;
+    let commands = &node.commands;
+    assert_eq!(commands.repeat_of_open(&set("a", 21.0)), None);
+    site.device.answer_after(2 * SECOND);
+    let first = tokio::spawn(commands.write(set("a", 21.0)));
+    // The claim is stored before the device hears of it, and the device takes its time.
+    site.pass_until(SECOND / 20, || commands.open_claims().len() == 1)
+        .await;
+    let repeat = commands.repeat_of_open(&set("a", 21.0)).unwrap();
+    let claim = repeat.claim.clone().unwrap();
+    assert_eq!(repeat.outcome, Outcome::Unknown);
+    assert_eq!(claim.state, ClaimState::Pending);
+    assert_eq!(repeat.sent, claim.write.sent);
+    // Every other request is the command path's to decide.
+    let same_but = |change: fn(&mut WriteRequest)| {
+        let mut request = set("a", 21.0);
+        change(&mut request);
+        request
+    };
+    for other in [
+        set("a", 22.0),
+        same_but(|request| request.reason = FieldText::new("the room is too warm")),
+        same_but(|request| {
+            request.writer = Writer::PersonAsNamed(PersonName::new("Grace").unwrap());
+        }),
+        same_but(|request| request.level = Level::Demand),
+        same_but(|request| request.unit = None),
+        same_but(|request| {
+            let (unit, scale) = (Unit::DegreesCelsius, Scale::Difference);
+            request.unit = Some(PointUnit { unit, scale });
+        }),
+        lasting(MINUTE, set("a", 21.0)),
+        turn("a", true),
+        set("b", 21.0),
+    ] {
+        assert_eq!(commands.repeat_of_open(&other), None, "{other:?}");
+    }
+    assert!(site.sent().0 <= 1);
+
+    let first = site.finish(async move { first.await.unwrap() }).await;
+    assert_eq!(first.outcome, Outcome::Applied);
+    // It answers what the command path answers, and sends nothing for it.
+    let repeat = commands.repeat_of_open(&set("a", 21.0));
+    let again = site.write(&node, set("a", 21.0)).await;
+    assert_eq!(repeat, Some(again.clone()));
+    assert_eq!(again, first);
+    assert_eq!(site.sent(), (1, 0));
+
+    // A claim that was refused, and one that is over, are never open: the command path answers for them. That
+    // holds while the disk does not have them yet, and memory still does.
+    let refused = site.write(&node, set("r", 99.0)).await;
+    assert!(
+        matches!(refused.outcome, Outcome::Refused(_)),
+        "{refused:?}"
+    );
+    assert_eq!(commands.repeat_of_open(&set("r", 99.0)), None);
+    site.take_file_away();
+    let over = site.release(&node, claim.id).await.unwrap();
+    assert!(!over.is_open() && !over.is_recorded, "{over:?}");
+    assert_eq!(commands.repeat_of_open(&set("a", 21.0)), None);
+    let again = site.write(&node, set("a", 21.0)).await;
+    assert_eq!(again.claim, Some(over));
+    site.bring_file_back(Some(&node)).await;
+    assert_eq!(site.sent(), (1, 1));
+}
+
+/// Memory still shows the claim open once the command path has ended, and nobody keeps it any more.
+#[tokio::test(start_paused = true)]
+async fn a_repeat_finds_no_claim_once_the_command_path_has_ended() {
+    let (site, node) = Site::with_node().await;
+    let claim = site.claim(&node, set("a", 21.0)).await;
+    let commands = node.commands.clone();
+    assert!(commands.repeat_of_open(&set("a", 21.0)).is_some());
+    node.crash(&site).await;
+    let open = commands.open_claims();
+    assert!(open.iter().any(|open| open.id == claim.id), "{open:?}");
+    assert_eq!(commands.repeat_of_open(&set("a", 21.0)), None);
+    let answer = site.finish(commands.write(set("a", 21.0))).await;
+    assert_eq!((answer.outcome, answer.claim), (Outcome::Unknown, None));
+    assert_eq!(site.sent(), (1, 0));
 }
 
 #[tokio::test(start_paused = true)]

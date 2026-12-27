@@ -1,0 +1,35 @@
+partdown 2
+part "Chiller water boxes" {
+  // The heads at both ends of the vessels. At the left end, -X, each has a pipe for the water to come in and one for it to leave.
+  material "Cast iron" (density: 0.0072 g/mm3)
+  color "#566879"
+  sketch rim_plan on yz(-1470) {
+    near = ngon(24, across: 800, center: [-400, -380])
+    far = ngon(24, across: 740, center: [400, -380])
+  }
+  left_rims = extrude(rim_plan, 40)
+  sketch box_plan on yz(-1660) {
+    near = ngon(24, across: 690, center: [-400, -380])
+    far = ngon(24, across: 630, center: [400, -380])
+  }
+  left_boxes = extrude(box_plan, 196)
+  sketch right_rim_plan on yz(1430) {
+    near = ngon(24, across: 800, center: [-400, -380])
+    far = ngon(24, across: 740, center: [400, -380])
+  }
+  right_rims = extrude(right_rim_plan, 40)
+  sketch right_box_plan on yz(1466) {
+    near = ngon(24, across: 690, center: [-400, -380])
+    far = ngon(24, across: 630, center: [400, -380])
+  }
+  right_boxes = extrude(right_box_plan, 90)
+  // The pipe ends, each with a flange.
+  let ends = [[-400, -230], [-400, -530], [400, -230], [400, -530]]
+  sketch pipe_plan on yz(-1860) { pipes = repeat(ngon(16, across: 200), at: ends) - repeat(ngon(16, across: 172), at: ends) }
+  pipes = extrude(pipe_plan, 210)
+  sketch flange_plan on yz(-1884) { flanges = repeat(ngon(16, across: 290), at: ends) - repeat(ngon(16, across: 172), at: ends) }
+  flanges = extrude(flange_plan, 30)
+  // The bolts of the heads.
+  sketch bolt_plan on yz(-1484) { bolts = repeat(ngon(6, across: 34), at: ring(center: [-400, -380], d: 746, count: 12)) + repeat(ngon(6, across: 34), at: ring(center: [400, -380], d: 686, count: 12)) }
+  bolts = extrude(bolt_plan, 18)
+}

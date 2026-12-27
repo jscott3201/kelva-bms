@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 100" width="40" height="100" role="img">
+  <title>Duct temperature sensor</title>
+  <desc>A sensor head on the casing with a probe that reaches into the air.</desc>
+  <g data-piece="temperature_sensor">
+    <rect class="tone-dark part-line" x="14" y="26" width="12" height="6" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-bare part-line" x="18.2" y="36" width="3.6" height="46" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-motor part-line" x="15.5" y="35" width="9" height="7" rx="0.8" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M20 35V42" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-motor part-line" x="16.4" y="78" width="7.2" height="17" rx="2.6" fill="#74879a" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="part-line" d="M18.8 82V91M21.2 82V91" stroke-linecap="round" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-painted part-line" x="3" y="31" width="34" height="4.2" rx="1" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-dark part-line" x="5.5" y="9" width="28" height="18.5" rx="3" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="tone-dark part-line" x="3.5" y="5" width="32" height="6.4" rx="2" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-motor" x="8" y="3" width="4" height="2.4" rx="0.6" fill="#74879a"/>
+    <rect class="tone-motor" x="27" y="3" width="4" height="2.4" rx="0.6" fill="#74879a"/>
+    <rect class="tone-motor part-line" x="33.5" y="15" width="4.5" height="7.6" rx="0.8" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="part-line" x="11" y="14.5" width="15" height="8.5" rx="1" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+</svg>

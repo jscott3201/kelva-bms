@@ -3,7 +3,9 @@ import type * as React from 'react';
 export type Theme = 'light' | 'dark' | 'contrast';
 export type Priority = 'critical' | 'high' | 'medium' | 'low';
 export type Quality = 'ok' | 'stale' | 'fault' | 'down' | 'disabled' | 'never-read' | 'device-override' | 'out-of-service';
-export type ControlLevel = 'emergency' | 'operator' | 'demand' | 'request' | 'agent' | 'sequence' | 'schedule' | 'outside' | 'device';
+/** What is in control of a point's priority array (operator-workspace.md, "The point display"). `field-schedule` is a schedule object in the device holding a slot;
+ * `default` is the relinquish default (the configured value act sets it, so there is no separate "configured" level); `left-at` is an empty array with no relinquish default. */
+export type ControlLevel = 'emergency' | 'operator' | 'demand' | 'agent' | 'request' | 'sequence' | 'schedule' | 'field-schedule' | 'outside' | 'default' | 'left-at';
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'agent' | 'auto' | 'neutral' | 'quiet';
 export type PortType = 'real' | 'integer' | 'boolean';
 
@@ -32,8 +34,14 @@ export interface QualityTagProps { quality?: Quality }
 /** Who is in control of a commandable point. */
 export interface ControlBadgeProps {
   level?: ControlLevel;
-  /** BACnet priority; shown only for `outside`. */
+  /** Slot number; shown only for `outside` on a device array. Leave it out over a virtual array, where the badge reads "Outside". */
   priority?: number;
+  /** For `field-schedule`: true when the node manages the schedule, false when it only observes it. */
+  managed?: boolean;
+  /** For `default`: true on a shared point whose relinquish default follows the other writer. */
+  following?: boolean;
+  /** For `left-at`: the value the device was left at, with its unit ("21.0 °C"). */
+  value?: string;
   /** End time of an override, in site time ("13:00"). */
   until?: string;
   /** Number of weaker claims this one shadows. */
@@ -101,21 +109,49 @@ export interface AppHeaderProps {
   agentsTripped?: boolean; automationTripped?: boolean;
   /** False on a site with AI off: no Stop agents switch. */
   showAgents?: boolean;
+  /** The workspace switch beside the person menu: the workspaces the role can use. Hidden when there is one. */
+  workspaces?: WorkspaceKey[];
+  workspace?: WorkspaceKey;
 }
 export interface StageCellProps { state?: 'done' | 'active' | 'blocked' | 'waived' | 'todo'; detail?: string }
 export interface ReadinessBoardProps { rows: { name: string; cells: StageCellProps[] }[] }
 
-export interface Port { name: string; type: PortType; value?: number | boolean | string }
-export interface SequenceBlockProps {
-  name: string; cls: string; inputs?: Port[]; outputs?: Port[]; selected?: boolean;
-  /** Validator finding code and text, e.g. "E-TYPE-02 unconnected input u_s". */
+/** A connector. Boundary inputs carry the bound point's quality; internal outputs carry value and unit only, since the engine has no quality. */
+export interface Port { name: string; type: PortType; value?: number | boolean | string; unit?: string; quality?: string }
+/** The four modes of the shared program canvas (graph-views.md), of which only `edit` changes anything, and only a
+ *  program draft; and `readonly`, no mode of a program, which draws a generated graph (networks, lineage, relations)
+ *  with no values and no edits. */
+export type GraphMode = 'readonly' | 'edit' | 'live' | 'diff' | 'replay';
+/** Where a block's class comes from: CDL, or the engine's own set beyond CDL (never an FMU-backed extension block). Until the engine serves an origin field every block shows `cdl`. */
+export type BlockOrigin = 'cdl' | 'engine';
+export interface GraphBlockProps {
+  name: string; cls: string; origin?: BlockOrigin; inputs?: Port[]; outputs?: Port[]; selected?: boolean;
+  /** Validator finding code and text, e.g. "E-TYPE-02 unconnected input u_s". Edit mode. */
   finding?: string;
-  x?: number; y?: number; isStatic?: boolean;
+  /** The status line: held input, refused frame, warm-up or an engine warning; a word plus an icon. Live and replay. */
+  status?: { text: string; icon?: string; tone?: 'warn' | 'danger' };
+  /** Diff mode. A move is no change, since positions are not in a revision. */
+  diff?: 'added' | 'removed' | 'retuned';
+  /** On the path that drove a fault output true, in the case "Why" tab. */
+  onPath?: boolean;
+  /** Far shows name, origin and status only; near adds connectors and values. */
+  zoom?: 'far' | 'near';
+  live?: boolean; x?: number; y?: number; isStatic?: boolean;
 }
-export interface SequenceCanvasProps {
-  nodes: (SequenceBlockProps & { id: string; x: number; y: number })[];
-  edges: { from: string; fromPort: string; to: string; toPort: string; type: PortType; value?: boolean }[];
-  height?: number;
+/** A named frame from the layout record, with an optional note; folded draws it as one box, as a view only. */
+export interface GraphFrame { name: string; note?: string; folded?: boolean; x: number; y: number; w: number; h: number }
+export interface GraphCanvasProps {
+  mode?: GraphMode;
+  nodes: (GraphBlockProps & { id: string; x: number; y: number })[];
+  edges: { from: string; fromPort: string; to: string; toPort: string; type: PortType; value?: boolean; onPath?: boolean; substituted?: boolean;
+    /** Replay: an input a person forced inside this run. A word and an icon, never colour alone. */
+    forced?: boolean;
+    /** Shadow and replay: the field value beside the program's, on an output wire. */
+    fieldValue?: string }[];
+  frames?: GraphFrame[];
+  /** Replay: the instant shown, as an RFC 3339 time, and the change the scrub bar asks for. */
+  at?: string; onScrub?: (at: string) => void;
+  height?: number; caption?: string;
 }
 
 export declare function Icon(props: IconProps): React.ReactElement;
@@ -146,8 +182,9 @@ export declare function ProposalDiff(props: ProposalDiffProps): React.ReactEleme
 export declare function AppHeader(props: AppHeaderProps): React.ReactElement;
 export declare function StageCell(props: StageCellProps): React.ReactElement;
 export declare function ReadinessBoard(props: ReadinessBoardProps): React.ReactElement;
-export declare function SequenceBlock(props: SequenceBlockProps): React.ReactElement;
-export declare function SequenceCanvas(props: SequenceCanvasProps): React.ReactElement;
+export declare function GraphBlock(props: GraphBlockProps): React.ReactElement;
+export declare function GraphCanvas(props: GraphCanvasProps): React.ReactElement;
+export declare const ORIGINS: Record<BlockOrigin, string>;
 export declare function PortLegend(): React.ReactElement;
 
 // ---------- Charts and data ----------
@@ -232,14 +269,18 @@ export interface PlaceRailItem { id: string; label: string; icon: string; depth:
 export interface PlaceRailProps { items: PlaceRailItem[]; current?: string; view?: 'places' | 'systems' }
 export interface AppShellProps {
   header: AppHeaderProps; band?: React.ReactNode; rail: PlaceRailProps; scope?: string;
-  section?: 'Now' | 'Attention' | 'Cases' | 'Overrides' | 'Schedules' | 'Trends' | 'Reports' | 'Proposals' | 'Agents';
-  /** AI on for this site: adds Proposals, Agents and the Stop agents switch. */
+  /** A tab of the current workspace (operator-workspace.md, "Section tabs"). */
+  section?: WorkspaceSection;
+  /** The workspace shown; the header's switch lists those the role can use. */
+  workspace?: WorkspaceKey;
+  /** AI on for this site: adds Agents and the Stop agents switch. Proposals is there with AI on or off. */
   ai?: boolean; panel?: React.ReactNode; panelTitle?: string; onClosePanel?: () => void;
   /** Text for the dashed “Early prototype” strip. */
   prototype?: React.ReactNode; children?: React.ReactNode;
 }
 export interface SinceRow { priority?: Priority; icon?: string; subject: string; text: string; time: string; href?: string }
-export interface SinceSummaryProps { since: string; sections: Partial<Record<'Needs you now' | 'Changed in control' | 'Equipment and devices' | 'Schedules' | 'Configuration' | 'Agents', SinceRow[]>>; ai?: boolean; shiftNote?: { by: string; at: string; text: string }; onMarkSeen?: () => void }
+export interface SinceSummaryProps { since: string; sections: Partial<Record<'Changed in control' | 'Equipment and devices' | 'Schedules' | 'Configuration' | 'Agents', SinceRow[]>>; ai?: boolean; shiftNote?: { by: string; at: string; text: string }; onMarkSeen?: () => void }
+/** Superseded for air handlers and terminal units by the equipment picture and its drawing state (equipment-views.md, AIO-242). Kept as the look of a stage and its values, not as the contract. */
 export interface SchematicStripProps { label?: string; stages: { label: string; icon: string; points: (PointDisplayProps & { name: string })[] }[] }
 export interface AlarmDetailProps {
   alarm: { priority: Priority; cls: string; acked?: boolean; subject: string; place: string; condition: string; point: PointDisplayProps; limit: string; since: string; occurrences: string;
@@ -252,7 +293,7 @@ export declare function SinceSummary(props: SinceSummaryProps): React.ReactEleme
 export declare function SchematicStrip(props: SchematicStripProps): React.ReactElement;
 export declare function AlarmDetail(props: AlarmDetailProps): React.ReactElement;
 
-// ---- v0.2 parts, review fixes and the Simple / Detailed view ----
+// ---- v0.5 parts, review fixes and the Simple / Detailed view ----
 export type View = 'simple' | 'detailed';
 export declare function ViewProvider(props: { view?: View; children?: React.ReactNode }): React.ReactElement;
 export declare function ViewSwitch(props: { value?: View; onChange?: (v: View) => void }): React.ReactElement;
@@ -267,7 +308,10 @@ export declare function CaseStateTag(props: { state?: 'open' | 'snoozed' | 'ackn
 export declare function Rollup(props: { count: number; kind: string; parts?: { n: number; word: string; tone?: string; icon?: string }[]; href?: string }): React.ReactElement;
 export declare function LiveEditBar(props: { state?: 'dirty' | 'saved'; record?: string; revision?: number; by?: string; at?: string; reason?: string; onSave?: () => void }): React.ReactElement;
 export declare const CHANGE_CLASSES: { key: 'label' | 'additive' | 'read' | 'binding' | 'control' | 'authority' | 'reachability'; name: string; note: string; who: string }[];
-export declare function WhyPanel(props: { point: any; claims?: any[]; outside?: { priority: number; value: string; firstSeen: string }[]; logic?: any; timeline?: any;
+/** One entry of the Lineage tab (v0.8, AIO-880): where the value comes from, who reads it, who writes it in slot order. Cached records only. */
+export interface LineageEntry { kind: string; name: string; /** The entry's own page; absent where the reader may not open it. */ href?: string; detail?: string; inControl?: boolean; broken?: boolean }
+export declare function WhyPanel(props: { point: any; claims?: any[]; outside?: { priority: number; value: string; firstSeen: string }[]; /** One entry per fault rule or program that reads or writes the point. */ logic?: any[]; timeline?: any;
+  lineage?: { source: LineageEntry[]; readers: LineageEntry[]; writers: LineageEntry[] };
   source?: { device: string; object: string; poll: string; last: string; bindings: string; rules: string } }): React.ReactElement;
 export declare const OVERRIDE_REASONS: string[];
 export declare function OverrideDialog(props: { pointName: string; point: any; unit?: string; value?: string; deviceUnit?: string; reason?: string; ends?: string[]; canUntilReleased?: boolean;
@@ -277,11 +321,21 @@ export declare function LiveAnnouncer(props: { message?: string }): React.ReactE
    PointDisplay: outcome, outcomeLevel, outcomeDetail, marks, loading, onOpen, showControl (live=false always shows age)
    PriorityTag: compact · AttentionList: stacked, groups (Simple view folds acknowledged rows) · AppHeader: narrow, nodeReachable, lastHeard
    StopSwitch: short · ProposalDiff: proposerKind, role, issuedBy, state · ReadinessBoard: narrow · AppShell: narrow, view, showViewSwitch
-   SinceSummary: skipAlarms · DraftBar states: applying, confirm (confirmBy), reverted (revertedAt) · SettingsLayout: pattern · TrendChart: clock '24' | '12'
+   DraftBar states: applying, confirm (confirmBy), reverted (revertedAt, revertReason 'not_confirmed' | 'restarted' | 'asked') · SettingsLayout: pattern · TrendChart: clock '24' | '12'
    ReportView column type 'point' */
 
 // ---- remaining review parts and workspaces ----
-export declare const WORKSPACES: Record<'operations' | 'engineering' | 'summary', { label: string; sections: string[]; landing: string }>;
+export type WorkspaceKey = 'operations' | 'engineering' | 'administration' | 'summary';
+export type WorkspaceSection =
+  | 'Now' | 'Attention' | 'Cases' | 'Overrides' | 'Schedules' | 'Trends' | 'Reports' | 'Proposals' | 'Agents'
+  | 'Readiness' | 'Drivers' | 'Model' | 'Drafts' | 'Diagnostics' | 'Sequences' | 'Tests' | 'Handover'
+  | 'People and roles' | 'Settings' | 'Node' | 'Sessions and access windows' | 'Security' | 'Audit' | 'Updates and backups' | 'Certificates' | 'Stop switches'
+  | 'Summary' | 'Energy';
+export type BuiltInRole = 'Viewer' | 'Analyst' | 'Owner' | 'Operator' | 'Technician' | 'Engineer' | 'Administrator' | 'Auditor' | 'Security administrator';
+/** Where a person lands: their own landing choice (a personal preference), then the first tab of `landingByRole` for their role, then `landing`, then the first tab in order; each only once it has arrived and the person can use it. `landingByRole` is for a person whose only role, beside Viewer, is that one. */
+export declare const WORKSPACES: Record<WorkspaceKey, { label: string; sections: WorkspaceSection[]; landing: WorkspaceSection; landingByRole?: Partial<Record<BuiltInRole, WorkspaceSection[]>> }>;
+/** The workspace a role signs in to once it has arrived, where the person has made no landing choice and holds no other role beside Viewer; everyone else signs in to Operations. The form that gives the Analyst role for energy sets the person's landing choice to Energy in `summary` (v0.12). */
+export declare const SIGN_IN_WORKSPACE: Partial<Record<BuiltInRole, WorkspaceKey>>;
 export declare const CASE_STATES: string[];
 export declare function RuleAnswer(props: { answer?: 'fault' | 'clear' | 'not-evaluated'; reason?: string; rule?: string; at?: string }): React.ReactElement;
 export declare function CoverageTag(props: { state?: 'does-not-apply' | 'cannot-bind' | 'bound-no-gate' | 'ready' | 'in-trial' | 'live' | 'paused'; detail?: string }): React.ReactElement;
@@ -304,10 +358,10 @@ export declare function TestRun(props: { name: string; steps: { kind: 'set' | 'r
 export declare function ImportPreview(props: { file: string; rows: { id: number; point: string; change: string; meaning?: string | null; decision?: 'accept' | 'reject' }[] }): React.ReactElement;
 export declare function AgentCard(props: { name: string; sponsor?: string; issuedBy?: string; role?: string; levels?: { kind: string; level: 0 | 1 | 2 | 3 | 4 }[]; budgets?: { label: string; used: number; of: number }[]; dropped?: string; recordExpires?: string; claims?: { point: string; value: string; left: string }[]; refusals?: { code: string; text: string; at: string }[]; acts?: { text: string; at: string; undo?: boolean }[]; creatorDisabled?: boolean }): React.ReactElement;
 export declare function AlarmActionDialog(props: { kind?: 'acknowledge' | 'shelve' | 'out-of-service'; subject?: string; count?: number; noteRequired?: boolean; onConfirm?: () => void }): React.ReactElement;
-/* Also: ViewSwitch workspaceDefault, page, onMakeDefault, onReset · AppShell workspace, workspaceView, rail null · AppHeader canStop, attention
-   ProposalDiff expiresIn, rejectReason, decidedBy · SequenceBlock live, port quality · CaseStateTag until, review states */
+/* Also: ViewSwitch workspaceDefault, page, onMakeDefault, onReset · AppShell workspace, workspaceView, rail null · AppHeader canStopAgents, canStopAutomation, attention
+   ProposalDiff expiresIn, rejectReason, decidedBy · GraphBlock live, port quality (boundary inputs only) · CaseStateTag until, review states */
 // ---- third pass and owner decisions of 19 December ----
-export declare const BREAKPOINTS: { narrow: number; wide: number };
+export declare const BREAKPOINTS: { narrow: number; compact: number; search: number; wide: number };
 export declare function useNarrow(): boolean;
 export declare function PlanOutcome(props: { plan: { outcome: 'applied' | 'shadowed' | 'refused'; level?: string; rule?: string } }): React.ReactElement;
 export declare const TRACE_STEPS: string[];
@@ -318,7 +372,7 @@ export declare function ComfortCall(props: { kind: string; source: string; calle
 export declare function PersonRow(props: { name: string; role: string; issuer: string; outside?: boolean; accessEnds?: string | null; lastSignIn?: string }): React.ReactElement;
 export declare function DeviceCounters(props: { device: string; since: string; counters: { name: string; hour: string; total: string; note?: string; warn?: boolean }[] }): React.ReactElement;
 export declare function ReadingRound(props: { title: string; readings: { name: string; place: string; range: string; unit: string; value?: string; outOfRange?: boolean; done?: string }[] }): React.ReactElement;
-/* Changed: ControlBadge level 'configured' and kind 'override' | 'setpoint' · PointDisplay outOfUse { review }, manual { by, at }
+/* Changed: ControlBadge levels 'field-schedule', 'default' and 'left-at' replace 'device' and 'configured', with managed, following and value; kind 'override' | 'setpoint' · PointDisplay outOfUse { review }, manual { by, at }
    OverrideDialog selection { count, label, points, more, max } and plan.summary · OverrideRow group { count, points }
    PlanReview classes[].publishers and publish { you, text } (CHANGE_CLASSES has no role) · CheckoutRow feedbackInDoubt (no Pass button)
    WitnessStrip required · AuditEntry origin 'on site' | 'routed' · ImportPreview rows[].confirmed · AgentCard autonomy 0–4, budgets[], suspended, recordExpires, creatorDisabled

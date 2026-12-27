@@ -1,0 +1,16 @@
+partdown 2
+part "Compressor ports" {
+  // The two copper pipes. Cold gas comes in by the wide one at the side, and hot gas leaves by the narrow one at the top.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  suction = tube(along: [[-84, 0, 300], [-158, 0, 300], [-158, 0, 470]], d: 34, bend: 34)
+  sketch cuff_plan on yz(-124) { cuff = circle(d: 42, center: [0, 300]) }
+  suction_cuff = extrude(cuff_plan, 30)
+  sketch swage_plan on xy(452) { swage = circle(d: 40, center: [-158, 0]) - circle(d: 30, center: [-158, 0]) }
+  suction_end = extrude(swage_plan, 34)
+  discharge = tube(along: [[40, 0, 440], [40, 0, 520], [124, 0, 520]], d: 22, bend: 26)
+  sketch neck_plan on xy(446) { neck = circle(d: 32, center: [40, 0]) }
+  discharge_cuff = extrude(neck_plan, 20)
+  sketch mouth_plan on yz(112) { mouth = circle(d: 28, center: [0, 520]) - circle(d: 18, center: [0, 520]) }
+  discharge_end = extrude(mouth_plan, 30)
+}

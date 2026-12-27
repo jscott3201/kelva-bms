@@ -7,6 +7,7 @@
 use std::any::Any;
 use std::future::pending;
 use std::mem;
+use std::ops::ControlFlow;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -17,10 +18,10 @@ use bacnet_types::error::Error;
 use kelva_base::id::PointId;
 use tokio::sync::{oneshot, watch};
 use tokio::task::{JoinError, JoinSet};
-use tokio::time::{Instant, sleep, sleep_until};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::board::{AllTurns, Blame, Board, InLine, Round, Target, Verdict, Wants, Which};
-use super::connection::{Answer, Connection, Failed, Why, own_text};
+use super::connection::{Answer, Connection, Failed, OPENING, Why, own_text};
 use super::settings::Limits;
 use crate::contract::{Cause, Failure, FailureKind, Operation};
 
@@ -147,7 +148,13 @@ where
 {
     // Made before the task is, because nothing in the task runs before its first poll.
     let end = Ending(network);
-    async move { watch_over(&end.0, Arc::new(connect), stop).await }
+    async move {
+        tokio::select! {
+            biased;
+            () = watch_over(&end.0, Arc::new(connect), stop) => {}
+            never = end.0.board.leave_copies() => match never {},
+        }
+    }
 }
 
 async fn watch_over<T, C>(
@@ -191,7 +198,7 @@ async fn watch_over<T, C>(
         tokio::select! {
             biased;
             _ = &mut stop => return,
-            () = sleep(wait) => {}
+            () = network.board.heartbeat.while_idle(sleep(wait)) => {}
         }
         wait = (wait * 2).min(LONGEST_WAIT);
     }
@@ -239,9 +246,14 @@ where
             Err(error) => return own_text(&error),
         };
         let limits = Arc::clone(&network.limits);
-        let connection = match Connection::open(transport, &board.settings, limits).await {
-            Ok(connection) => Arc::new(connection),
-            Err(error) => return own_text(&error),
+        let opens = timeout(
+            OPENING,
+            Connection::open(transport, &board.settings, limits),
+        );
+        let connection = match board.heartbeat.while_asking(OPENING, opens).await {
+            Ok(Ok(connection)) => Arc::new(connection),
+            Ok(Err(error)) => return own_text(&error),
+            Err(_) => return String::from("the link did not open in time"),
         };
         if !network.put(Arc::clone(&connection)) {
             return String::new();
@@ -251,6 +263,10 @@ where
         } else {
             board.started();
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "how long the link has been open, on Tokio's clock"
+        )]
         let opened = Instant::now();
         let end = tokio::select! {
             biased;
@@ -280,6 +296,10 @@ struct Plan {
 }
 
 impl Plan {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "when the first round of reads is due, on Tokio's clock"
+    )]
     fn new(limits: &Limits) -> Self {
         Self {
             next: Instant::now(),
@@ -312,23 +332,37 @@ async fn collect<'a, T: TransportPort + 'static>(
                 None => pending().await,
             }
         };
-        let is_due = tokio::select! {
-            biased;
-            () = sleep_until(plan.next) => true,
-            () = board.news.notified() => false,
-            all = all => {
+        let next = async {
+            tokio::select! {
+                biased;
+                () = sleep_until(plan.next) => ControlFlow::Continue(true),
+                () = board.news.notified() => ControlFlow::Continue(false),
+                all = all => ControlFlow::Break(all),
+            }
+        };
+        let is_due = match board.heartbeat.while_idle(next).await {
+            ControlFlow::Continue(is_due) => is_due,
+            ControlFlow::Break(all) => {
                 let alone = board.line.stand(Wants::ToBeAlone);
-                alone.turn().await;
+                turn(board, &alone).await;
                 return Ok(Quiet((all, alone)));
             }
         };
         let was_lost = board.lost().is_some();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "when a round of reads that was not planned begins, on Tokio's clock"
+        )]
         let (which, began) = match (is_due, was_lost) {
             (true, false) => (Which::All, plan.next),
             (false, false) => (Which::Unread, Instant::now()),
             (_, true) => (Which::All, Instant::now()),
         };
         read_round(board, connection, which, began + limits.poll_interval).await?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "when the next round of reads is due, on Tokio's clock"
+        )]
         let now = Instant::now();
         if board.lost().is_some() {
             if was_lost && is_due {
@@ -346,6 +380,10 @@ async fn collect<'a, T: TransportPort + 'static>(
                 plan.next = planned.max(now);
             }
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "how long the link has been open, on Tokio's clock"
+        )]
         let is_old = opened.elapsed() >= limits.longest_probe_wait;
         if !(was_lost && is_old && board.is_silent()) {
             waiting = None;
@@ -409,6 +447,10 @@ async fn read_round<T: TransportPort + 'static>(
     let mut has_missed = false;
     for (number, mut part) in calls.into_iter().enumerate() {
         part.retain(|target| !proofs.contains(&target.point));
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "whether the round has time for one more call, on Tokio's clock"
+        )]
         let now = Instant::now();
         let is_over = if has_missed {
             now + limits.request_timeout > due
@@ -460,7 +502,7 @@ async fn ask<T: TransportPort + 'static>(
     }
     let or_lost = |counts, reply| if counts { reply } else { Reply::Lost };
     let place = board.line.stand(Wants::ToRead);
-    place.turn().await;
+    turn(board, &place).await;
     let failed = match call(board, connection, part).await? {
         Ok(answer) => return Ok(or_lost(board.answered(answer, part), Reply::Answered)),
         Err(failed) => failed,
@@ -475,7 +517,7 @@ async fn ask<T: TransportPort + 'static>(
         return Ok(Reply::Missed);
     };
     let place = board.line.stand(Wants::ToRead);
-    place.turn().await;
+    turn(board, &place).await;
     match call(board, connection, &[proof]).await? {
         Ok(answer) => {
             let counts = board.proven(answer, proof, &failed, part);
@@ -486,6 +528,14 @@ async fn ask<T: TransportPort + 'static>(
             Ok(Reply::Lost)
         }
     }
+}
+
+/// Waits until it is the turn of `place`. Nobody but an order is ever before it: a read goes beside the others that
+/// read, and the network is alone only while nobody has a [turn](Board::turns) to read. So the calls of that order say
+/// whether this wait goes on.
+async fn turn(board: &Board, place: &InLine) {
+    let turn = place.turn();
+    board.heartbeat.while_calling(&board.calls, turn).await;
 }
 
 /// Makes one call for `part`.
@@ -500,8 +550,61 @@ async fn call<T: TransportPort + 'static>(
         Operation::Poll
     };
     let call = board.begin(Some(board.settings.device), Cause::Collection, operation);
-    match connection.read(board, call, part).await {
+    let limit = board.settings.limits.longest_call;
+    let read = connection.read(board, call, part);
+    match board.heartbeat.while_asking(limit, read).await {
         Err(failed) if failed.why == Why::Link => Err(LinkFailed(failed.text)),
         came => Ok(came),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::UNIX_EPOCH;
+
+    use kelva_base::clock::SimulatedClock;
+    use kelva_base::supervision::{Pulse, ROUND};
+
+    use super::super::board::tests::board;
+    use super::*;
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    /// An order hangs in its turn after some calls, so the network's own read behind it never gets one.
+    #[tokio::test(start_paused = true)]
+    async fn a_network_that_waits_behind_an_order_is_silent_once_a_call_of_that_is_overdue() {
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let _order = board.line.stand(Wants::ToBeAlone);
+        let place = board.line.stand(Wants::ToRead);
+        let mut pulse = board.heartbeat.pulse();
+        let longest = board.settings.limits.longest_call;
+        let order = async {
+            for _ in 0..20 {
+                let _call = board.calls.begin(longest);
+                sleep(longest - SECOND).await;
+            }
+            let _hangs = board.calls.begin(longest);
+            pending::<()>().await;
+        };
+        let limit = 20 * (longest - SECOND) + longest;
+        let silence_after = async |time: Duration, pulse: &mut Pulse| {
+            let mut longest = Duration::ZERO;
+            for _ in 0..time.as_secs() {
+                sleep(SECOND).await;
+                longest = longest.max(pulse.look(SECOND));
+            }
+            longest
+        };
+        let looks = async {
+            let before = silence_after(limit, &mut pulse).await;
+            (before, silence_after(10 * SECOND, &mut pulse).await)
+        };
+        let (before, after) = tokio::select! {
+            () = turn(&board, &place) => unreachable!("nobody gave the turn up"),
+            () = order => unreachable!("the order hangs"),
+            silences = looks => silences,
+        };
+        assert!(before <= 2 * ROUND, "{before:?}");
+        assert!(after >= 10 * SECOND - ROUND, "{after:?}");
     }
 }

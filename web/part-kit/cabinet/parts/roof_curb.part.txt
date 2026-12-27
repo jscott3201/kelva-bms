@@ -1,0 +1,14 @@
+partdown 2
+part "Roof curb" {
+  // The raised frame on a roof that a unit stands on, with its flashing spread over the roof. Its top is Z = 0. It stretches along X and Y.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#b9c3ca"
+  sketch wall_plan on xy(-300) { wall = rect(300, 300, center: [150, 150]) - rect(270, 270, center: [150, 150]) }
+  wall = extrude(wall_plan, 300)
+  sketch cap_plan on xy(-22) { cap = rect(316, 316, center: [150, 150]) - rect(264, 264, center: [150, 150]) }
+  cap = extrude(cap_plan, 18)
+  sketch step_plan on xy(-300) { step = polygon([[-17.8, -25], [317.8, -25], [325, -17.8], [325, 317.8], [317.8, 325], [-17.8, 325], [-25, 317.8], [-25, -17.8]]) - rect(290, 290, center: [150, 150]) }
+  step = extrude(step_plan, 40)
+  sketch flash_plan on xy(-300) { flash = polygon([[-65.6, -80], [365.6, -80], [380, -65.6], [380, 365.6], [365.6, 380], [-65.6, 380], [-80, 365.6], [-80, -65.6]]) - rect(290, 290, center: [150, 150]) }
+  flash = extrude(flash_plan, 8)
+}

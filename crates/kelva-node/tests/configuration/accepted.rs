@@ -6,13 +6,16 @@ use std::time::{Duration, UNIX_EPOCH};
 use bacnet_types::enums::ObjectType;
 use kelva_api::COMMANDS_PER_MINUTE;
 use kelva_base::clock::Clock;
+use kelva_base::digest::Digest;
 use kelva_base::id::PointId;
+use kelva_base::supervision::Heartbeat;
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{PointAddress, StationAddress};
 use kelva_points::command::{LevelTable, PersonName};
 use kelva_points::point::{Accepts, PointUnit, Scale, Unit};
 use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
+use kelva_runtime::author::Author;
 use kelva_runtime::binding::{DeviceFault, OutOfService};
 
 use crate::fixture::{COMMAND, RULE, STATUS, accepted, edit, good, id, line_of, set, set_in};
@@ -24,12 +27,13 @@ fn point(number: u16) -> PointId {
 #[test]
 fn every_value_of_the_file_is_in_the_configuration() {
     let configuration = accepted(&good());
+    let site = configuration.site();
 
-    let port = configuration.port();
+    let port = site.port();
     assert_eq!(port.interface, Ipv4Addr::new(192, 0, 2, 10));
     assert_eq!(port.port, 47_808);
     assert_eq!(port.broadcast, Ipv4Addr::new(192, 0, 2, 255));
-    let network = configuration.network();
+    let network = site.network();
     assert_eq!(network.network, id::<kelva_base::id::kind::Network>(1));
     assert_eq!(network.device.id, id::<kelva_base::id::kind::Device>(1));
     assert_eq!(network.device.instance, 1001);
@@ -68,9 +72,9 @@ fn every_value_of_the_file_is_in_the_configuration() {
         ),
         ("Nöte of the site", Accepts::Text, 62),
     ];
-    assert_eq!(configuration.points().len(), expected.len());
+    assert_eq!(site.points().len(), expected.len());
     for (number, (found, (name, accepts, stale_after))) in
-        (1..).zip(configuration.points().iter().zip(expected))
+        (1..).zip(site.points().iter().zip(expected))
     {
         assert_eq!(found.point.id, point(number));
         assert_eq!(found.point.name, FieldText::new(name));
@@ -81,14 +85,18 @@ fn every_value_of_the_file_is_in_the_configuration() {
         assert_eq!(found.source.device, network.device.id);
     }
 
-    assert_eq!(configuration.rule().id(), RULE);
-    assert_eq!(configuration.equipment(), id(1));
-    let [command, status] = configuration.inputs() else {
-        panic!("{:?}", configuration.inputs());
+    assert_eq!(site.rule().id(), RULE);
+    assert_eq!(site.equipment(), id(1));
+    let [command, status] = site.inputs() else {
+        panic!("{:?}", site.inputs());
     };
     assert_eq!((&*command.input, command.point), (COMMAND, point(1)));
     let reason = FieldText::new("The board reports a fault that it does not have");
-    assert_eq!(command.device_fault, DeviceFault::Pass { reason });
+    let pass = DeviceFault::Pass {
+        reason,
+        approved_by: Author::NodeFile(Digest::of(good().as_bytes())),
+    };
+    assert_eq!(command.device_fault, pass);
     assert_eq!(command.out_of_service, OutOfService::Hold);
     assert_eq!((&*status.input, status.point), (STATUS, point(2)));
 
@@ -109,7 +117,7 @@ fn every_value_of_the_file_is_in_the_configuration() {
 fn the_two_defaults_are_those_of_the_design_note_and_each_use_of_one_is_listed() {
     let text = good();
     let configuration = accepted(&text);
-    let status = &configuration.inputs()[1];
+    let status = &configuration.site().inputs()[1];
     assert_eq!(status.device_fault, DeviceFault::Hold);
     assert_eq!(status.out_of_service, OutOfService::Pass);
     let listed = |text: &str| -> Vec<(usize, String, String)> {
@@ -147,7 +155,7 @@ fn the_two_defaults_are_those_of_the_design_note_and_each_use_of_one_is_listed()
         ),
     );
     assert_eq!(listed(&said), []);
-    assert_eq!(accepted(&said).inputs(), configuration.inputs());
+    assert_eq!(accepted(&said).site().inputs()[1], *status);
 }
 
 /// The setting is not in most files. It is then the number of the API, and listed like every other default.
@@ -183,7 +191,7 @@ fn an_allow_list_may_be_empty() {
 #[test]
 fn two_points_may_have_one_name() {
     let text = set("# mode", "name", "name = \"Supply fan status\"");
-    assert_eq!(accepted(&text).points().len(), 6);
+    assert_eq!(accepted(&text).site().points().len(), 6);
 }
 
 #[test]
@@ -192,16 +200,28 @@ fn loopback_addresses_do_for_a_device_on_the_same_machine() {
         .replace("192.0.2.20:47808", "127.0.0.1:47809")
         .replace("192.0.2.10", "127.0.0.1")
         .replace("192.0.2.255", "127.0.0.1");
-    assert!(accepted(&text).port().interface.is_loopback());
+    assert!(accepted(&text).site().port().interface.is_loopback());
     let text = set("[api]", "address", "address = \"[::1]:443\"");
     assert_eq!(accepted(&text).api(), "[::1]:443".parse().unwrap());
 }
 
+/// The port of the network has to be one that a device finds again, and 0 there is refused.
+#[test]
+fn the_port_of_the_api_may_be_left_to_the_operating_system() {
+    for address in ["127.0.0.1:0", "[::1]:0"] {
+        let text = set("[api]", "address", &format!("address = \"{address}\""));
+        assert_eq!(accepted(&text).api(), address.parse().unwrap());
+    }
+}
+
 #[test]
 fn the_layout_of_the_file_does_not_matter() {
-    let expected = format!("{:?}", accepted(&good()).points());
+    let expected = format!("{:?}", accepted(&good()).site().points());
     let windows = good().replace('\n', "\r\n");
-    assert_eq!(format!("{:?}", accepted(&windows).points()), expected);
+    assert_eq!(
+        format!("{:?}", accepted(&windows).site().points()),
+        expected
+    );
     let inline = edit(
         &good(),
         "[store]\npath = \"/var/lib/kelva/node.db\"",
@@ -251,7 +271,7 @@ fn every_object_type_has_its_number_and_its_kind() {
         let text = set(point, "object_type", &format!("object_type = {name:?}"));
         let text = set_in(&text, point, "kind", &format!("kind = {kind:?}\n{rest}"));
         let configuration = accepted(&text);
-        let address = configuration.points()[5].source.address;
+        let address = configuration.site().points()[5].source.address;
         let number = u16::try_from(number.to_raw()).unwrap();
         assert_eq!(address, PointAddress::present_value(number, 6), "{name}");
     }
@@ -261,13 +281,11 @@ fn every_object_type_has_its_number_and_its_kind() {
 #[test]
 fn the_driver_the_table_and_the_rule_take_what_the_check_took() {
     let configuration = accepted(&good());
-    let points = configuration.points().iter();
+    let site = configuration.site();
+    let points = site.points().iter();
     let intake = Intake::new(points.map(|it| it.point.clone()), Clock::system(), 1).unwrap();
-    let inputs = configuration.inputs().iter().cloned();
-    configuration
-        .rule()
-        .bind(inputs, &intake.latest_values())
-        .unwrap();
+    let inputs = site.inputs().iter().cloned();
+    site.rule().bind(inputs, &intake.latest_values()).unwrap();
 
     // Nothing drives the runtime, so the driver never gets to open its port.
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -276,11 +294,49 @@ fn the_driver_the_table_and_the_rule_take_what_the_check_took() {
         .unwrap();
     let _context = runtime.enter();
     let driver = kelva_drivers::bacnet::start(
-        configuration.port(),
-        configuration.network().clone(),
+        site.port(),
+        site.network().clone(),
         Clock::system(),
+        Heartbeat::default(),
     )
     .unwrap();
-    let sources = configuration.points().iter().map(|it| it.source.clone());
+    let sources = site.points().iter().map(|it| it.source.clone());
     driver.read.watch(sources.collect()).unwrap();
+}
+
+/// Somebody prints one into the log by mistake one day. A text under any other key counts as a person's, also one that the
+/// file gets tomorrow.
+#[test]
+fn the_debug_form_of_a_configuration_and_of_its_site_has_no_text_that_a_person_has_written() {
+    let of_nobody = "time_zone id interface broadcast address device object_type property kind unit scale library_id \
+                     program_key equipment input point device_fault out_of_service path";
+    let of_nobody: Vec<_> = of_nobody.split(' ').collect();
+    let text = good();
+    let texts = text.lines().filter_map(|line| line.split_once(" = \""));
+    let written = texts.filter(|(key, _)| !of_nobody.contains(key));
+    let written: Vec<_> = written.map(|(_, it)| it.trim_end_matches('"')).collect();
+    // The names of the points, one reason, and whoever has confirmed the level table.
+    assert_eq!(written.len(), 8);
+    let configuration = accepted(&text);
+    let site = configuration.site();
+    for shown in [
+        format!("{configuration:?}"),
+        format!("{configuration:#?}"),
+        format!("{site:?}"),
+        format!("{site:#?}"),
+    ] {
+        for it in &written {
+            assert!(!shown.contains(it), "{it}: {shown}");
+        }
+        // What an operator looks for is there.
+        for it in [
+            &point(6).to_string(),
+            RULE,
+            STATUS,
+            "192.0.2.20",
+            "America/Chicago",
+        ] {
+            assert!(shown.contains(it), "{it}: {shown}");
+        }
+    }
 }

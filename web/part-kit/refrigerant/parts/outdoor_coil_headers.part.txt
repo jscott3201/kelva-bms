@@ -1,0 +1,26 @@
+partdown 2
+part "Outdoor coil headers" {
+  // The two headers on the -Y side. Hot gas comes in by the wide one on the leaving side, X+, and liquid leaves by the narrow one.
+  material "Copper" (density: 0.00896 g/mm3)
+  color "#b8744a"
+  param thick: length = 90 in 60..320 "Coil depth"
+  param wide: length = 1400 in 300..2400 "Width of the frame"
+  let near = -thick / 2 + 24
+  let far = thick / 2 - 24
+  let head = -wide / 2 - 82
+  gas = tube(along: [[far, head - 130, 470], [far, head, 470], [far, head, -330]], d: 32, bend: 38)
+  sketch gas_cap_plan on xy(-344) { cap = circle(d: 38, center: [far, head]) }
+  gas_cap = extrude(gas_cap_plan, 14)
+  sketch gas_cuff_plan on xz(-(head - 100)) { cuff = circle(d: 40, center: [far, 470]) }
+  gas_cuff = extrude(gas_cuff_plan, 30)
+  liquid = tube(along: [[near, head - 130, -430], [near, head, -430], [near, head, 456]], d: 22, bend: 28)
+  sketch liquid_cap_plan on xy(450) { cap = circle(d: 28, center: [near, head]) }
+  liquid_cap = extrude(liquid_cap_plan, 12)
+  sketch liquid_cuff_plan on xz(-(head - 100)) { cuff = circle(d: 30, center: [near, -430]) }
+  liquid_cuff = extrude(liquid_cuff_plan, 30)
+  // A service valve on the gas pipe, with its cap.
+  sketch stem_plan on xy(484) { stem = ngon(8, across: 12, center: [far, head - 60]) }
+  stem = extrude(stem_plan, 22)
+  sketch stem_cap_plan on xy(500) { cap = ngon(6, across: 20, center: [far, head - 60]) }
+  stem_cap = extrude(stem_cap_plan, 16)
+}

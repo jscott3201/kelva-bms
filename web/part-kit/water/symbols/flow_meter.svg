@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" width="140" height="140" role="img">
+  <title>Water flow meter</title>
+  <desc>A flow meter in a water pipe, between two bolted flanges, with its blank display on top.</desc>
+  <g data-piece="flow_meter_pipe">
+    <rect class="tone-painted part-line" x="12" y="84" width="116" height="36" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="tone-painted part-line" d="M34 80Q34 72 42 72H98Q106 72 106 80V124Q106 132 98 132H42Q34 132 34 124Z" stroke-linejoin="round" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M40 72V132M100 72V132" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-painted part-line" x="10" y="68" width="9" height="68" rx="0.8" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-painted part-line" x="8.4" y="69.7" width="12.2" height="3" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-painted part-line" x="8.4" y="90.23" width="12.2" height="3" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-painted part-line" x="8.4" y="110.77" width="12.2" height="3" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-painted part-line" x="8.4" y="131.3" width="12.2" height="3" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-painted part-line" x="121" y="68" width="9" height="68" rx="0.8" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-painted part-line" x="119.4" y="69.7" width="12.2" height="3" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-painted part-line" x="119.4" y="90.23" width="12.2" height="3" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-painted part-line" x="119.4" y="110.77" width="12.2" height="3" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-painted part-line" x="119.4" y="131.3" width="12.2" height="3" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-bare part-line" x="54" y="94" width="32" height="16" rx="1.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-dark" cx="57.4" cy="102" r="0.9" fill="#4a5661"/>
+    <circle class="tone-dark" cx="82.6" cy="102" r="0.9" fill="#4a5661"/>
+  </g>
+  <g data-piece="flow_meter_head">
+    <rect class="tone-dark part-line" x="63" y="56" width="14" height="16" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-dark part-line" x="59" y="68" width="22" height="5" rx="1" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-dark part-line" d="M96 26H106V38H96" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <circle class="tone-dark part-line" cx="70" cy="32" r="28" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
+    <circle class="tone-dark part-line" cx="70" cy="32" r="23" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-dark part-line" x="55" y="23" width="30" height="18" rx="1.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="part-line" d="M58 26.6H82" fill="none" stroke="#5b6b7a" stroke-width="0.6"/>
+  </g>
+</svg>

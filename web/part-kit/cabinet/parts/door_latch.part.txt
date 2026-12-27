@@ -1,0 +1,14 @@
+partdown 2
+part "Door latch" {
+  // A closed paddle latch: a square cup with a flat paddle in it. It looks the same whichever way round it is, so it does not point.
+  material "Zinc die casting" (density: 0.0067 g/mm3)
+  color "#3b4650"
+  sketch flange_plan on xz(0) { flange = polygon([[-43.36, -52], [43.36, -52], [52, -43.36], [52, 43.36], [43.36, 52], [-43.36, 52], [-52, 43.36], [-52, -43.36]]) }
+  flange = extrude(flange_plan, 6)
+  sketch rim_plan on xz(6) { rim = polygon([[-39.52, -46], [39.52, -46], [46, -39.52], [46, 39.52], [39.52, 46], [-39.52, 46], [-46, 39.52], [-46, -39.52]]) - polygon([[-34.4, -38], [34.4, -38], [38, -34.4], [38, 34.4], [34.4, 38], [-34.4, 38], [-38, 34.4], [-38, -34.4]]) }
+  rim = extrude(rim_plan, 6)
+  sketch paddle_plan on xz(6) { paddle = polygon([[-29.12, -32], [29.12, -32], [32, -29.12], [32, 29.12], [29.12, 32], [-29.12, 32], [-32, 29.12], [-32, -29.12]]) }
+  paddle = extrude(paddle_plan, 4)
+  sketch boss_plan on xz(10) { boss = ngon(8, across: 26) }
+  boss = extrude(boss_plan, 5)
+}

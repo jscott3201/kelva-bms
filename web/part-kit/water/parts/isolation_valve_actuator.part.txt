@@ -1,0 +1,25 @@
+partdown 2
+part "Isolation valve actuator" {
+  // The electric actuator on top of the valve, with a cable gland. Its foot lies on z = 258.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#3b4650"
+  bought
+  sketch foot_plan on xy(258) { foot = rect(112, 112, corner: 16) }
+  foot = extrude(foot_plan, 26)
+  sketch base_plan on xy(280) { base = rect(270, 176, center: [30, 0], corner: 34) }
+  base = extrude(base_plan, 84)
+  sketch lip_plan on xy(360) { lip = rect(290, 196, center: [30, 0], corner: 40) }
+  lip = extrude(lip_plan, 14)
+  sketch cover_plan on xy(372) { cover = rect(262, 168, center: [30, 0], corner: 32) }
+  cover = extrude(cover_plan, 86)
+  soft = chamfer(edges(cover.end, cover.sides), 14)
+  sketch bolt_plan on xy(372) { bolts = repeat(ngon(6, across: 16), at: [[-98, -82], [-98, 82], [158, -82], [158, 82]]) }
+  bolts = extrude(bolt_plan, 10)
+  // The round cover at -Y over the shaft for turning the valve by hand. It has no wheel or handle: this piece stands still.
+  sketch hub_plan on xz(86) { hub = circle(d: 110, center: [60, 320]) }
+  hub = extrude(hub_plan, 22)
+  sketch cap_plan on xz(107) { cap = circle(d: 84, center: [60, 320]) }
+  cap = extrude(cap_plan, 14)
+  sketch gland_plan on yz(160) { gland = ngon(6, across: 38, center: [0, 322]) }
+  gland = extrude(gland_plan, 42)
+}

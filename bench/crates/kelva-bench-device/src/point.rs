@@ -50,6 +50,10 @@ impl Point {
     ];
 
     /// The BACnet object that holds the point.
+    #[expect(
+        clippy::expect_used,
+        reason = "the types and instances are constants here, and every one is in range"
+    )]
     pub fn object(self) -> ObjectIdentifier {
         let (object_type, instance) = match self {
             Self::SupplyFanCommand => (ObjectType::BINARY_OUTPUT, 1),

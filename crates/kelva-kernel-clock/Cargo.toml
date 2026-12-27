@@ -1,0 +1,31 @@
+[package]
+name = "kelva-kernel-clock"
+description = "Asks the kernel of Linux whether its clock is synchronised, and changes nothing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { version = "0.2.191", default-features = false }
+
+# Those of the workspace, but for the first one: it is `deny` here and not `forbid`, so that the one call can be allowed
+# where it stands (AGENTS.md, rule 3). scripts/check-crate-graph.py refuses any other difference, and any other crate
+# that has a list of its own.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+todo = "deny"
+dbg_macro = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+unreachable = "warn"
+disallowed_methods = "allow"

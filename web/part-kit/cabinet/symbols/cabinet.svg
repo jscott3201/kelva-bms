@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 190" width="260" height="190" role="img">
+  <title>Cabinet</title>
+  <desc>The sheet metal cabinet of a unit that stands outside, closed: an access door with a sight glass, a plain panel with its plate, a door with vents, a hood over the air opening at the left, a roof with standing seams, and the raised frame below.</desc>
+  <g data-piece="roof_curb">
+    <path class="tone-bare part-line" d="M34 164H238V178H246V183H26V178H34Z" stroke-linejoin="round" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M34 169H238" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+  <g data-piece="base_rail">
+    <rect class="tone-painted part-line" x="28" y="148" width="216" height="17" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+    <circle class="tone-painted part-line" cx="62" cy="156.5" r="5.4" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-dark part-line" cx="62" cy="156.5" r="3.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-painted part-line" cx="210" cy="156.5" r="5.4" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-dark part-line" cx="210" cy="156.5" r="3.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+  <g data-piece="rain_hood">
+    <path class="tone-light part-line" d="M32 40H28L6 74V88L28 100H32Z" stroke-linejoin="round" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="part-line" d="M28 40V100M28 44L9 74" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-motor part-line" cx="30" cy="48" r="1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="30" cy="70" r="1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="30" cy="92" r="1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+  </g>
+  <g data-piece="wall_panel">
+    <rect class="tone-light part-line" x="104" y="32" width="66" height="113" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="part-line" x="110" y="38" width="54" height="101" rx="2" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-motor part-line" cx="107" cy="35" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="167" cy="35" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="107" cy="142" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+    <circle class="tone-motor part-line" cx="167" cy="142" r="1.1" fill="#74879a" stroke="#5b6b7a" stroke-width="0.5"/>
+  </g>
+  <g data-piece="door_leaf">
+    <rect class="tone-light part-line" x="37" y="33" width="64" height="111" rx="3" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="part-line" x="44" y="40" width="50" height="97" rx="2" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-light part-line" x="175" y="33" width="64" height="111" rx="3" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1.5"/>
+    <rect class="part-line" x="182" y="40" width="50" height="97" rx="2" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+  <g data-piece="door_hinge">
+    <rect class="tone-dark part-line" x="34" y="40" width="9" height="12" rx="1" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="35.6" y="38.4" width="3" height="15.2" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-dark part-line" x="34" y="124" width="9" height="12" rx="1" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="35.6" y="122.4" width="3" height="15.2" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-dark part-line" x="172" y="40" width="9" height="12" rx="1" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="173.6" y="38.4" width="3" height="15.2" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-dark part-line" x="172" y="124" width="9" height="12" rx="1" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="173.6" y="122.4" width="3" height="15.2" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.7"/>
+  </g>
+  <g data-piece="door_latch">
+    <rect class="tone-dark part-line" x="86" y="53" width="10" height="10" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="88.2" y="55.2" width="5.6" height="5.6" rx="0.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.6"/>
+    <rect class="tone-dark part-line" x="86" y="113" width="10" height="10" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="88.2" y="115.2" width="5.6" height="5.6" rx="0.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.6"/>
+    <rect class="tone-dark part-line" x="224" y="53" width="10" height="10" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="226.2" y="55.2" width="5.6" height="5.6" rx="0.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.6"/>
+    <rect class="tone-dark part-line" x="224" y="113" width="10" height="10" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="226.2" y="115.2" width="5.6" height="5.6" rx="0.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.6"/>
+  </g>
+  <g data-piece="door_window">
+    <circle class="tone-dark part-line" cx="66" cy="76" r="13" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-dark part-line" cx="66" cy="76" r="9" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-bare" cx="76.16" cy="80.21" r="0.8" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="70.21" cy="86.16" r="0.8" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="61.79" cy="86.16" r="0.8" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="55.84" cy="80.21" r="0.8" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="55.84" cy="71.79" r="0.8" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="61.79" cy="65.84" r="0.8" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="70.21" cy="65.84" r="0.8" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="76.16" cy="71.79" r="0.8" fill="#e9edf0"/>
+  </g>
+  <g data-piece="vent_louvre">
+    <rect class="tone-painted part-line" x="190" y="60" width="30" height="20" rx="1" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M193.5 63.6H216.5M193.5 67.8H216.5M193.5 72H216.5M193.5 76.2H216.5" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-painted part-line" x="190" y="94" width="30" height="20" rx="1" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M193.5 97.6H216.5M193.5 101.8H216.5M193.5 106H216.5M193.5 110.2H216.5" fill="none" stroke="#5b6b7a" stroke-width="1.1"/>
+  </g>
+  <g data-piece="rating_plate">
+    <rect class="tone-bare part-line" x="127" y="50" width="20" height="13" rx="0.8" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.9"/>
+    <path class="part-line" d="M130 54.6H144M130 58.4H140" fill="none" stroke="#5b6b7a" stroke-width="0.6"/>
+  </g>
+  <g data-piece="frame_post">
+    <rect class="tone-bare part-line" x="30" y="32" width="6" height="113" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-bare part-line" x="240" y="32" width="6" height="113" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-bare part-line" x="36" y="27" width="204" height="5" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-bare part-line" x="36" y="144" width="204" height="5" fill="#e9edf0" stroke="#5b6b7a" stroke-width="1"/>
+  </g>
+  <g data-piece="frame_corner">
+    <rect class="tone-dark part-line" x="29.4" y="26.4" width="7.2" height="6.2" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="29.4" y="143.4" width="7.2" height="6.2" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="239.4" y="26.4" width="7.2" height="6.2" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-dark part-line" x="239.4" y="143.4" width="7.2" height="6.2" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+  <g data-piece="roof_sheet">
+    <rect class="tone-painted part-line" x="24" y="20" width="228" height="7.6" rx="0.8" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-painted part-line" x="24" y="12.6" width="3" height="8" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-painted part-line" x="81" y="12.6" width="3" height="8" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-painted part-line" x="138" y="12.6" width="3" height="8" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-painted part-line" x="195" y="12.6" width="3" height="8" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-painted part-line" x="249" y="12.6" width="3" height="8" rx="0.6" fill="#c3ccd3" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+</svg>

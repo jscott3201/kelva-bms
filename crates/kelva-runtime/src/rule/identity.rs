@@ -56,20 +56,26 @@ pub struct ProgramIdentity {
     pub key: ProgramKey,
     /// The engine's own id for what it loaded from the source.
     pub content_id: String,
-    /// The version of that engine, such as `0.12.0`.
+    /// The version of that engine, such as `0.13.0`.
     pub engine_version: String,
 }
 
 impl ProgramIdentity {
     /// The identity of the program that the engine in this build loaded from `cxf`.
     pub(super) fn new(cxf: &[u8], content_id: &ContentId) -> Self {
-        let version = ENGINE_VERSION;
         Self {
             key: ProgramKey::of(cxf),
             content_id: content_id.to_string(),
-            engine_version: format!("{}.{}.{}", version.major, version.minor, version.patch),
+            engine_version: engine_version(),
         }
     }
+}
+
+/// The version of the engine in this build, such as `0.13.0`.
+#[must_use]
+pub fn engine_version() -> String {
+    let version = ENGINE_VERSION;
+    format!("{}.{}.{}", version.major, version.minor, version.patch)
 }
 
 #[cfg(test)]

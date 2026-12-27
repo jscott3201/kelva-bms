@@ -1,28 +1,27 @@
 //! A building with one device, a node that comes and goes, and the node's file.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
-use std::future::pending;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
-use kelva_base::clock::{Clock, MonotonicTime, SimulatedClock};
+use kelva_base::clock::trust::{BootWait, ClockState, SimulatedTrust, TrustReason};
+use kelva_base::clock::{BootId, MonotonicTime, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
 use kelva_drivers::contract::{
-    DeviceIdentity, Driver, DriverTask, Levels, NotSent, Pending, PointAddress, PointSource,
-    ReadHalf, ReleaseOrder, Report, StationAddress, Value as DeviceValue, WriteAnswer,
-    WriteBlocked, WriteHalf, WriteOrder, WritePlace,
+    Driver, DriverTask, PointAddress, PointSource, ReadHalf, StationAddress, Value as DeviceValue,
 };
 use kelva_points::command::{
-    Answer, AskedEnd, Boot, BootId, Claim, CommandPath, CommandSettings, Commands, Level,
-    LevelTable, PersonName, ReleaseRefused, ReleaseRequest, RequestKey, StartRefused, WriteRequest,
-    Writer,
+    Answer, AskedEnd, Boot, Claim, CommandPath, CommandSettings, Commands, Level, LevelTable,
+    NodeCommands, PersonName, ReleaseRefused, ReleaseRequest, RequestKey, StartRefused,
+    WriteRequest, Writer,
 };
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
@@ -31,8 +30,10 @@ use rusqlite::Connection;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
-use crate::turns::{May, Turns};
-use crate::wire::{Cable, INSTANCE, Told, Wire, Writers};
+pub use crate::halting::Halt;
+use crate::halting::{Halting, ReadBacks};
+use crate::turns::Turns;
+use crate::wire::{Cable, INSTANCE, Wire, Writers};
 
 pub const SECOND: Duration = Duration::from_secs(1);
 pub const MINUTE: Duration = Duration::from_secs(60);
@@ -92,8 +93,54 @@ pub fn confirmed() -> LevelTable {
 pub fn boot(id: &str, clock_is_trusted: bool) -> Boot {
     Boot {
         id: BootId::new(id).unwrap(),
-        clock_is_trusted,
+        clock: match clock_is_trusted {
+            true => SimulatedTrust::trusted().trust(),
+            false => SimulatedTrust::untrusted().trust(),
+        },
     }
+}
+
+/// Nobody has set the clock yet, and the node waits for it until the test says that this is over.
+pub fn waited_for() -> SimulatedTrust {
+    SimulatedTrust::new(ClockState {
+        reason: TrustReason::NotSynchronised,
+        wait: BootWait::Waiting,
+    })
+}
+
+/// The run `id` of the boot clock, in which the clock is still [waited for](waited_for).
+pub fn waiting(id: &str) -> (Boot, SimulatedTrust) {
+    let trust = waited_for();
+    (in_run(id, &trust), trust)
+}
+
+/// The run `id` of the boot clock, with what `trust` says of the civil clock.
+pub fn in_run(id: &str, trust: &SimulatedTrust) -> Boot {
+    Boot {
+        clock: trust.trust(),
+        ..boot(id, false)
+    }
+}
+
+/// The wait for the clock is over: a time service has set it, or none has answered in time.
+pub fn end_the_wait(trust: &SimulatedTrust, is_trusted: bool) {
+    trust.set(match is_trusted {
+        true => SimulatedTrust::trusted().trust().now(),
+        false => ClockState {
+            reason: TrustReason::NotSynchronised,
+            wait: BootWait::Untrusted,
+        },
+    });
+}
+
+/// Has the time service put the clock of the site back by 20 minutes, right after so many readings of it more. It is trusted
+/// from then on.
+pub fn synchronise_after(site: &Site, readings: usize, trust: &SimulatedTrust) {
+    let (clock, trust) = (site.clock.clone(), trust.clone());
+    site.clock.after_reading(readings, move || {
+        clock.set_civil(clock.clock().now().civil() - 20 * MINUTE);
+        trust.set(SimulatedTrust::trusted().trust().now());
+    });
 }
 
 /// The setpoint and the fan may be written, and the table is confirmed.
@@ -263,7 +310,7 @@ impl Site {
             device: DeviceSettings {
                 id: id_of_device,
                 instance: INSTANCE,
-                address: StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()),
+                address: StationAddress::Ip(self.link.device_address()),
             },
             limits: Limits::default(),
         };
@@ -273,13 +320,18 @@ impl Site {
             Arc::clone(&self.wire),
             Arc::clone(&is_dead),
         );
-        let driver = start_on(network, self.clock.clock(), move || {
-            Ok(Cable {
-                port: link.node_port(),
-                wire: Arc::clone(&wire),
-                is_dead: Arc::clone(&dead),
-            })
-        });
+        let driver = start_on(
+            network,
+            self.clock.clock(),
+            Heartbeat::default(),
+            move || {
+                Ok(Cable {
+                    port: link.node_port(),
+                    wire: Arc::clone(&wire),
+                    is_dead: Arc::clone(&dead),
+                })
+            },
+        );
         let Driver {
             read, write, task, ..
         } = driver.unwrap();
@@ -312,18 +364,21 @@ impl Site {
         };
         let file = self.folder.file();
         let store = Store::open(&file).unwrap();
+        let of_this_start = settings.boot.clone();
+        let (device, clock) = (Box::new(device), self.clock.clock());
         let (path, commands) =
-            CommandPath::open(settings, Box::new(device), &store, self.clock.clock())?;
+            CommandPath::open(settings, device, &store, clock, Heartbeat::default())?;
         self.wire.read_ledger(&file);
+        self.wire.node_starts_in(of_this_start);
         let told = Arc::clone(&read_backs.lock().unwrap().told);
         self.wire.node_is_told(told);
-        turns.node_runs(commands.clone(), points);
+        turns.node_runs(Commands::clone(&commands), points);
         let path = tokio::spawn(async move {
             path.run().await;
         });
         let node = Node {
             releaser: Releaser {
-                commands: commands.clone(),
+                commands: Commands::clone(&commands),
                 released,
                 turns,
             },
@@ -360,7 +415,8 @@ impl Site {
         self.pass_in_steps_of(STEP, time).await;
     }
 
-    /// The same for a long time in which little happens.
+    /// The same for a long time in which little happens. No order may be under way: a change of the ledger during such a step
+    /// seems to take a second, and a release goes ahead of a store that is so slow.
     pub async fn pass_quickly(&self, time: Duration) {
         self.pass_in_steps_of(SECOND, time).await;
     }
@@ -519,7 +575,7 @@ async fn start_device(link: &InMemoryLink, instance: u32) -> SimulatedDevice {
 
 /// A running node.
 pub struct Node {
-    pub commands: Commands,
+    pub commands: NodeCommands,
     /// The driver's other half.
     pub read: Arc<dyn ReadHalf>,
     more_losses: Arc<AtomicU64>,
@@ -540,6 +596,14 @@ pub struct Releaser {
 }
 
 impl Releaser {
+    /// The same through another handle of the node.
+    pub fn through(&self, commands: Commands) -> Self {
+        Self {
+            commands,
+            ..self.clone()
+        }
+    }
+
     /// Asks for the release of `claim`. From now on its end is in the ledger before the device is asked for
     /// anything new, and it has its turn.
     pub fn release(
@@ -597,217 +661,5 @@ impl Node {
         self.releaser.turns.nobody_asks();
         drop((self.commands, self.releaser));
         self.driver
-    }
-}
-
-/// Where a node loses its power.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Halt {
-    /// The claim is in the ledger and the driver has the order, and nothing was sent.
-    BeforeWrite,
-    /// The device has the value, and its answer was read.
-    AfterWrite,
-    BeforeRelease,
-    AfterRelease,
-}
-
-/// What the node was told of the slots right after the device had taken a write. The first read that succeeds says
-/// what the device made of the value, if it was asked for in time and the device was not lost in between.
-#[derive(Default)]
-struct ReadBacks {
-    told: Told,
-    /// The writes of which nothing was read since: by place the claim, what was there before, and until when.
-    waiting: BTreeMap<String, (String, Option<DeviceValue>, MonotonicTime)>,
-    losses: u64,
-}
-
-impl ReadBacks {
-    fn read(&mut self, place: &str, levels: &Levels) {
-        if let Some((claim, before, until)) = self.waiting.remove(place) {
-            let made = held_in(levels).filter(|made| Some(made) != before.as_ref());
-            if levels.read.monotonic() < until {
-                self.told.lock().unwrap().insert(claim, made);
-            }
-        }
-    }
-}
-
-/// The value in the node's slot.
-fn held_in(levels: &Levels) -> Option<DeviceValue> {
-    levels.at(Some(8))?.as_ref().ok().cloned()
-}
-
-/// The driver's write half, which can be held up. It lets every order through as it is, or none.
-struct Halting {
-    device: Box<dyn WriteHalf>,
-    halt: Arc<Mutex<Option<Halt>>>,
-    /// Losses beside those that the driver counts.
-    more_losses: Arc<AtomicU64>,
-    clock: Clock,
-    read_backs: Arc<Mutex<ReadBacks>>,
-    wire: Arc<Wire>,
-    /// The claims that somebody has asked to release.
-    released: Arc<Mutex<BTreeSet<ClaimId>>>,
-    turns: Turns,
-}
-
-impl Halting {
-    fn asks_anew(&self, own: Option<ClaimId>) {
-        self.wire.asks_anew(&self.released.lock().unwrap(), own);
-    }
-
-    /// A call for the slot at `place` begins that writes no value.
-    fn begins(&self, place: &str, released: Option<ClaimId>) {
-        let may = |place: &str| {
-            let place = self.device.place_named(place).ok();
-            let place = place.filter(|place| self.device.may_release(place).is_ok());
-            let may_write = |place: &WritePlace| self.device.may_write(place.device);
-            let is_lost = |why| matches!(why, Err(WriteBlocked::DeviceLost(_)));
-            May {
-                release: place.is_some(),
-                look: place.is_some_and(|place| !is_lost(may_write(&place))),
-            }
-        };
-        let now = self.clock.now().monotonic();
-        let wrong = self.turns.begins(place, released, now, may);
-        self.wire.is_wrong(wrong);
-    }
-
-    /// What is read of a device that was away says nothing of the writes from before.
-    fn is_away(&self, is_away: bool) {
-        if is_away {
-            self.read_backs.lock().unwrap().waiting.clear();
-        }
-    }
-
-    fn around(
-        &self,
-        before: Halt,
-        after: Halt,
-        call: impl FnOnce() -> Pending<'static, Result<Report, NotSent>>,
-    ) -> Pending<'static, Result<Report, NotSent>> {
-        let halt = *self.halt.lock().unwrap();
-        if halt == Some(before) {
-            return Box::pin(pending());
-        }
-        let call = call();
-        Box::pin(async move {
-            let result = call.await;
-            if halt == Some(after) {
-                pending::<()>().await;
-            }
-            result
-        })
-    }
-}
-
-impl WriteHalf for Halting {
-    fn may_write(&self, device: DeviceId) -> Result<(), WriteBlocked> {
-        let may_write = self.device.may_write(device);
-        self.is_away(may_write.is_err());
-        self.turns.may_write(may_write.is_ok());
-        may_write
-    }
-
-    fn may_release(&self, place: &WritePlace) -> Result<(), WriteBlocked> {
-        let may_release = self.device.may_release(place);
-        self.is_away(may_release.is_err());
-        may_release
-    }
-
-    fn losses(&self) -> u64 {
-        let losses = self.device.losses() + self.more_losses.load(Ordering::Relaxed);
-        let before = std::mem::replace(&mut self.read_backs.lock().unwrap().losses, losses);
-        self.is_away(losses != before);
-        if losses != before {
-            self.turns.device_was_lost();
-        }
-        losses
-    }
-
-    fn in_flight(&self) -> Duration {
-        self.device.in_flight()
-    }
-
-    fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {
-        let place = self.device.place_of(point)?;
-        assert_eq!(place.identity, DeviceIdentity::Bacnet(INSTANCE));
-        Ok(place)
-    }
-
-    fn place_named(&self, name: &str) -> Result<WritePlace, NotSent> {
-        self.device.place_named(name)
-    }
-
-    fn as_sent(&self, point: PointId, value: &DeviceValue) -> Result<DeviceValue, NotSent> {
-        self.turns.write_begins(point);
-        self.device.as_sent(point, value)
-    }
-
-    fn apply(&self, order: WriteOrder) -> Pending<'static, Result<Report, NotSent>> {
-        self.asks_anew(Some(order.claim));
-        self.turns.write_goes_out();
-        let (claim, place) = (order.claim.to_string(), order.place.to_string());
-        let call = self.around(Halt::BeforeWrite, Halt::AfterWrite, || {
-            self.device.apply(order)
-        });
-        let (clock, until) = (self.clock.clone(), self.in_flight());
-        let read_backs = Arc::clone(&self.read_backs);
-        let turns = self.turns.clone();
-        Box::pin(async move {
-            let result = call.await;
-            turns.ends(&place, clock.now().monotonic());
-            if let Ok(report) = &result
-                && report.answer == WriteAnswer::Accepted
-            {
-                let until = clock.now().monotonic().saturating_add(until);
-                let write = (claim, held_in(&report.before), until);
-                let mut read_backs = read_backs.lock().unwrap();
-                read_backs.waiting.insert(place.clone(), write);
-                if let Ok(levels) = &report.after {
-                    read_backs.read(&place, levels);
-                }
-            }
-            result
-        })
-    }
-
-    fn release(&self, order: ReleaseOrder) -> Pending<'static, Result<Report, NotSent>> {
-        self.asks_anew(None);
-        let place = order.place.to_string();
-        self.begins(&place, Some(order.claim));
-        let call = self.around(Halt::BeforeRelease, Halt::AfterRelease, || {
-            self.device.release(order)
-        });
-        let read_backs = Arc::clone(&self.read_backs);
-        let (turns, clock) = (self.turns.clone(), self.clock.clone());
-        Box::pin(async move {
-            let result = call.await;
-            turns.ends(&place, clock.now().monotonic());
-            let levels = match &result {
-                Ok(report) => Some(&report.before),
-                Err(why) => why.levels(),
-            };
-            if let Some(levels) = levels {
-                read_backs.lock().unwrap().read(&place, levels);
-            }
-            result
-        })
-    }
-
-    fn inspect(&self, place: WritePlace) -> Pending<'static, Result<Levels, NotSent>> {
-        self.asks_anew(None);
-        let name = place.to_string();
-        self.begins(&name, None);
-        let call = self.device.inspect(place);
-        let read_backs = Arc::clone(&self.read_backs);
-        let (turns, clock) = (self.turns.clone(), self.clock.clone());
-        Box::pin(async move {
-            let levels = call.await;
-            turns.ends(&name, clock.now().monotonic());
-            let levels = levels?;
-            read_backs.lock().unwrap().read(&name, &levels);
-            Ok(levels)
-        })
     }
 }

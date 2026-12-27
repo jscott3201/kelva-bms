@@ -1,0 +1,12 @@
+partdown 2
+part "Isolation valve disc" {
+  // The disc that turns in the pipe around Z. At 0 it lies along the pipe and the valve is open; at 90 the valve is shut.
+  material "316 stainless"
+  color "#b9c3ca"
+  sketch disc_plan on xz(-7) { disc = circle(d: 198) }
+  disc = extrude(disc_plan, 14)
+  sketch rib_plan on xz(-15) { rib = circle(d: 90) + rect(30, 176) }
+  rib = extrude(rib_plan, 30)
+  sketch stem_plan on xy(-98) { stem = circle(d: 24) }
+  stem = extrude(stem_plan, 196)
+}

@@ -33,14 +33,15 @@ Each capability is complete in the AI off column. The AI on column is the same c
 | Control loops and sequences | Engine runs deterministic sequences every tick | Nothing. AI is never in the loop |
 | Fail-safe and interlocks | Host policy and device-level defaults | Nothing |
 | Fault detection | Rule library runs deterministically and raises faults with playbooks | Root-cause ranking across faults, plain-language explanation |
-| Alarms | Priorities, routing, grouping by equipment, acknowledgment, and a “since you were last here” summary from the journal (AIO-175) | Triage, grouping by likely cause, a daily brief |
+| Alarms | Priorities, routing, grouping by equipment, acknowledgment, and a “since you were last here” summary from the journal (AIO-175) | Triage, grouping by likely cause, a paragraph in the brief, and remarks beside the alarms and cases on Now ([assistant-and-operator.md](assistant-and-operator.md)) |
 | Point mapping and tagging | Discovery wizard, templates, rule-based name matching, bulk edit | Proposed mappings and tags for review |
 | Sequence authoring | Library, block editor or text form, simulation and replay | Draft from a written specification, generated test vectors |
 | Operator questions | Search, semantic query, trend viewer, output trace through the logic | Natural-language questions answered with linked evidence |
 | Setpoints and schedules | Manual edits within limits | Proposed or bounded automatic adjustments |
 | Optimization (reset, demand limiting) | Standard reset and limiting sequences from the library | Supervisory tuning of the parameters those sequences expose |
+| Keeping watch | Alarm rules, subscriptions, follow-up dates, and the briefs at the start and the end of the day | The assistant looks between the briefs, says what is worth a look, and interrupts only for one of four reasons ([assistant-and-operator.md](assistant-and-operator.md)) |
 | Reports | Templated reports and exports | Narrative summaries |
-| Occupant requests | Request form with bounded actions | Conversational intake routed to the same bounded actions |
+| Occupant requests | Bounded request actions sent by a tenant app through the API, or by staff on an occupant’s behalf through the same operations (the Occupants tab, [occupant-services.md](occupant-services.md)) | Conversational intake routed to the same bounded actions |
 
 The test for any new feature: describe its AI off behavior first. If there is none, the feature is not ready to design.
 
@@ -75,7 +76,7 @@ Each layer degrades to the one below it. AI is the first thing to go and the lea
 | Internet or cloud link | Local host, control, local interface, local history buffer | A banner; remote and portfolio views are stale; data syncs on reconnect |
 | Agent misbehaves (bad or excessive writes) | Control within host limits | Writes are refused with a reason; the agent is dropped to observe after repeated refusals (guess at the rule) |
 | Stale or bad sensor data | Host fail-safe policy for that input | The affected sequence holds or goes to its defined safe state; an alarm is raised |
-| Host process stops | Field devices on their own defaults and BACnet relinquish defaults | Equipment falls back to device-level behavior set at commissioning |
+| Host process stops | Field devices on their own logic; BACnet slots and plain registers keep the node’s last values until the node is back (command-authority.md, “The hard stop”) | Device-side fallbacks (a heartbeat or a timer) release where the controller has one |
 | Field controller fails | Hardwired safeties (freeze stat, high static, smoke) | The life-safety layer, which this platform never replaces |
 
 The fourth and fifth rows are the host’s job, not the engine’s. The engine refuses a frame with a missing or non-finite input and leaves staleness limits, fault reactions and safe state to the host.
@@ -133,7 +134,7 @@ Guesses made in this draft:
 
 Questions for the owner:
 
-- [ ] Decided 2026-12-18: the open core ships the level 3 mechanism (bounded writes, limits, expiry, rollback, kill switch). The agents and optimizers that use it are commercial. Later decisions replaced the kill switch with two stop switches and the rollback with release on expiry and a person’s rollback; the mechanism stays open core.
+- [ ] Decided 2026-12-18: the open core ships the level 3 mechanism (bounded writes, limits, expiry, rollback, kill switch). Predictive and learning optimizers that use it are commercial. Later decisions replaced the kill switch with two stop switches and the rollback with release on expiry and a person’s rollback; the mechanism stays open core. The decision first made the agents commercial too; since 2026-12-19 the assistant’s role runner and its roles are open, all seven with Front desk (AIO-345; owner, 2026-12-24).
 - [ ] Decided 2026-12-18: an agent may command outputs directly, within bounds, at level 3.
 - [ ] Decided 2026-12-18: version one uses a cloud model behind a provider interface, designed so a local model can be added later. Air-gapped sites run with AI off until then.
 - [ ] Decided 2026-12-18: BACnet priorities for agents are set per site and editable when live. A standard default may come later.
@@ -148,3 +149,4 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 3. There is no automatic rollback: on expiry or failure writes are released, and rollback is a person’s act (C9; AIO-31 decision).
 4. Autonomy is set by the grants of AIO-18; the early level defaults here are superseded (C9).
 5. The alarms row gains its AI-off twin of the morning brief: a “since you were last here” summary from the journal, in the operator workspace (gaps review, S14; AIO-175).
+6. The row “Keeping watch” joined on 2026-12-24 (owner, AIO-1253): the assistant comes to the operator within rules, and what it does has a way without it.

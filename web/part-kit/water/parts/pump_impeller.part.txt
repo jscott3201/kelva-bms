@@ -1,0 +1,13 @@
+partdown 2
+part "Pump impeller" {
+  // A bronze impeller. The shaft is the X axis. It turns toward positive angles, and its blades lean back.
+  // why: the plate that covers the blades in front is left off, so that they can be seen.
+  material "Bronze" (density: 0.0088 g/mm3)
+  color "#c19a4b"
+  sketch disc_plan on yz(18) { disc = circle(d: 272) }
+  disc = extrude(disc_plan, 9)
+  sketch blade_plan on yz(-30) { blades = spin(polygon([[43.8, 4.5], [63.2, -21.4], [70.8, -54.7], [64.6, -91.8], [44.1, -127.6], [39.3, -129.1], [59.6, -95.1], [66.3, -60.1], [60.2, -28.8], [43.8, -4.5]]), count: 6) }
+  blades = extrude(blade_plan, 50)
+  sketch hub_plan on xz { hub = polygon([[-44, 0], [-44, 10], [-30, 24], [20, 38], [20, 0]]) }
+  hub = revolve(hub_plan, axis: x)
+}

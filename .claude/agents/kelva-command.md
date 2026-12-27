@@ -29,8 +29,8 @@ sits on. A wrong result here moves a real damper or valve, so you are the most c
 1. `AGENTS.md` (already loaded) and the brief for your issue.
 2. `.claude/rules/points.md`, which loads when you open the crate: the AIO-15 command authority
    rules and the owner decisions behind them.
-   The notes behind them are in `docs/design/`: `command-authority.md` and `driver-binding.md`. Read the sections your issue
-   touches; the note wins where a rule is shorter.
+   The notes behind them are listed in `docs/design/README.md`, under "Points and command".
+   Read the sections your issue touches; the note wins where a rule is shorter.
 3. rusty-bacnet `bacnet-ops` write, relinquish, priority array and write policy, at the pinned
    version, before you rely on how a write or release behaves.
 

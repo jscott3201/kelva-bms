@@ -8,13 +8,17 @@ name: Gate
 # - A merge into development runs the same way on the merge commit. Its runs are the only ones that
 #   save the Rust caches, so every pull request starts from development's dependencies and pull
 #   requests do not crowd development's entries out of the repository's 10 GB cache.
+# - A release merged into main runs on the new tip of main, which gets a CI OK of its own; the
+#   commits it carries were gated on development. A pushed merge commit runs every lane. A run on
+#   main restores development's caches and saves none.
 # - A daily run on development runs every lane: new advisories for cargo-deny, a changed runner
-#   image or toolchain under an unchanged tree, and warm caches.
+#   image or toolchain under an unchanged tree, and warm caches. It also measures coverage and checks
+#   the design loads of the bench, and so does a run by hand.
 on:
   pull_request:
     branches: [development, main]
   push:
-    branches: [development]
+    branches: [development, main]
   schedule:
     - cron: '17 6 * * *'
   workflow_dispatch:
@@ -29,9 +33,10 @@ defaults:
 env:
   CARGO_TERM_COLOR: always
 
-# A newer push to a pull request cancels the older run. Every merge into development gets its own
-# run: a queued merge run is never dropped for a later one, which may skip a lane the earlier
-# merge needed and would leave its caches unsaved.
+# A newer push to a pull request cancels the older run. Every push to development or main gets its
+# own run, grouped by its commit: a queued push run is never dropped for a later one, which may
+# skip a lane the earlier push needed, would leave development's caches unsaved and would leave
+# that commit with no CI OK.
 concurrency:
   group: gate-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -47,8 +52,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          # The commit and its parents: the pull request's merge commit and its base, or a merge
-          # into development and the commit before it.
+          # The commit and its parents: the pull request's merge commit and its base, a pushed
+          # commit and the one before it, or both parents of a pushed merge commit.
           fetch-depth: 2
       - id: lanes
         env:
@@ -65,8 +70,8 @@ jobs:
           persist-credentials: false
       - run: bash .agents/gate.sh hygiene
 
-  # The two Rust jobs run in parallel with separate caches: lint keeps check builds, test keeps
-  # full test builds, and neither evicts the other.
+  # The two Rust jobs run in parallel with separate caches: lint keeps check builds and the
+  # dependencies' release builds, test keeps full test builds, and neither evicts the other.
   rust-lint:
     needs: lanes
     if: needs.lanes.outputs.rust == 'true'
@@ -78,8 +83,18 @@ jobs:
           persist-credentials: false
       # rustup reads the channel and components from rust-toolchain.toml.
       - run: rustup toolchain install
+      # The key of both Rust jobs names the build profiles: they change what the cache holds, and
+      # rust-cache does not hash a virtual manifest, so it would take a cache built under other
+      # profiles for a full match. A changed profile starts both jobs cold; a new dependency changes
+      # Cargo.lock, and restores what is there (docs/testing.md, "Caches"). The digest has a line of
+      # its own because a failure inside the echo would leave the key empty and the step green.
+      - id: profiles
+        run: |
+          digest=$(python3 scripts/check-profiles.py --digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          key: ${{ steps.profiles.outputs.digest }}
           save-if: ${{ github.ref == 'refs/heads/development' }}
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
@@ -96,8 +111,13 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - id: profiles
+        run: |
+          digest=$(python3 scripts/check-profiles.py --digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          key: ${{ steps.profiles.outputs.digest }}
           save-if: ${{ github.ref == 'refs/heads/development' }}
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
@@ -115,13 +135,69 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: web/.node-version
+          node-version-file: .node-version
           cache: npm
           # The web part builds the web workspace and the user guide.
           cache-dependency-path: |
             web/package-lock.json
             guide/package-lock.json
       - run: bash .agents/gate.sh web
+
+  # Which lines and regions the tests reach, per crate (docs/testing.md, "Coverage"). It measures and
+  # checks nothing, so no pull request or push starts it and ci-ok does not need it; a test that fails
+  # in it still makes the daily run red. It keeps no Rust cache: an instrumented build would crowd the
+  # two above out of the repository's 10 GB.
+  coverage:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # Not in rust-toolchain.toml: only this job reads coverage, and every build would download it.
+      - run: rustup component add llvm-tools
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: nextest@0.9.154,cargo-llvm-cov@0.8.7
+      - run: bash .agents/gate.sh coverage
+      - name: Show the table in the run's summary
+        run: |
+          {
+            echo "## Lines and regions the tests reach, per crate"
+            echo
+            cat target/llvm-cov/table.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lcov
+          path: target/llvm-cov/lcov.info
+          if-no-files-found: error
+
+  # One minute for each of the three design loads, one after the other, after a release build of the bench alone.
+  loads:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: bash .agents/gate.sh loads
+      - name: Show the reports in the run's summary
+        if: always()
+        run: |
+          {
+            echo "## The design loads of the bench"
+            for report in target/bench-load/*.json; do
+              echo
+              echo '```json'
+              cat "$report"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
   ci-ok:
     timeout-minutes: 5

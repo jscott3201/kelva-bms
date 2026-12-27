@@ -98,3 +98,33 @@
   outline: 2px solid var(--sl-color-accent);
   outline-offset: 2px;
 }
+
+/* The logo, with the clear space it needs in the header. */
+.site-title img {
+  height: 1.875rem;
+}
+
+/* An icon for each section of the sidebar. A section is known by its pages (`data-section`, set in
+   astro.config.mjs), so its place in the sidebar does not matter. The icons say nothing that the
+   section's name does not. */
+.top-level > li > details:has([data-section]) > summary > .group-label::before {
+  content: '';
+  display: inline-block;
+  width: 1.1875rem;
+  height: 1.1875rem;
+  margin-inline-end: 0.625rem;
+  vertical-align: -0.2rem;
+  background: var(--section-icon) center / contain no-repeat;
+}
+
+details:has([data-section='product']) { --section-icon: url('../assets/icons/product-dark.svg'); }
+details:has([data-section='use']) { --section-icon: url('../assets/icons/use-dark.svg'); }
+details:has([data-section='configure']) { --section-icon: url('../assets/icons/configure-dark.svg'); }
+details:has([data-section='develop']) { --section-icon: url('../assets/icons/develop-dark.svg'); }
+details:has([data-section='api']) { --section-icon: url('../assets/icons/api-dark.svg'); }
+
+[data-theme='light'] details:has([data-section='product']) { --section-icon: url('../assets/icons/product-light.svg'); }
+[data-theme='light'] details:has([data-section='use']) { --section-icon: url('../assets/icons/use-light.svg'); }
+[data-theme='light'] details:has([data-section='configure']) { --section-icon: url('../assets/icons/configure-light.svg'); }
+[data-theme='light'] details:has([data-section='develop']) { --section-icon: url('../assets/icons/develop-light.svg'); }
+[data-theme='light'] details:has([data-section='api']) { --section-icon: url('../assets/icons/api-light.svg'); }

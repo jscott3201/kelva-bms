@@ -1,0 +1,13 @@
+partdown 2
+part "Exchanger tie bolts" {
+  // The long bolts that press the pack together, with a nut at both ends.
+  material "1018 steel"
+  color "#3b4650"
+  let places = [[-262, 260], [-262, 530], [-262, 800], [-262, 1070], [-262, 1340], [262, 260], [262, 530], [262, 800], [262, 1070], [262, 1340]]
+  sketch rod_plan on yz(-476) { rods = repeat(ngon(6, across: 26), at: places) }
+  rods = extrude(rod_plan, 860)
+  sketch nut_plan on yz(-464) { nuts = repeat(ngon(6, across: 48), at: places) }
+  nuts = extrude(nut_plan, 32)
+  sketch far_nut_plan on yz(252) { nuts = repeat(ngon(6, across: 48), at: places) }
+  far_nuts = extrude(far_nut_plan, 32)
+}

@@ -49,6 +49,8 @@ pub(crate) struct Limits {
     /// How long a connection may last in all, unless a stream runs on it. It is cut then: a client that takes
     /// a few bytes now and then would hold it for good.
     pub(crate) request_time: Duration,
+    /// How much longer than that a connection has when it does not come back to its worker, before the log says so.
+    pub(crate) late_time: Duration,
     /// How many connections are open at once. Each one takes a file handle from the rest of the node.
     pub(crate) connections: usize,
     /// How long one question to the event store may take, with the wait for its turn. It is longer than
@@ -98,6 +100,7 @@ impl Default for Limits {
             body_time: Duration::from_secs(10),
             write_time: Duration::from_secs(20),
             request_time: Duration::from_secs(60),
+            late_time: Duration::from_secs(5),
             connections: 128,
             store_time: Duration::from_secs(8),
             turn_time: Duration::from_secs(5),

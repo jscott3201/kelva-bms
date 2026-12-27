@@ -1,6 +1,6 @@
 //! The device on UDP, in real time, as the node binary meets it.
 
-use std::net::{Ipv4Addr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::time::Duration;
 
 use bacnet_client::client::BACnetClient;
@@ -11,8 +11,12 @@ use tokio::time::timeout;
 
 use crate::support::{Client, REQUEST_TIMEOUT, client_config, went_unanswered};
 
+/// How long a request waits for an answer that must not come. Over loopback the device answers
+/// within milliseconds.
+const NO_ANSWER_WAIT: Duration = Duration::from_millis(300);
+
 async fn start() -> SimulatedDevice {
-    SimulatedDevice::start_on_loopback_udp(DeviceOptions::default())
+    SimulatedDevice::start_on_free_loopback_udp_port(DeviceOptions::default())
         .await
         .unwrap()
 }
@@ -88,4 +92,85 @@ async fn a_datagram_that_is_not_bacnet_does_not_stop_the_device() {
     let client = client_of(&device, REQUEST_TIMEOUT).await;
     let status = client.read(Point::SupplyFanStatus).await;
     assert_eq!(status.unwrap(), INACTIVE);
+}
+
+/// An IPv4 address of this machine that is not a loopback one: the one it would send from toward
+/// an address elsewhere. "Connecting" a UDP socket only chooses the route and sends nothing.
+/// `None` on a machine with no such route.
+fn an_address_of_this_machine_beside_loopback() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    // 192.0.2.1 is kept for documentation (RFC 5737) and names no machine.
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(own) if !own.is_loopback() && !own.is_unspecified() => Some(own),
+        _ => None,
+    }
+}
+
+/// A whole datagram that asks the device for its object name: the B/IP header of a unicast, a
+/// network header that wants a reply, and a confirmed ReadProperty.
+fn read_of_the_object_name() -> Vec<u8> {
+    // The device object: object type 8 in the top ten bits, the instance below.
+    let device = ((8 << 22) | DeviceOptions::default().instance).to_be_bytes();
+    // B/IP, Original-Unicast-NPDU, 17 octets in all.
+    let mut datagram = vec![0x81, 0x0A, 0x00, 0x11];
+    // Network layer version 1, a reply is expected.
+    datagram.extend_from_slice(&[0x01, 0x04]);
+    // A confirmed request that takes answers up to 1476 octets, invoke id 1, ReadProperty.
+    datagram.extend_from_slice(&[0x00, 0x05, 0x01, 0x0C]);
+    // Context tag 0, four octets: the object.
+    datagram.push(0x0C);
+    datagram.extend_from_slice(&device);
+    // Context tag 1, one octet: Object_Name (77).
+    datagram.extend_from_slice(&[0x19, 0x4D]);
+    assert_eq!(datagram.len(), 0x11);
+    datagram
+}
+
+/// A request to the device's port on another address of this machine gets no answer, as the issue
+/// asks. This guards that outcome, not the bind: it would hold with the device on the wildcard
+/// address too, on every OS, because the stack drops a unicast that was not sent to the device's
+/// own address and the device's link takes frames from a loopback source only. The guard of the
+/// bind itself is `the_device_binds_127_0_0_1_itself_and_leaves_the_port_on_another_address`, on
+/// Linux. The request goes to this machine itself and never leaves it.
+#[tokio::test]
+async fn a_request_to_another_address_of_this_machine_gets_no_answer() {
+    let Some(other) = an_address_of_this_machine_beside_loopback() else {
+        eprintln!("skipped: this machine has no IPv4 address beside loopback to send to");
+        return;
+    };
+    let device = start().await;
+    let port = device.udp_address().unwrap().port();
+    let asker = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+        .await
+        .unwrap();
+    let request = read_of_the_object_name();
+    let mut answer = [0; 1500];
+
+    // The same request on 127.0.0.1 is answered, so the one below is one the device would answer.
+    asker
+        .send_to(&request, (Ipv4Addr::LOCALHOST, port))
+        .await
+        .unwrap();
+    let heard = timeout(REQUEST_TIMEOUT, asker.recv_from(&mut answer)).await;
+    let (_, from) = heard.unwrap().unwrap();
+    assert_eq!(from, SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
+
+    asker.send_to(&request, (other, port)).await.unwrap();
+    // Only the wait running out is no answer. A receive that fails is something else, and fails
+    // the test with what it found.
+    let heard = timeout(NO_ANSWER_WAIT, asker.recv_from(&mut answer)).await;
+    assert!(heard.is_err(), "{other}:{port} answered: {heard:?}");
+}
+
+/// Bound to 127.0.0.1 itself, the device leaves its port free on every other address; on the
+/// wildcard address it would hold it on all of them. Linux has the whole of 127.0.0.0/8 on
+/// loopback; macOS has only 127.0.0.1 unless a person adds another.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_device_binds_127_0_0_1_itself_and_leaves_the_port_on_another_address() {
+    let device = start().await;
+    let port = device.udp_address().unwrap().port();
+    UdpSocket::bind((Ipv4Addr::new(127, 0, 0, 2), port)).unwrap();
+    device.stop().await.unwrap();
 }

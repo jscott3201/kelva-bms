@@ -1,0 +1,20 @@
+partdown 2
+part "Heat wheel" {
+  // The frame of an energy recovery wheel: a rim band, a hub and flat spokes that hold the heat-holding mass. Turns slowly about the X axis.
+  material "6061-T6"
+  color "#8b97a1"
+  param across: length = 920 in 500..1600 "Wheel diameter"
+  param thick: length = 200 in 100..300 "Wheel depth"
+  param spokes: count = 8 in 6..12 "Spokes"
+  sketch rim_plan on yz(-thick / 2) { rim = circle(d: across) - circle(d: across - 22) }
+  rim = extrude(rim_plan, thick)
+  sketch hub_plan on yz(-thick / 2 - 14) { hub = circle(d: 116) }
+  hub = extrude(hub_plan, thick + 28)
+  sketch spoke_plan on yz(-thick / 2) { set = spin(rect(across / 2 - 20, 12, center: [across / 4, 0]), count: spokes) }
+  spoke_set = extrude(spoke_plan, thick)
+  // Clamps where each spoke is bolted to the rim, and the bolts of the hub.
+  sketch clamp_plan on yz(-thick / 2 - 5) { clamps = spin(rect(44, 34, center: [across / 2 - 26, 0], corner: 4), count: spokes) }
+  clamps = extrude(clamp_plan, thick + 10)
+  sketch bolt_plan on yz(-thick / 2 - 20) { bolts = repeat(ngon(6, across: 13), at: ring(center: [0, 0], d: 86, count: 6)) }
+  bolts = extrude(bolt_plan, thick + 40)
+}

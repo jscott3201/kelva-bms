@@ -8,25 +8,98 @@
 
 mod file;
 mod gaps;
+mod generation;
+mod late;
+mod log;
+mod longest;
+mod random_failures;
+mod replaced;
+mod stopped;
+mod thread_orders;
+mod told;
+mod too_long;
+mod trips;
 
 use std::num::NonZeroUsize;
-use std::time::Instant;
+use std::sync::MutexGuard;
+use std::thread;
+use std::time::{Instant, SystemTime};
 
+use kelva_base::clock::{Clock, SimulatedClock};
+use kelva_base::store::{BUSY_TIMEOUT, Prepared};
+use kelva_base::supervision::ChildSpec;
+use kelva_base::supervision::faults::Fault;
 use kelva_points::sample::DeviceFlags;
-use kelva_runtime::frame::{Answer, NotEvaluated, NotRunning};
+use kelva_runtime::frame::{Answer, Frame, NotEvaluated, NotRunning, Parked};
 use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
 
+use rusqlite::Connection;
+
+use super::backlog::Held;
+use super::changes::Changes;
 use super::*;
 use crate::event::{Lost, StoredEvent};
-use crate::fan::{Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, rule};
 use crate::reader::EventReader;
+use crate::tests::fan::{
+    self, Fan, Folder, PERIOD, RESTARTED, ROOM, STATUS, equipment, recorder_id, rule, stamps,
+};
 
 const SHORT: Duration = Duration::from_millis(1);
 
 fn recorder(folder: &Folder) -> Recorder {
-    let mut recorder = Recorder::open(&folder.store(), &rule(), equipment(1)).unwrap();
-    set_up(&mut recorder, |connection| connection.busy_timeout(SHORT));
+    let mut recorder = patient(folder);
+    recorder.writer.wait_at_most(SHORT);
     recorder
+}
+
+/// One that waits as long as it does in the node when the file is locked.
+fn patient(folder: &Folder) -> Recorder {
+    open(&folder.store()).unwrap()
+}
+
+/// One whose stamps are of a clock that stands still. It has a queue once it has a [`worker`].
+fn open(store: &Store) -> Result<Recorder, StoreError> {
+    let clock = SimulatedClock::starting_at(fan::start()).clock();
+    let (_, frames) = frame_queue(NonZeroUsize::MIN);
+    let backlog = Backlog::of(
+        &rule(),
+        equipment(1),
+        stamps(clock.clone()),
+        recorder_id(),
+        frames,
+        clock,
+    );
+    backlog.next_turn().open(store)
+}
+
+impl Recorder {
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.turn.backlog.0.turns.lock()
+    }
+}
+
+impl Worker {
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.recorder.held()
+    }
+
+    fn monitor(&self) -> Monitor {
+        self.recorder.turn.backlog.monitor()
+    }
+}
+
+fn subject(recorder: &Recorder) -> Subject {
+    recorder.held().changes.subject().clone()
+}
+
+/// The change that stores the oldest event that waits, for a test that does it behind the recorder's back.
+fn change_of_the_oldest(recorder: &Recorder) -> Prepared {
+    change_of(recorder, 0)
+}
+
+fn change_of(recorder: &Recorder, place: usize) -> Prepared {
+    let it = &recorder.held().waiting[place];
+    store::insertion(&it.event, &it.found, recorder_id(), it.is_late).unwrap()
 }
 
 /// Changes a setting of the recorder's connection, which stays.
@@ -37,37 +110,76 @@ fn set_up(recorder: &mut Recorder, how: impl FnOnce(&Connection) -> rusqlite::Re
     done.unwrap();
 }
 
+/// The same recorder with what it knows, at a queue with this `room`, and `clock` is the one that its frames are read at.
+fn at_a_queue(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQueue, Recorder) {
+    let (queue, frames) = frame_queue(room);
+    let Recorder { turn, writer } = recorder;
+    let mut held = turn.backlog.0.turns.lock();
+    let subject = held.changes.subject().clone();
+    let nothing = Changes::new(subject, PERIOD, stamps(clock.clone()));
+    let changes = mem::replace(&mut held.changes, nothing);
+    let mut its_own = Held::of(changes, frames);
+    its_own.waiting = mem::take(&mut held.waiting);
+    its_own.has_failed = held.has_failed;
+    its_own.last_error = held.last_error.take();
+    let backlog = Backlog::with(its_own, recorder_id(), clock);
+    let turn_at_it = backlog.next_turn();
+    backlog.0.turns.lock().by = Some(turn_at_it.number);
+    drop(held);
+    let recorder = Recorder {
+        turn: turn_at_it,
+        writer,
+    };
+    (queue, recorder)
+}
+
 /// The worker as [`Recorder::start`] makes it, but it tries again after a millisecond and not after a
 /// second. It is told to stop when the sender is dropped.
 fn worker(
     recorder: Recorder,
     room: NonZeroUsize,
     clock: Clock,
-) -> (FrameQueue, Worker, Sender<()>) {
-    let (queue, frames) = frame_queue(room);
-    let live = Live::new(&recorder.changes, frames.status(), clock);
-    let (stop, stopped) = channel();
+) -> (FrameQueue, Worker, Sender<Told>) {
+    let (queue, recorder) = at_a_queue(recorder, room, clock);
+    let (worker, tells) = its_worker(recorder);
+    (queue, worker, tells)
+}
+
+fn its_worker(recorder: Recorder) -> (Worker, Sender<Told>) {
+    let (tells, told) = channel();
     let worker = Worker {
         recorder,
-        frames,
-        stopped,
-        live,
+        told,
+        heartbeat: Heartbeat::default(),
         storage_fails: false,
+        stops_since: None,
+        has_its_last_try: false,
         longest_wait: SHORT,
     };
-    (queue, worker, stop)
+    (worker, tells)
+}
+
+/// Lets it go on to its end, and gives what is lost then.
+fn ends(worker: Worker) -> Stopped {
+    let backlog = worker.recorder.turn.backlog.clone();
+    worker.run();
+    backlog.left()
 }
 
 fn start(recorder: Recorder, room: NonZeroUsize, clock: Clock) -> (FrameQueue, Recording) {
-    let (queue, worker, stop) = worker(recorder, room, clock);
-    let monitor = worker.live.monitor();
-    let thread = thread::spawn(move || worker.run());
-    let recording = Recording {
-        stop,
-        thread,
-        monitor,
-    };
-    (queue, recording)
+    let (queue, worker, tells) = worker(recorder, room, clock);
+    (queue, recording_of(worker, tells))
+}
+
+/// From here on it goes on in a thread of its own.
+fn recording_of(worker: Worker, tells: Sender<Told>) -> Recording {
+    Recording {
+        tells,
+        trips: worker.recorder.writer.trips(),
+        place: worker.recorder.writer.whereabouts(),
+        backlog: worker.recorder.turn.backlog.clone(),
+        thread: Thread::spawn("recorder", move || worker.run()).unwrap(),
+    }
 }
 
 /// Frames with one missed before each of them, so that each is an event.
@@ -104,9 +216,10 @@ fn stored(folder: &Folder) -> Vec<StoredEvent> {
 
 /// Goes on until everything in the queue is recorded and stored.
 fn catch_up(worker: &mut Worker) {
+    let began = Instant::now();
     loop {
-        assert!(worker.goes_on());
-        if worker.recorder.waiting.is_empty() {
+        assert!(worker.goes_on() && began.elapsed() < 6 * BUSY_TIMEOUT);
+        if worker.recorder.held().waiting.is_empty() {
             return;
         }
     }
@@ -228,16 +341,43 @@ fn while_the_file_is_locked_the_oldest_events_are_given_up_and_the_next_one_says
     assert!(events.iter().map(|stored| stored.sequence).eq(1..=most + 1));
 }
 
+/// A turn is one try at the store and one wait, and it is what the supervisor sees of the thread.
+#[test]
+fn each_turn_shows_that_the_thread_goes_on_with_nothing_to_do_and_with_a_storage_that_fails() {
+    let longest_turn = BUSY_TIMEOUT + LONGEST_WAIT;
+    assert!(longest_turn < ChildSpec::core(SHORT).stall_limit);
+
+    let folder = Folder::new();
+    let mut fan = Fan::new();
+    let (mut queue, mut worker, _stop) = worker(recorder(&folder), ROOM, fan.clock());
+    let mut pulse = worker.heartbeat.pulse();
+    let mut goes_on = |worker: &mut Worker| {
+        assert!(worker.goes_on());
+        assert_eq!(pulse.look(longest_turn), Duration::ZERO);
+    };
+    for _ in 0..100 {
+        goes_on(&mut worker);
+    }
+    let lock = other(&folder);
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    deliver(&mut queue, each_an_event(&mut fan, 1));
+    for _ in 0..100 {
+        goes_on(&mut worker);
+    }
+    assert!(worker.storage_fails);
+}
+
 #[test]
 fn a_queue_that_is_longer_than_what_may_wait_loses_nothing_while_the_storage_works() {
     let folder = Folder::new();
     let mut fan = Fan::new();
     let count = MOST_WAITING * 2 + 7;
-    let (mut queue, frames) = frame_queue(ROOM);
+    let (mut queue, recorder) = at_a_queue(recorder(&folder), ROOM, fan.clock());
     deliver(&mut queue, each_an_event(&mut fan, count));
     drop(queue);
     // All of them are there before it starts, and it is told to stop at once.
-    let recording = recorder(&folder).start(frames, fan.clock()).unwrap();
+    let recording = recorder.start(Heartbeat::default()).unwrap();
+    recording.begin();
     assert_eq!(recording.stop(), Ok(Stopped::default()));
     let events = stored(&folder);
     assert_eq!(events.len(), count);
@@ -301,36 +441,10 @@ fn events_that_wait_are_stored_although_no_frame_comes_any_more() {
 }
 
 #[test]
-fn an_event_that_may_not_be_written_waits_and_the_error_is_named() {
-    let folder = Folder::new();
-    let mut fan = Fan::new();
-    let mut recorder = recorder(&folder);
-    assert_eq!(recorder.store_next(), None);
-    let change = recorder.changes.take(fan.frame_as_is()).unwrap();
-    recorder.keep(change);
-    let query_only = |recorder: &mut Recorder, on| {
-        set_up(recorder, |connection| {
-            connection.pragma_update(None, "query_only", on)
-        });
-    };
-    query_only(&mut recorder, true);
-    assert_eq!(recorder.store_next(), Some(Err(StoreError::ReadOnly)));
-    assert_eq!(recorder.waiting.len(), 1);
-    query_only(&mut recorder, false);
-    assert_eq!(recorder.store_next(), Some(Ok(())));
-    assert_eq!(recorder.store_next(), None);
-    assert_eq!(stored(&folder).len(), 1);
-}
-
-#[test]
 fn the_scan_thread_goes_on_while_the_storage_hangs_and_each_dropped_frame_is_counted() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let mut recorder = recorder(&folder);
-    // Every try takes as long as it does in the node.
-    set_up(&mut recorder, |connection| {
-        connection.busy_timeout(Duration::from_secs(5))
-    });
+    let recorder = patient(&folder);
     let lock = other(&folder);
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     let room = NonZeroUsize::new(2).unwrap();
@@ -378,7 +492,7 @@ fn a_run_that_began_behind_dropped_frames_is_an_event_although_the_answer_is_the
     let events = |recorder: &mut Recorder, frames: Vec<Frame>| -> Vec<AnswerEvent> {
         let frames = frames.into_iter();
         frames
-            .filter_map(|frame| recorder.changes.take(frame))
+            .filter_map(|frame| recorder.held().changes.take(frame))
             .map(|change| change.event)
             .collect()
     };
@@ -432,7 +546,13 @@ fn a_rule_that_the_engine_refuses_for_a_day_is_one_event_and_every_frame_is_coun
     let clear = frames.pop().unwrap();
     let mut events = Vec::new();
     let mut take = |recorder: &mut Recorder, frame| {
-        events.extend(recorder.changes.take(frame).map(|change| change.event));
+        events.extend(
+            recorder
+                .held()
+                .changes
+                .take(frame)
+                .map(|change| change.event),
+        );
     };
     for frame in frames {
         take(&mut recorder, frame);
@@ -465,72 +585,90 @@ fn a_rule_that_the_engine_refuses_for_a_day_is_one_event_and_every_frame_is_coun
             (Answer::Clear, 4),
         ]
     );
-    assert_eq!(recorder.changes.all_refused(), 17_285);
+    assert_eq!(recorder.held().changes.all_refused(), 17_285);
     let (_queue, recording) = start(recorder, ROOM, fan.clock());
     wait_until(|| recording.monitor().status().frames_refused == 17_285);
 }
 
 #[test]
-fn a_program_that_cannot_be_built_is_one_event_until_the_error_is_another() {
+fn a_rule_that_is_loading_or_parked_is_one_event_until_its_reason_is_another() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let mut recorder = recorder(&folder);
+    let recorder = recorder(&folder);
     let frame = fan.frame(false, false);
-    let mut events = 0;
-    for (run, text) in ["one", "one", "one", "two", "two"].into_iter().enumerate() {
-        let reason = NotEvaluated::NotRunning(NotRunning::Loading(text.to_owned()));
-        let frame = refused(&frame, run as u64, reason);
-        events += usize::from(recorder.changes.take(frame).is_some());
+    let not_built = |text: &str| NotRunning::Parked(Parked::EngineNotBuilt(text.to_owned()));
+    let mut run = 0;
+    for reason in [
+        NotRunning::Loading,
+        NotRunning::Parked(Parked::Panicked),
+        not_built("one"),
+        not_built("two"),
+        NotRunning::Loading,
+    ] {
+        let reason = NotEvaluated::NotRunning(reason);
+        let events = [(); 100].map(|()| {
+            run += 1;
+            let frame = refused(&frame, run, reason.clone());
+            recorder.held().changes.take(frame).is_some()
+        });
+        assert!(events[0] && !events[1..].contains(&true), "{reason:?}");
     }
-    assert_eq!(events, 2);
     // No frame got as far as the engine.
-    assert_eq!(recorder.changes.all_refused(), 0);
+    assert_eq!(recorder.held().changes.all_refused(), 0);
 }
 
 #[test]
 fn what_an_event_that_is_given_up_tells_is_in_the_next_one() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let mut recorder = recorder(&folder);
+    let recorder = recorder(&folder);
     for (number, frame) in each_an_event(&mut fan, MOST_WAITING + 3)
         .into_iter()
         .enumerate()
     {
-        let mut change = recorder.changes.take(frame).unwrap();
+        let mut change = recorder.held().changes.take(frame).unwrap();
         change.event.lost.frames = number as u64;
         change.event.refused = 1;
-        recorder.keep(change);
+        recorder.held().keep(change);
     }
-    let oldest = &recorder.waiting[0].event;
+    let held = recorder.held();
+    let oldest = &held.waiting[0].event;
     let lost = Lost {
         // Its own and those of the three before it.
         frames: 1 + 2 + 3,
         events: 3,
     };
     assert_eq!((oldest.lost, oldest.refused), (lost, 4));
-    assert_eq!(recorder.waiting[1].event.lost.events, 0);
-    assert_eq!(
-        (recorder.waiting.len(), recorder.given_up),
-        (MOST_WAITING, 3)
-    );
+    assert_eq!(held.waiting[1].event.lost.events, 0);
+    assert_eq!((held.waiting.len(), held.given_up), (MOST_WAITING, 3));
 }
 
 #[test]
 fn text_from_outside_is_cut_before_it_is_kept() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let mut recorder = recorder(&folder);
+    let recorder = recorder(&folder);
     let long = format!("\u{1b}[31m{}", "x".repeat(100_000));
-    let reason = NotEvaluated::EngineRefused(long.clone());
-    let mut frame = refused(&fan.frame(false, false), 1, reason);
-    frame.inputs[0].name = long.as_str().into();
-    let event = recorder.changes.take(frame).unwrap().event;
-    let Answer::NotEvaluated(NotEvaluated::EngineRefused(message)) = &event.answer else {
-        panic!("{:?}", event.answer);
-    };
-    for text in [message.as_str(), &*event.inputs[0].name] {
-        assert!(text.len() <= 256, "{}", text.len());
-        assert!(!text.contains('\u{1b}'));
+    let parked = |why| NotEvaluated::NotRunning(NotRunning::Parked(why));
+    for reason in [
+        NotEvaluated::EngineRefused(long.clone()),
+        parked(Parked::ClockOutOfRange(long.clone())),
+        parked(Parked::EngineNotBuilt(long.clone())),
+    ] {
+        let mut frame = refused(&fan.frame(false, false), 1, reason);
+        frame.inputs[0].name = long.as_str().into();
+        let event = recorder.held().changes.take(frame).unwrap().event;
+        let (Answer::NotEvaluated(NotEvaluated::EngineRefused(message))
+        | Answer::NotEvaluated(NotEvaluated::NotRunning(NotRunning::Parked(
+            Parked::ClockOutOfRange(message) | Parked::EngineNotBuilt(message),
+        )))) = &event.answer
+        else {
+            panic!("{:?}", event.answer);
+        };
+        for text in [message.as_str(), &*event.inputs[0].name] {
+            assert!(text.len() <= 256, "{}", text.len());
+            assert!(!text.contains('\u{1b}'));
+        }
     }
 }
 
@@ -565,21 +703,16 @@ fn when_no_frame_comes_any_more_the_rule_says_nothing() {
 fn a_thread_that_dies_leaves_no_answer_behind() {
     let folder = Folder::new();
     let mut fan = Fan::new();
-    let recorder = recorder(&folder);
-    let live = Live::new(&recorder.changes, Default::default(), fan.clock());
-    live.saw(&fan.until_clear().pop().unwrap());
-    let monitor = live.monitor();
-    assert!(matches!(monitor.status().now, Now::Says { .. }));
-    let (stop, _stopped) = channel();
-    let recording = Recording {
-        stop,
-        monitor,
-        thread: thread::spawn(move || {
-            let _live = live;
-            panic!("a defect");
-        }),
-    };
+    let (mut queue, recorder) = at_a_queue(recorder(&folder), ROOM, fan.clock());
+    let heartbeat = Heartbeat::default();
+    let pulse = heartbeat.pulse();
+    let recording = recorder.start(heartbeat).unwrap();
+    recording.begin();
     let monitor = recording.monitor();
+    deliver(&mut queue, fan.until_clear());
+    wait_until(|| matches!(monitor.status().now, Now::Says { .. }));
+    let _panic = pulse.put_in(Fault::Panic);
+    wait_until(|| recording.has_ended());
     assert_eq!(recording.stop(), Err(RecorderDied));
     assert_eq!(monitor.status().now, Now::Unknown(Unknown::Ended));
 }

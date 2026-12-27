@@ -1,14 +1,12 @@
 //! A claim: one write from its request to its end, with what was seen on the device.
 
-use std::error::Error;
-use std::fmt;
 use std::time::{Duration, SystemTime};
 
-use kelva_base::clock::MonotonicTime;
+use kelva_base::clock::{BootId, MonotonicTime};
 use kelva_base::id::{ClaimId, PointId};
 
 use super::level::Level;
-use super::request::{AskedEnd, RequestKey, Writer, is_visible_ascii};
+use super::request::{AskedEnd, RequestKey, Writer};
 use crate::point::PointUnit;
 use crate::sample::Value;
 use crate::text::FieldText;
@@ -56,13 +54,16 @@ pub struct Claim {
     /// Why it ends, once that is decided. A claim that is over because a later one took its place has this when
     /// somebody has ended it since: it is released, and not in force again, if the later one never landed.
     pub ending: Option<Ending>,
+    /// How long the node has been bringing its end about. It is there exactly when [`ending`](Self::ending) is.
+    /// The ending stays as it was decided, and this goes on with time.
+    pub under_way: Option<UnderWay>,
     /// What is known of its release.
     pub release: Attempt,
     /// How often a release was tried.
     pub release_tries: u32,
     /// When it was over, in UTC.
     pub over_at: Option<SystemTime>,
-    /// Whether the ledger on the disk says the same as this. It does not while the storage fails: a claim
+    /// Whether the ledger on the disk says the same as this. It does not while the storage fails or is slow: a claim
     /// still ends then, and that is recorded as soon as the storage is back.
     pub is_recorded: bool,
 }
@@ -78,7 +79,8 @@ impl Claim {
     /// How long it still lasts, at `now` of the boot clock in its run `boot`. Zero once it is to end.
     ///
     /// `None` for one that was never in force, and for one whose [end](Hold::ends) belongs to another run of
-    /// the boot clock: a time of one run says nothing in another.
+    /// the boot clock: a time of one run says nothing in another. The second is so while the node waits for its clock
+    /// after a restart of the machine, and nobody knows yet how much is left.
     #[must_use]
     pub fn time_left(&self, boot: &BootId, now: MonotonicTime) -> Option<Duration> {
         let hold = self.hold.as_ref()?;
@@ -116,56 +118,15 @@ pub struct Hold {
     pub sent: Value,
     /// How long it lasts from when it was made.
     pub length: Duration,
-    /// When it ends on the boot clock. Within a run of the node only this ends it.
+    /// When it ends on the boot clock. Within a run of that clock only this ends it.
     pub ends: MonotonicTime,
-    /// The run of the boot clock that `ends` belongs to.
+    /// The run of the boot clock that `ends` belongs to. While that is an earlier one and the claim has no end, it is
+    /// undecided how long it still lasts: the node waits for its clock after a restart of the machine.
     pub boot: BootId,
     /// When it ends in UTC, if the clock was trusted when it was made. It decides only after the machine
     /// started anew, and only if the clock is trusted then.
     pub ends_at: Option<SystemTime>,
 }
-
-/// The name of one run of the boot clock: 1 to 64 visible ASCII characters, such as the operating
-/// system's boot id.
-///
-/// Whoever starts the node gives it. Two runs of the node may have the same one only if their clocks count
-/// from the same start. On Linux that is so until the machine starts again. On any other system every
-/// start of the node needs a new one.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct BootId(Box<str>);
-
-impl BootId {
-    /// Takes `raw` as the name of this run.
-    ///
-    /// # Errors
-    ///
-    /// [`NotABootId`] when it is empty, too long, or holds anything but visible ASCII characters.
-    pub fn new(raw: &str) -> Result<Self, NotABootId> {
-        if is_visible_ascii(raw, 64) {
-            Ok(Self(raw.into()))
-        } else {
-            Err(NotABootId)
-        }
-    }
-
-    /// The name.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// A text that names no run of a boot clock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotABootId;
-
-impl fmt::Display for NotABootId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a boot id has 1 to 64 visible ASCII characters")
-    }
-}
-
-impl Error for NotABootId {}
 
 /// How a claim stands now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,8 +149,8 @@ pub enum ClaimState {
     /// Its end is decided, and [`Claim::ending`] says why. Its slot was not seen without its value yet, or a
     /// request that was sent for it may still land.
     Ending {
-        /// Whether the node has tried for a day. A person should look at it. The node goes on trying. The day
-        /// begins again when the node starts anew.
+        /// Whether the end has been [under way](Claim::under_way) for a day, counted across starts of the node.
+        /// A person should look at it. The node goes on trying, and the mark stays.
         is_abandoned: bool,
     },
     /// It is over, and this is why.
@@ -310,6 +271,65 @@ pub struct Ending {
     pub reason: Option<FieldText>,
 }
 
+/// How long the end of a claim has been under way: since it was decided, or since the claim was in force again
+/// while it was to end. After a day it is [marked](ClaimState::Ending) for a person.
+///
+/// It is counted on the boot clock and never on the civil clock, so a clock that is set forward does not make
+/// it longer. It is [`spent`](Self::spent) up to [`seen`](Self::seen), a reading of the boot clock in the run
+/// [`boot`](Self::boot), and in that run every moment after it as well:
+///
+/// - A start of the node in the same run counts the time that the node was stopped: the boot clock went on.
+/// - A start in another run cannot tell how long the machine was off, and counts on from `spent`. What went by
+///   after `seen` is lost, and never added.
+///
+/// So it is never longer than the time that went by since the end began. The node stores it with every try to
+/// bring the end about, and about every 10 minutes while nothing tries, so another run loses about that much
+/// beside the time that the machine was off. Nothing is stored while the disk fails, so a failure adds its
+/// length to what may be lost. Lost time only makes the mark late, never early.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnderWay {
+    /// How long it had been under way at `seen`.
+    pub spent: Duration,
+    /// When it was last counted, on the boot clock of `boot`.
+    pub seen: MonotonicTime,
+    /// The run of the boot clock that `seen` belongs to.
+    pub boot: BootId,
+}
+
+impl UnderWay {
+    /// It begins at `now` of the run `boot`.
+    #[must_use]
+    pub const fn begins(boot: BootId, now: MonotonicTime) -> Self {
+        Self {
+            spent: Duration::ZERO,
+            seen: now,
+            boot,
+        }
+    }
+
+    /// How long it has been under way at `now` of the run `boot`.
+    ///
+    /// In the run of `seen` the time from `seen` to `now` is added. In another run nothing is, and neither for a
+    /// `now` before `seen`, which no run of a boot clock gives: a time of one run says nothing in another.
+    #[must_use]
+    pub fn at(&self, boot: &BootId, now: MonotonicTime) -> Duration {
+        let since = now.checked_duration_since(self.seen);
+        let since = since.filter(|_| *boot == self.boot).unwrap_or_default();
+        self.spent.saturating_add(since)
+    }
+
+    /// The same, counted up to `now` of the run `boot`. In that run it [is](Self::at) as long as before at every
+    /// later reading; in a run that is not the one of `seen`, it carries what was spent.
+    #[must_use]
+    pub fn seen_at(&self, boot: &BootId, now: MonotonicTime) -> Self {
+        Self {
+            spent: self.at(boot, now),
+            seen: now,
+            boot: boot.clone(),
+        }
+    }
+}
+
 /// What came of a write.
 ///
 /// It says no more than was read back from the device.
@@ -359,15 +379,24 @@ pub struct Refused {
     /// It is in whole seconds, and never zero: a part of a second counts as one. `None` there means that only an
     /// answer of the device is missing, and nobody knows when that comes.
     ///
+    /// A write that is refused by [`StorageFailed`](Refusal::StorageFailed) has it when the store was only busy: it is
+    /// tried again whenever it comes. Without it the disk has failed, and is left alone for a while.
+    ///
     /// It counts from the answer to the request and is not stored. So a claim that is looked up has none.
     pub try_again_in: Option<Duration>,
+    /// The table of the store that is not as this node makes it, by the node's own [name](kelva_base::store::Shape)
+    /// for it, when that is why a write is refused by [`StorageFailed`](Refusal::StorageFailed): somebody altered
+    /// it while the node ran.
+    ///
+    /// It belongs to the answer to the request and is not stored. So a claim that is looked up has none.
+    pub altered_table: Option<&'static str>,
 }
 
 /// The rule that refused a write. **Nothing was sent that writes.**
 ///
 /// A request is checked against the rules in the order of the list, and refused by the first that it
-/// breaks. The last four can come at any time. So can those that concern the device: it is asked again
-/// until the write goes out.
+/// breaks. The last one comes before all of them. The four before it can come at any time. So can those that concern the
+/// device: it is asked again until the write goes out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Refusal {
     /// The key belongs to another request.
@@ -376,6 +405,8 @@ pub enum Refusal {
     LevelTableNotConfirmed,
     /// The point is not on the list of those that may be written.
     PointNotAllowed,
+    /// The device of the point is not on the loopback interface. This version writes to no other device.
+    NotOnLoopback,
     /// The level cannot be written.
     LevelNotOffered,
     /// The value is of another kind than the point's.
@@ -399,9 +430,9 @@ pub enum Refusal {
     /// The ledger has an [`UnreadableClaim`] on the point, or one that does not say on which point it is. What
     /// the node left there is not known, and nobody ends it.
     ///
-    /// Or the key of the request belongs to a row that cannot be read, so that nobody knows whether the request was
-    /// carried out already. To ask again with the same key never helps. A new key is safe: while a claim in such a
-    /// row is open, nothing is written to its point.
+    /// Or the key of the request belongs to a row that cannot be read, in a table that nobody has altered, so that
+    /// nobody knows whether the request was carried out already. To ask again with the same key never helps. A new
+    /// key is safe: while a claim in such a row is open, nothing is written to its point.
     EarlierClaimUnreadable,
     /// The point is not one that is commanded through slots, or the driver does not collect it now.
     NotCommandable,
@@ -428,6 +459,9 @@ pub enum Refusal {
     /// The claim could not be stored, so it was not made. After a failure the disk is left alone for up to a
     /// minute, and every write is refused until it works again. [`Commands::storage_error`] says when it does.
     ///
+    /// It is also the refusal when the store was busy with other changes for too long. The disk did not fail then, and
+    /// the next write is tried at once.
+    ///
     /// [`Commands::storage_error`]: super::Commands::storage_error
     StorageFailed,
     /// Nobody knows whether the claim is stored, so nothing was sent. This is no last word on the request: it
@@ -435,14 +469,21 @@ pub enum Refusal {
     StorageNotKnown,
     /// Too many requests wait already. The ledger has no record of this one.
     TooManyWaiting,
+    /// The part of the node that asked, such as the API, had ended or was given up before the write began. **This is no
+    /// last word on the request**: it can be made again with the same key, once the part runs again. An earlier request
+    /// with that key was not looked for, and may be in force. [`Commands`] says what a part that is over may still do.
+    ///
+    /// [`Commands`]: super::Commands#the-handle-of-a-part
+    PartEnded,
 }
 
 impl Refusal {
     /// Every rule.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 28] = [
         Self::KeyOfAnotherRequest,
         Self::LevelTableNotConfirmed,
         Self::PointNotAllowed,
+        Self::NotOnLoopback,
         Self::LevelNotOffered,
         Self::WrongKind,
         Self::NotFinite,
@@ -466,6 +507,7 @@ impl Refusal {
         Self::StorageFailed,
         Self::StorageNotKnown,
         Self::TooManyWaiting,
+        Self::PartEnded,
     ];
 
     /// Its one spelling in a record or an answer of the API.
@@ -475,6 +517,7 @@ impl Refusal {
             Self::KeyOfAnotherRequest => "key_of_another_request",
             Self::LevelTableNotConfirmed => "level_table_not_confirmed",
             Self::PointNotAllowed => "point_not_allowed",
+            Self::NotOnLoopback => "not_on_loopback",
             Self::LevelNotOffered => "level_not_offered",
             Self::WrongKind => "wrong_kind",
             Self::NotFinite => "not_finite",
@@ -498,6 +541,7 @@ impl Refusal {
             Self::StorageFailed => "storage_failed",
             Self::StorageNotKnown => "storage_not_known",
             Self::TooManyWaiting => "too_many_waiting",
+            Self::PartEnded => "part_ended",
         }
     }
 
@@ -669,6 +713,9 @@ pub struct UnreadableClaim {
 mod tests {
     use std::collections::BTreeSet;
 
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+
     use super::*;
 
     #[test]
@@ -702,11 +749,134 @@ mod tests {
         assert_eq!(Sent::from_code("other"), None);
     }
 
+    // How long an end has been under way.
+
+    fn run(number: u32) -> BootId {
+        BootId::new(&format!("run-{number}")).unwrap()
+    }
+
+    fn reading(seconds: u64) -> MonotonicTime {
+        MonotonicTime::from_origin(Duration::from_secs(seconds))
+    }
+
+    const fn seconds(seconds: u64) -> Duration {
+        Duration::from_secs(seconds)
+    }
+
     #[test]
-    fn a_boot_id_is_short_and_can_be_seen() {
-        for raw in ["", "a b", "\u{e9}", &"b".repeat(65)] {
-            assert_eq!(BootId::new(raw), Err(NotABootId), "{raw:?}");
+    fn an_end_under_way_counts_on_in_the_run_of_its_count_and_in_no_other() {
+        let under_way = UnderWay::begins(run(1), reading(100));
+        assert_eq!(under_way.at(&run(1), reading(100)), Duration::ZERO);
+        assert_eq!(under_way.at(&run(1), reading(160)), seconds(60));
+        // Another run, whatever its clock reads, and a reading of the same run from before the count.
+        for (boot, at) in [(run(2), 1000), (run(2), 10), (run(1), 99)] {
+            assert_eq!(under_way.at(&boot, reading(at)), Duration::ZERO, "{at}");
         }
-        assert!(BootId::new(&"b".repeat(64)).is_ok());
+        // Counted again in its run, it is as long as it was at every later reading.
+        let again = under_way.seen_at(&run(1), reading(160));
+        assert_eq!(again.spent, seconds(60));
+        assert_eq!(again.at(&run(1), reading(200)), seconds(100));
+        assert_eq!(under_way.at(&run(1), reading(200)), seconds(100));
+        // In another run it carries what was spent up to that count, and counts on from there.
+        let carried = again.seen_at(&run(2), reading(10));
+        assert_eq!(
+            carried,
+            UnderWay {
+                spent: seconds(60),
+                seen: reading(10),
+                boot: run(2),
+            }
+        );
+        assert_eq!(carried.at(&run(2), reading(70)), seconds(120));
+        assert_eq!(carried.at(&run(1), reading(70)), seconds(60));
+    }
+
+    #[test]
+    fn an_end_under_way_past_the_end_of_time_stays_there() {
+        let under_way = UnderWay {
+            spent: Duration::MAX,
+            seen: reading(1),
+            boot: run(1),
+        };
+        assert_eq!(under_way.at(&run(1), reading(u64::MAX)), Duration::MAX);
+        let last = MonotonicTime::from_origin(Duration::MAX);
+        assert_eq!(under_way.seen_at(&run(1), last).spent, Duration::MAX);
+    }
+
+    /// What happens to the node while an end is under way. Times in seconds.
+    #[derive(Clone, Debug)]
+    enum Event {
+        /// It runs this long.
+        Runs(u64),
+        /// It counts the end and stores it.
+        Stores,
+        /// It is off this long and starts again in the same run of the boot clock.
+        Restarts(u64),
+        /// The machine is off this long and starts in another run, whose clock reads this then.
+        Reboots(u64, u64),
+    }
+
+    fn any_event() -> impl Strategy<Value = Event> {
+        let length = 0..200_000_u64;
+        prop_oneof![
+            length.clone().prop_map(Event::Runs),
+            Just(Event::Stores),
+            length.clone().prop_map(Event::Restarts),
+            (length, 0..10_000_000_u64).prop_map(|(off, at)| Event::Reboots(off, at)),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+        /// A start takes up what was stored last, and nothing that the node counted after it. The model keeps
+        /// its own times; a run of the boot clock tells the time that went by, the time off included.
+        #[test]
+        fn an_end_under_way_never_counts_more_than_went_by_and_loses_only_what_another_run_cannot_see(
+            begins in 0..10_000_000_u64,
+            events in vec(any_event(), 0..40),
+        ) {
+            let mut boot = 0;
+            let mut now = begins;
+            let mut under_way = UnderWay::begins(run(boot), reading(now));
+            let mut stored = under_way.clone();
+            // The time since it began, and how long it should be under way.
+            let (mut real, mut expected) = (0, 0);
+            // When it was stored last, in which run, and what it should have been then.
+            let (mut stored_at, mut stored_in, mut stored_expected) = (now, boot, 0);
+            for event in events {
+                match event {
+                    Event::Runs(length) => {
+                        now += length;
+                        real += length;
+                        expected += length;
+                    }
+                    Event::Stores => {
+                        under_way = under_way.seen_at(&run(boot), reading(now));
+                        stored = under_way.clone();
+                        (stored_at, stored_in, stored_expected) = (now, boot, expected);
+                    }
+                    Event::Restarts(off) => {
+                        now += off;
+                        real += off;
+                        under_way = stored.seen_at(&run(boot), reading(now));
+                        let since_store = if stored_in == boot { now - stored_at } else { 0 };
+                        expected = stored_expected + since_store;
+                    }
+                    Event::Reboots(off, at) => {
+                        real += off;
+                        boot += 1;
+                        now = at;
+                        under_way = stored.seen_at(&run(boot), reading(now));
+                        expected = stored_expected;
+                    }
+                }
+                prop_assert_eq!(under_way.at(&run(boot), reading(now)), seconds(expected));
+                prop_assert!(expected <= real);
+                if boot == 0 {
+                    prop_assert_eq!(expected, real);
+                }
+            }
+        }
     }
 }

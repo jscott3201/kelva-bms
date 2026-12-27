@@ -7,17 +7,19 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kelva_base::id::PointId;
+use kelva_faults::journal::{EventTooLong, longest_event_fits};
 use kelva_runtime::rule::FaultRule;
 
-use super::finding::{Findings, Problem, shown};
-use super::schema::{File, PointRow, Rule};
+use super::finding::{At, Findings, Problem, shown};
+use super::schema::{PointRow, Rule, Things};
 use super::section::Found;
 
-/// The points of the file by their ids.
-#[derive(Debug)]
+/// The points by their ids.
 pub(super) struct Points<'f> {
+    /// What the points are in, for a person.
+    called: &'static str,
     rows: BTreeMap<PointId, &'f PointRow>,
-    /// Whether every point of the file is in `rows`. One with an id that cannot be read, or that is there
+    /// Whether every point that there is, is in `rows`. One with an id that cannot be read, or that is there
     /// twice, is not.
     is_complete: bool,
 }
@@ -27,26 +29,29 @@ impl<'f> Points<'f> {
         self.rows.get(&id).copied()
     }
 
-    /// Refuses a reference to a point that the file does not have.
+    /// Refuses a reference to a point that is not there.
     fn resolve(&self, reference: &Found<PointId>, findings: &Findings) {
         if self.is_complete && !self.rows.contains_key(&reference.value) {
-            findings.add(&reference.place, Problem::NoSuchPoint(reference.value));
+            findings.add(
+                &reference.place,
+                Problem::NoSuchPoint(self.called, reference.value),
+            );
         }
     }
 }
 
 /// Checks the references, and gives the points and the rule that they lead to.
 pub(super) fn check<'f>(
-    file: &'f File,
+    file: &'f Things,
     findings: &Findings,
 ) -> (Points<'f>, Option<Arc<FaultRule>>) {
     let points = points(file, findings);
-    let mut allowed = BTreeMap::new();
+    let mut allowed: BTreeMap<PointId, &At> = BTreeMap::new();
     for entry in file.allow_list.iter().flatten() {
         if let Some(first) = allowed.get(&entry.value) {
-            findings.add(&entry.place, Problem::Duplicate(*first));
+            findings.add(&entry.place, Problem::Duplicate((*first).clone()));
         } else {
-            allowed.insert(entry.value, entry.place.line);
+            allowed.insert(entry.value, &entry.place);
             points.resolve(entry, findings);
         }
     }
@@ -60,26 +65,26 @@ pub(super) fn check<'f>(
             points.resolve(point, findings);
         }
     }
-    let built_in = rule.and_then(|rule| built_in(rule, findings));
+    let built_in = rule.and_then(|rule| built_in(rule, longest_event_fits, findings));
     if let (Some(rule), Some(built_in)) = (rule, &built_in) {
         inputs(rule, built_in, findings);
     }
     (points, built_in)
 }
 
-fn points<'f>(file: &'f File, findings: &Findings) -> Points<'f> {
+fn points<'f>(file: &'f Things, findings: &Findings) -> Points<'f> {
     let device = file.device.as_ref().and_then(|device| device.id.as_ref());
     let mut rows = BTreeMap::new();
-    let mut lines = BTreeMap::new();
+    let mut places: BTreeMap<PointId, &At> = BTreeMap::new();
     let mut is_complete = file.points.is_some();
     for row in file.points.iter().flatten() {
         if let Some(id) = &row.id {
-            if let Some(first) = lines.get(&id.value) {
-                findings.add(&id.place, Problem::Duplicate(*first));
+            if let Some(first) = places.get(&id.value) {
+                findings.add(&id.place, Problem::Duplicate((*first).clone()));
                 rows.remove(&id.value);
                 is_complete = false;
             } else {
-                lines.insert(id.value, id.place.line);
+                places.insert(id.value, &id.place);
                 rows.insert(id.value, row);
             }
         } else {
@@ -91,11 +96,20 @@ fn points<'f>(file: &'f File, findings: &Findings) -> Points<'f> {
             findings.add(&named.place, Problem::NoSuchDevice(named.value));
         }
     }
-    Points { rows, is_complete }
+    Points {
+        called: file.called,
+        rows,
+        is_complete,
+    }
 }
 
-/// The rule that the section names, out of the library that is built in.
-fn built_in(rule: &Rule, findings: &Findings) -> Option<Arc<FaultRule>> {
+/// The rule that the section names, out of the library that is built in. `fits` says whether the journal takes every event of
+/// it.
+fn built_in(
+    rule: &Rule,
+    fits: impl Fn(&FaultRule) -> Result<usize, EventTooLong>,
+    findings: &Findings,
+) -> Option<Arc<FaultRule>> {
     let id = rule.library_id.as_ref()?;
     let refuse = |problem| {
         findings.add(&id.place, problem);
@@ -108,6 +122,9 @@ fn built_in(rule: &Rule, findings: &Findings) -> Option<Arc<FaultRule>> {
         Ok(loaded) => loaded,
         Err(error) => return refuse(Problem::RuleNotOffered(error)),
     };
+    if let Err(error) = fits(&loaded) {
+        return refuse(Problem::EventTooLong(error));
+    }
     let key = loaded.identity().key;
     if let Some(named) = &rule.program_key
         && named.value != key.to_string()
@@ -122,7 +139,7 @@ fn inputs(rule: &Rule, built_in: &FaultRule, findings: &Findings) {
     let Some(inputs) = &rule.inputs else {
         return;
     };
-    let mut bound: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut bound: BTreeMap<&str, &At> = BTreeMap::new();
     let mut is_complete = true;
     for row in &inputs.value {
         let Some(input) = &row.input else {
@@ -135,14 +152,61 @@ fn inputs(rule: &Rule, built_in: &FaultRule, findings: &Findings) {
             let names = built_in.inputs().map(str::to_owned).collect();
             findings.add(&input.place, Problem::NoSuchInput(names));
         } else if let Some(first) = bound.get(&*input.value) {
-            findings.add(&input.place, Problem::Duplicate(*first));
+            findings.add(&input.place, Problem::Duplicate((*first).clone()));
         } else {
-            bound.insert(&input.value, input.place.line);
+            bound.insert(&input.value, &input.place);
         }
     }
     for name in built_in.inputs() {
         if is_complete && !bound.contains_key(name) {
             findings.add(&inputs.place, Problem::InputNotBound(name.to_owned()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+    use super::super::finding::Place;
+    use super::*;
+
+    /// No rule of the library is too large for the journal, so another function says here that this one is.
+    #[test]
+    fn a_rule_whose_event_could_be_too_long_is_refused_with_its_name_its_size_and_the_cap() {
+        let place = Place {
+            line: 7,
+            key: "rule.library_id".to_owned(),
+        };
+        let section = Rule {
+            library_id: Some(Found {
+                value: "AHU-0039".to_owned(),
+                place: At::from(&place),
+            }),
+            program_key: None,
+            equipment: None,
+            inputs: None,
+        };
+        let sound = Findings::new();
+        assert!(built_in(&section, longest_event_fits, &sound).is_some());
+        assert!(sound.into_refused().is_none());
+
+        let is_too_long = |rule: &FaultRule| {
+            let (rule, longest) = (rule.id().to_owned(), 16_385);
+            Err(EventTooLong { rule, longest })
+        };
+        let findings = Findings::new();
+        assert!(built_in(&section, is_too_long, &findings).is_none());
+        let refused = findings.into_refused().unwrap();
+        let [finding] = &refused.findings[..] else {
+            panic!("{refused}");
+        };
+        assert!(matches!(finding.problem, Problem::EventTooLong(_)));
+        assert_eq!(finding.place, At::File(place));
+        assert_eq!(
+            finding.to_string(),
+            "line 7, rule.library_id: this node does not run the rule: an event of the rule AHU-0039 can have 16385 bytes, \
+             and an entry of the node journal takes 16384 at most"
+        );
     }
 }

@@ -5,6 +5,7 @@ mod words;
 use std::time::Duration;
 
 use kelva_faults::event::{Lost, StoredEvent};
+use kelva_faults::store::StoreError;
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::text::FieldText;
 use serde_json::{Value as Json, json};
@@ -187,7 +188,8 @@ async fn after_a_restart_the_gap_is_not_known_and_the_old_answer_is_not_said_aga
     );
 
     site.frame_as_is();
-    site.wait_for_events(5);
+    // The stop has an entry before it, which is no event.
+    site.wait_for_events(6);
     let page = list(&mut api, "after=4").await;
     let first = &page["events"][0];
     assert_eq!(
@@ -243,7 +245,8 @@ async fn a_rule_that_ran_late_at_the_start_does_not_say_that_nothing_is_missing(
     // The first instants of the new session pass without a frame.
     site.clock.advance(PERIOD * 2);
     site.frame_as_is();
-    site.wait_for_events(4);
+    // The stop has an entry before it, which is no event.
+    site.wait_for_events(5);
     let mut api = Api::new(&site);
     let page = list(&mut api, "after=3").await;
     assert_eq!(
@@ -271,7 +274,7 @@ async fn a_rule_that_falls_silent_is_unknown_though_no_event_says_so() {
         })
     );
 
-    let _ = site.end_the_rule();
+    let _parts = site.end_the_rule();
     let page = list(&mut api, "").await;
     assert_eq!(
         page["rules"][0]["now"],
@@ -383,8 +386,7 @@ async fn an_event_that_cannot_be_read_is_named_and_the_others_can_be_got() {
     let mut site = Site::new();
     site.until_clear();
     site.until_fault();
-    let spoil = "UPDATE faults_event SET inputs = 'nonsense' WHERE sequence = 2";
-    site.sqlite().execute(spoil, []).unwrap();
+    site.spoil("sequence = 2");
 
     let mut api = Api::new(&site);
     let page = list(&mut api, "").await;
@@ -394,7 +396,7 @@ async fn an_event_that_cannot_be_read_is_named_and_the_others_can_be_got() {
     assert_eq!((answer.status, &*answer.code()), (500, "unreadable_event"));
     let problem = answer.json();
     assert_eq!(problem["sequence"], 2);
-    for word in ["nonsense", "inputs", "column"] {
+    for word in ["nonsense", "body", "column", "hash"] {
         assert!(!problem.to_string().contains(word), "{problem}");
     }
     let page = list(&mut api, "after=2").await;
@@ -406,8 +408,7 @@ async fn a_store_that_fails_is_an_error_that_tells_nothing_of_the_inside() {
     let mut site = Site::new();
     site.until_clear();
     let mut api = Api::new(&site);
-    let sqlite = site.sqlite();
-    sqlite.execute("DROP TABLE faults_event", []).unwrap();
+    site.change_by_hand("DROP TABLE base_journal");
     let answer = api.get("/api/v0/events").await;
     assert_eq!(
         (answer.status, &*answer.code()),
@@ -416,16 +417,35 @@ async fn a_store_that_fails_is_an_error_that_tells_nothing_of_the_inside() {
     assert_eq!(answer.header("retry-after"), Some("1"));
     let said = String::from_utf8(answer.body).unwrap().to_lowercase();
     for word in [
-        "sqlite",
-        "table",
-        "select",
-        "faults_event",
-        "node.db",
-        "/var",
-        "/tmp",
+        "sqlite", "table", "select", "journal", "node.db", "/var", "/tmp",
     ] {
         assert!(!said.contains(word), "{word} in {said}");
     }
+}
+
+/// The node looked at the table when it started, and somebody altered it since.
+#[tokio::test(start_paused = true)]
+async fn a_table_of_events_that_was_altered_is_named_and_nothing_else_of_the_inside() {
+    let mut site = Site::new();
+    site.until_clear();
+    let mut api = Api::new(&site);
+    site.change_by_hand("ALTER TABLE base_journal RENAME COLUMN body TO secrets");
+    let answer = api.get("/api/v0/events").await;
+    assert_eq!(
+        (answer.status, &*answer.code()),
+        (503, "events_unavailable")
+    );
+    let said = answer.json()["detail"].as_str().unwrap().to_owned();
+    assert_eq!(
+        said,
+        "The table base_journal of the node store is not as this version of the node makes it."
+    );
+
+    // An event that comes now cannot be stored, and the recording says why.
+    site.until_fault_waits();
+    let status = site.status();
+    let altered = StoreError::OtherShape("base_journal");
+    assert_eq!(status.last_error.unwrap().error, altered);
 }
 
 #[tokio::test(start_paused = true)]

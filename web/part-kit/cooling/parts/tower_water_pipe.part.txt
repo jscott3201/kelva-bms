@@ -1,0 +1,18 @@
+partdown 2
+part "Tower water pipe" {
+  // Brings the hot water up to the two basins on top. It comes in at the back.
+  material "1018 steel"
+  color "#dfe5e8"
+  sketch riser_end on xy(500) { end = ngon(20, across: 220, center: [0, 1290]) }
+  riser = sweep(riser_end, along: [[0, 1290, 500], [0, 1290, 3420]], bend: 0)
+  sketch header_plan on yz(-1370) { header = ngon(16, across: 200, center: [1290, 3330]) }
+  header = extrude(header_plan, 2740)
+  sketch left_drop_end on xz(-1290) { end = ngon(20, across: 150, center: [-1260, 3330]) }
+  left_drop = sweep(left_drop_end, along: [[-1260, 1290, 3330], [-1260.0, 812.152, 3330.0], [-1260.0, 760.696, 3308.686], [-1260.0, 721.314, 3269.304], [-1260.0, 700.0, 3217.848], [-1260, 700, 3120]], bend: 0)
+  sketch right_drop_end on xz(-1290) { end = ngon(20, across: 150, center: [1260, 3330]) }
+  right_drop = sweep(right_drop_end, along: [[1260, 1290, 3330], [1260.0, 812.152, 3330.0], [1260.0, 760.696, 3308.686], [1260.0, 721.314, 3269.304], [1260.0, 700.0, 3217.848], [1260, 700, 3120]], bend: 0)
+  sketch flange_plan on xy(500) { flange = ngon(24, across: 330, center: [0, 1290]) }
+  flange = extrude(flange_plan, 34)
+  sketch valve_plan on xz(-1010) { valves = repeat(ngon(12, across: 230), at: [[-1260, 3330], [1260, 3330]]) }
+  valves = extrude(valve_plan, 60)
+}

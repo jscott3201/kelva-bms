@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
 use kelva_base::id::{ClaimId, PointId};
+use kelva_base::redacted::Personal;
 use kelva_points::command::{
     AskedEnd, PersonName, ReleaseRequest, RequestKey, WriteRequest, Writer,
 };
@@ -33,7 +34,9 @@ pub(crate) struct CommandBody {
     level: LevelName,
     /// The name of the person who asks. Nobody checks it: there is no sign-in yet. It has at most 256 bytes and no
     /// control characters.
-    by: String,
+    #[serde(deserialize_with = "personal")]
+    #[schemars(with = "String")]
+    by: Personal<String>,
     /// Why, for whoever finds the value on the equipment later. It has at most 256 bytes, and no line breaks or
     /// other characters that cannot be shown.
     reason: String,
@@ -145,7 +148,9 @@ impl JsonSchema for Time {
 pub(crate) struct ReleaseBody {
     /// The name of the person who asks. Nobody checks it: there is no sign-in yet. It has at most 256 bytes and no
     /// control characters.
-    by: String,
+    #[serde(deserialize_with = "personal")]
+    #[schemars(with = "String")]
+    by: Personal<String>,
     /// Why. No release is refused for its reason: what is longer than 256 bytes is cut, and a character that cannot
     /// be shown is replaced.
     reason: Option<String>,
@@ -215,8 +220,12 @@ impl AskedUnit {
     }
 }
 
-fn person(name: &str) -> Result<Writer, Problem> {
-    let name = PersonName::new(name);
+fn personal<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Personal<String>, D::Error> {
+    String::deserialize(deserializer).map(Personal::new)
+}
+
+fn person(name: &Personal<String>) -> Result<Writer, Problem> {
+    let name = PersonName::new(name.reveal_personal());
     let name = name.map_err(|not_a_name| Problem::body("by", sentence(not_a_name)))?;
     Ok(Writer::PersonAsNamed(name))
 }

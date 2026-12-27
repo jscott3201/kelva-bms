@@ -2,23 +2,28 @@
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
-use std::future::pending;
+use std::future::{pending, poll_fn};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use axum::body::Bytes;
 use axum::http::Request;
-use hyper::body::Incoming;
+use http_body_util::BodyExt;
+use hyper::body::{Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
+use kelva_base::supervision::Pass;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::sleep;
+use tracing::{error, info};
 
 use super::patient::{Line, Patient};
 use crate::app::App;
+use crate::footprint::{ApiFootprint, Taken};
 use crate::http::Front;
 use crate::limits::{Limits, MOST_HEAD_BYTES, MOST_HEAD_FIELDS};
 use crate::problem::{PROBLEM_JSON, Problem};
@@ -28,8 +33,10 @@ use crate::problem::{PROBLEM_JSON, Problem};
 pub(crate) struct Connections {
     tasks: JoinSet<()>,
     front: Arc<Front>,
+    footprint: ApiFootprint,
     silent: Silent,
     limits: Limits,
+    pass: Pass,
     stopping: watch::Receiver<bool>,
     count: u64,
 }
@@ -73,8 +80,10 @@ impl Connections {
         Self {
             tasks: JoinSet::new(),
             front,
+            footprint: app.footprint.clone(),
             silent: Silent::default(),
             limits: app.limits,
+            pass: app.pass.clone(),
             stopping: app.stopping.clone(),
             count: 0,
         }
@@ -104,13 +113,36 @@ impl Connections {
             silent: self.silent.clone(),
             number,
         };
+        let line = Line::default();
+        let (ends, ended) = oneshot::channel();
         let serving = serve(
             io,
             Arc::clone(&self.front),
+            Arc::new(self.footprint.connection()),
             until_it_speaks,
+            line.clone(),
             self.limits,
             self.stopping.clone(),
         );
+        tokio::spawn(tell_of_a_kept_worker(line.clone(), self.limits, ended));
+        let pass = self.pass.clone();
+        let serving = async move {
+            let _ends = ends;
+            let mut serving = pin!(serving);
+            let serving = poll_fn(|context| {
+                line.turns();
+                let poll = serving.as_mut().poll(context);
+                line.turns();
+                poll
+            });
+            tokio::select! {
+                biased;
+                // Nobody else ends it when the API is given up while its loop blocks a worker. A stream ends with its
+                // connection. It may have a last word for a node that stops, and this one does not stop.
+                () = pass.is_over() => {}
+                () = serving => {}
+            }
+        };
         self.silent.lock().insert(number, None);
         // Not under the lock: a runtime that ends drops the task right here, and the drop takes the lock.
         let task = self.tasks.spawn(serving);
@@ -140,17 +172,23 @@ impl Connections {
 async fn serve(
     io: impl AsyncRead + AsyncWrite + Unpin,
     front: Arc<Front>,
+    taken: Arc<Taken>,
     until_it_speaks: UntilItSpeaks,
+    line: Line,
     limits: Limits,
     mut stopping: watch::Receiver<bool>,
 ) {
-    let line = Line::default();
     let io = TokioIo::new(Patient::new(io, limits.write_time, line.clone()));
     let service = service_fn(|mut request: Request<Incoming>| {
         until_it_speaks.it_spoke();
         request.extensions_mut().insert(line.clone());
-        let front = Arc::clone(&front);
-        async move { Ok::<_, Infallible>(front.answer(request).await) }
+        let (front, taken) = (Arc::clone(&front), Arc::clone(&taken));
+        async move {
+            let sends =
+                move |piece: &Frame<Bytes>| taken.sends(piece.data_ref().map_or(0, Bytes::len));
+            let answer = front.answer(request).await;
+            Ok::<_, Infallible>(answer.map(|body| body.inspect_frame(sends)))
+        }
     });
     let mut http = http1::Builder::new();
     http.timer(TokioTimer::new())
@@ -173,6 +211,31 @@ async fn serve(
     }
     connection.as_mut().graceful_shutdown();
     let _ = connection.await;
+}
+
+/// Tells when the connection of `line` does not come to an await past its deadline. Nobody can end it then: not its limit, and
+/// not the end of the API. Its worker of the runtime is lost until it `ended`.
+///
+/// It has a task of its own, which goes on when the API is given up.
+async fn tell_of_a_kept_worker(line: Line, limits: Limits, mut ended: oneshot::Receiver<()>) {
+    let is_kept = async {
+        sleep(limits.request_time).await;
+        line.is_kept_for(limits.late_time).await;
+    };
+    tokio::select! {
+        _ = &mut ended => return,
+        () = is_kept => {}
+    }
+    let operation = line.operation();
+    error!(
+        operation,
+        "a request keeps a worker of the runtime past its deadline"
+    );
+    let _ = ended.await;
+    info!(
+        operation,
+        "a request that kept a worker of the runtime has ended, and the worker is free again"
+    );
 }
 
 /// Says why to a connection that is not served, as far as it goes without waiting. Its request is not read.

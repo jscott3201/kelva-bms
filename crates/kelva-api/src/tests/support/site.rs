@@ -7,12 +7,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::trust::{Reading, SimulatedTrust};
+use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::id::{EquipmentId, PointId};
 use kelva_base::store::Store;
+use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_faults::event::Evaluated;
 use kelva_faults::reader::EventReader;
-use kelva_faults::recorder::{Now, Recorder, Recording, Status};
+use kelva_faults::recorder::{Backlog, Now, Recording, Status};
 use kelva_points::command::{CommandPath, Commands};
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
@@ -21,13 +23,14 @@ use kelva_points::text::FieldText;
 use kelva_runtime::binding::InputBinding;
 use kelva_runtime::frame::{Answer, Frame};
 use kelva_runtime::instance::Instance;
+use kelva_runtime::loader::OrderBook;
+use kelva_runtime::losses::Losses;
 use kelva_runtime::rule::FaultRule;
-use kelva_runtime::sink::{FrameQueue, FrameSink, frame_queue};
+use kelva_runtime::sink::{FrameQueue, FrameReceiver, FrameSink, frame_queue};
 
-use super::nowhere;
-use crate::COMMANDS_PER_MINUTE;
+use super::{last_entry, nowhere, recorder_id, stamps};
 use crate::app::{State, WatchedRule};
-use crate::place::newest;
+use crate::{ApiFootprint, COMMANDS_PER_MINUTE, CommandCount};
 
 pub const PERIOD: Duration = Duration::from_secs(5);
 pub const RULE: &str = "AHU-0039";
@@ -128,8 +131,15 @@ pub struct Site {
     pub clock: SimulatedClock,
     pub intake: Intake,
     pub folder: Folder,
+    /// Of every API that this serves.
+    pub fence: Fence,
+    /// And of every one too.
+    pub footprint: ApiFootprint,
+    /// No event of this start of the node was there yet when the journal had this number.
+    began: u64,
     instance: Instance,
     queue: FrameQueue,
+    backlog: Backlog,
     recording: Recording,
     commands: Commands,
     /// Nobody runs it, so every command waits for good. What is commanded for real is a
@@ -150,15 +160,33 @@ impl Site {
         Self::start(clock, intake, folder)
     }
 
+    /// The same on a file in which event 1 is the last one of the rule on [`equipment`] 2, from an earlier life of the
+    /// node. So the first one of this site is event 2.
+    pub fn with_the_event_of_another_fan() -> Self {
+        let clock = SimulatedClock::starting_at(start());
+        let intake = Intake::new(records(), clock.clock(), 1).unwrap();
+        let folder = Folder::new();
+        let (mut instance, mut queue, _, recording) = watch_the_fan(&clock, &intake, &folder, 2);
+        let frame = instance.step(|| read(&clock), &intake.latest_values());
+        queue.deliver(frame.unwrap());
+        drop(queue);
+        assert_eq!(recording.stop().unwrap().unstored, 0);
+        Self::start(clock, intake, folder)
+    }
+
     fn start(clock: SimulatedClock, intake: Intake, folder: Folder) -> Self {
-        let (instance, queue, recording) = watch_the_fan(&clock, &intake, &folder);
+        let (instance, queue, backlog, recording) = watch_the_fan(&clock, &intake, &folder, 1);
         let (path, commands) = nowhere::path(&folder, clock.clock());
         Self {
+            began: last_entry(&folder),
             clock,
             intake,
             folder,
+            fence: Fence::default(),
+            footprint: ApiFootprint::default(),
             instance,
             queue,
+            backlog,
             recording,
             commands,
             _path: path,
@@ -171,14 +199,17 @@ impl Site {
             clock: self.clock.clock(),
             points: self.intake.latest_values(),
             events: self.reader(),
+            began: self.began,
             rules: vec![WatchedRule {
                 rule: RULE.to_owned(),
                 equipment: equipment(1),
                 monitor: self.recording.monitor(),
             }],
             commands: self.commands.clone(),
+            pass: self.fence.pass(),
             boot: nowhere::boot(),
-            commands_per_minute: COMMANDS_PER_MINUTE,
+            command_count: CommandCount::new(COMMANDS_PER_MINUTE),
+            footprint: self.footprint.clone(),
         }
     }
 
@@ -262,11 +293,28 @@ impl Site {
     /// Keeps every new event from being stored, or ends that.
     pub fn let_storing_fail(&self, fails: bool) {
         let statement = if fails {
-            "CREATE TRIGGER fail BEFORE INSERT ON faults_event BEGIN SELECT RAISE(ABORT, 'no'); END"
+            "CREATE TRIGGER fail BEFORE INSERT ON base_journal BEGIN SELECT RAISE(ABORT, 'no'); END"
         } else {
             "DROP TRIGGER fail"
         };
-        self.sqlite().execute_batch(statement).unwrap();
+        self.change_by_hand(statement);
+    }
+
+    /// Keeps the store from taking the generation of the next recorder, which does not know its session then.
+    pub fn refuse_the_next_recorder(&self) {
+        // Nobody can raise the highest number there is.
+        let statement = "UPDATE base_writer SET generation = ?";
+        self.sqlite().execute(statement, [i64::MAX]).unwrap();
+    }
+
+    /// Ends that, so that the recorder comes to know its session at its next try.
+    pub fn take_the_recorder(&self) {
+        self.change_by_hand("UPDATE base_writer SET generation = 9");
+    }
+
+    /// Another recorder takes the place of the one that runs, as when that one hangs. The events that wait go on to it.
+    pub fn replace_the_recorder(&mut self) {
+        self.recording = record(&self.backlog, &self.folder);
     }
 
     /// How the rule and its recording stand.
@@ -276,7 +324,7 @@ impl Site {
 
     fn next_frame(&mut self) -> Frame {
         let latest = self.intake.latest_values();
-        let frame = self.instance.step(|| self.clock.clock().now(), &latest);
+        let frame = self.instance.step(|| read(&self.clock), &latest);
         frame.unwrap()
     }
 
@@ -288,19 +336,21 @@ impl Site {
     /// The frames from the start until the rule is clear, with the fan off. They give 3 events: warming,
     /// restarted and clear.
     pub fn until_clear(&mut self) {
+        let last = self.last_entry();
         self.frame_as_is();
         for _ in 0..4 {
             self.frame(false, false);
         }
-        self.wait_for_events(3);
+        self.wait_for_events(last + 3);
     }
 
-    /// Then a fan that does not start, until it is a fault. It gives event 4.
+    /// Then a fan that does not start, until it is a fault. It gives one event more.
     pub fn until_fault(&mut self) {
+        let last = self.last_entry();
         for _ in 0..4 {
             self.frame(true, false);
         }
-        self.wait_for_events(4);
+        self.wait_for_events(last + 1);
     }
 
     /// The first frames of [`until_fault`](Self::until_fault), after which the next one is the fault.
@@ -317,11 +367,11 @@ impl Site {
         self.frame_at_once();
     }
 
-    /// Waits for the disk until this event is stored. It is the last one by then.
-    pub fn wait_for_events(&self, count: u64) {
+    /// Waits for the disk until the event with this number is stored. It is the last one by then.
+    pub fn wait_for_events(&self, number: u64) {
         let reader = self.reader();
-        wait_until(|| newest(&reader).unwrap() >= count);
-        assert_eq!(newest(&reader).unwrap(), count);
+        wait_until(|| reader.newest().unwrap() >= number);
+        assert_eq!(reader.newest().unwrap(), number);
         wait_until(|| self.status().events_waiting == 0);
     }
 
@@ -341,28 +391,69 @@ impl Site {
         Self::start(clock, intake, folder)
     }
 
-    /// Ends what runs the rule, while the API goes on.
-    pub fn end_the_rule(self) -> (SimulatedClock, Intake, Folder) {
+    /// Ends what runs the rule, while the API goes on for as long as what this gives is there.
+    pub fn end_the_rule(self) -> (SimulatedClock, Intake, Folder, Fence) {
         drop(self.queue);
         assert_eq!(self.recording.stop().unwrap().unstored, 0);
-        (self.clock, self.intake, self.folder)
+        (self.clock, self.intake, self.folder, self.fence)
     }
+}
+
+/// What a frame reads on this clock.
+fn read(clock: &SimulatedClock) -> Reading {
+    SimulatedTrust::untrusted().trust().read(&clock.clock())
 }
 
 fn watch_the_fan(
     clock: &SimulatedClock,
     intake: &Intake,
     folder: &Folder,
-) -> (Instance, FrameQueue, Recording) {
+    fan: u8,
+) -> (Instance, FrameQueue, Backlog, Recording) {
     let rule = rule();
-    let store = Store::open(&folder.file()).unwrap();
-    let recorder = Recorder::open(&store, &rule, equipment(1)).unwrap();
+    let (queue, frames) = frame_queue(NonZeroUsize::new(1000).unwrap());
+    let backlog = backlog(&rule, equipment(fan), frames, &clock.clock());
+    let recording = record(&backlog, folder);
     let bindings = INPUTS.map(|(input, number)| InputBinding::new(input, point(number)));
     let bound = rule.bind(bindings, &intake.latest_values()).unwrap();
-    let instance = Instance::start(bound, clock.clock().now());
-    let (queue, frames) = frame_queue(NonZeroUsize::new(1000).unwrap());
-    let recording = recorder.start(frames, clock.clock()).unwrap();
-    (instance, queue, recording)
+    let now = clock.clock().now();
+    let book = OrderBook::default();
+    let losses = Losses::new(clock.clock());
+    let instance = Instance::start(bound, equipment(fan), now, &book, &losses);
+    book.work_off();
+    // Nobody can choose the offset of an instance, so the clock goes on to its first instant instead. By the time of
+    // day it is as before then.
+    let wait = instance.next_due().checked_duration_since(now.monotonic());
+    clock.advance(wait.unwrap());
+    clock.set_civil(now.civil());
+    (instance, queue, backlog, recording)
+}
+
+/// Begins the next recorder of these events.
+fn record(backlog: &Backlog, folder: &Folder) -> Recording {
+    let store = Store::open(&folder.file()).unwrap();
+    let recorder = backlog.next_turn().open(&store).unwrap();
+    let recording = recorder.start(Heartbeat::default()).unwrap();
+    recording.begin();
+    recording
+}
+
+/// What the recorders of this rule on this equipment have.
+pub fn backlog(
+    rule: &FaultRule,
+    equipment: EquipmentId,
+    frames: FrameReceiver,
+    clock: &Clock,
+) -> Backlog {
+    let stamps = stamps(clock.clone());
+    Backlog::of(
+        rule,
+        equipment,
+        stamps,
+        recorder_id(),
+        frames,
+        clock.clone(),
+    )
 }
 
 /// Waits for what another thread is about to do, however busy the machine is.

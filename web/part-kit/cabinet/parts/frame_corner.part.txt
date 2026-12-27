@@ -1,0 +1,12 @@
+partdown 2
+part "Frame corner" {
+  // The cast corner that joins three frame posts, rounded towards the outside. Its outer corner is the origin.
+  material "Glass filled nylon" (density: 0.0014 g/mm3)
+  color "#3b4650"
+  sketch base_plan on xy(18) { base = polygon([[54, -2], [21, -2], [12.2, -0.2], [4.7, 4.7], [-0.2, 12.2], [-2, 21], [-2, 54], [54, 54]]) }
+  base = extrude(base_plan, 36)
+  sketch mid_plan on xy(7) { mid = polygon([[54, 3], [23, 3], [15, 4.6], [8.4, 8.4], [4.6, 15], [3, 23], [3, 54], [54, 54]]) }
+  mid = extrude(mid_plan, 12)
+  sketch cap_plan on xy(-2) { cap = polygon([[54, 13], [28, 13], [19, 19], [13, 28], [13, 54], [54, 54]]) }
+  cap = extrude(cap_plan, 10)
+}

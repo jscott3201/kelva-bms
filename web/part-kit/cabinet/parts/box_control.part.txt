@@ -1,0 +1,18 @@
+partdown 2
+part "Box control enclosure" {
+  // The closed enclosure of the controller on the side of a small box, with its lid, vents and two cable glands. It has no lamp and no screen.
+  material "Glass filled nylon" (density: 0.0014 g/mm3)
+  color "#3b4650"
+  sketch back_plan on xz(0) { back = polygon([[-119.24, -85], [119.24, -85], [125, -79.24], [125, 79.24], [119.24, 85], [-119.24, 85], [-125, 79.24], [-125, -79.24]]) }
+  back = extrude(back_plan, 44)
+  sketch lid_plan on xz(44) { lid = polygon([[-120.36, -89], [120.36, -89], [129, -80.36], [129, 80.36], [120.36, 89], [-120.36, 89], [-129, 80.36], [-129, -80.36]]) }
+  lid = extrude(lid_plan, 14)
+  sketch field_plan on xz(60) { field = polygon([[-94.24, -20], [94.24, -20], [100, -14.24], [100, 58.24], [94.24, 64], [-94.24, 64], [-100, 58.24], [-100, -14.24]]) }
+  field = cut(field_plan, depth: 5)
+  sketch vent_plan on xz(60) { vents = repeat(rect(110, 6), at: [[0, -44], [0, -56], [0, -68]]) }
+  vents = cut(vent_plan, depth: 6)
+  sketch screw_plan on xz(58) { screws = repeat(ngon(6, across: 10), at: mirrored([[114, 74]], across: both)) }
+  screws = extrude(screw_plan, 3)
+  sketch gland_plan on xy(-112) { glands = repeat(ngon(8, across: 26, center: [0, -22]), at: [[-70, 0], [-20, 0]]) }
+  glands = extrude(gland_plan, 30)
+}

@@ -5,6 +5,8 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use kelva_base::id::{ClaimId, PointId};
+use kelva_base::redacted::Personal;
+use kelva_base::text::can_be_seen;
 
 use super::level::Level;
 use crate::point::PointUnit;
@@ -85,17 +87,18 @@ pub enum Writer {
 impl Writer {
     /// The name.
     #[must_use]
-    pub fn name(&self) -> &str {
+    pub const fn name(&self) -> &PersonName {
         match self {
-            Self::PersonAsNamed(name) => name.as_str(),
+            Self::PersonAsNamed(name) => name,
         }
     }
 }
 
 /// The name of a person, as somebody gave it, without the spaces around it and cleaned as [`FieldText`] says.
-/// It has a character that can be seen. The ledger gives it back to the last character.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct PersonName(FieldText);
+/// It has a character that can be seen. The ledger gives it back to the last character. Its debug form does not
+/// show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonName(Personal<FieldText>);
 
 impl PersonName {
     /// Takes `raw` as a name.
@@ -106,16 +109,22 @@ impl PersonName {
     /// break, or when it does not fit in [`FieldText::MAX_LEN`] bytes.
     pub fn new(raw: &str) -> Result<Self, NotAName> {
         let name = FieldText::new(raw.trim());
-        if raw.contains(char::is_control) || !can_be_seen(&name) || name.is_cut() {
+        if raw.contains(char::is_control) || !can_be_seen(name.as_str()) || name.is_cut() {
             return Err(NotAName);
         }
-        Ok(Self(name))
+        Ok(Self(Personal::new(name)))
     }
 
-    /// The name. It is somebody's text: show it as data.
+    /// The name itself, by [the one call](Personal::reveal_personal) that the gate looks for. It is somebody's text:
+    /// show it as data.
     #[must_use]
-    pub fn as_str(&self) -> &str {
-        self.0.as_str()
+    pub fn reveal_personal(&self) -> &str {
+        self.0.reveal_personal().as_str()
+    }
+
+    /// How many bytes it has.
+    pub(super) fn len(&self) -> usize {
+        self.reveal_personal().len()
     }
 }
 
@@ -164,27 +173,8 @@ impl RequestKey {
     }
 }
 
-/// Whether `text` has a character that shows something by itself.
-pub(super) fn can_be_seen(text: &FieldText) -> bool {
-    let is_blank = |ch: char| {
-        ch.is_whitespace()
-            || matches!(
-                ch,
-                // What stands for a character that was replaced.
-                char::REPLACEMENT_CHARACTER
-                // Soft hyphen, joiners, fillers and blanks of several scripts, and variation selectors.
-                | '\u{AD}' | '\u{34F}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
-                | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2060}'..='\u{206F}'
-                | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}'
-                // Controls of shorthand and music, and the block that Unicode keeps for such characters.
-                | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}' | '\u{E0000}'..='\u{E0FFF}'
-            )
-    };
-    !text.as_str().chars().all(is_blank)
-}
-
 /// Whether `raw` has 1 to `longest` characters and every one is visible ASCII.
-pub(super) fn is_visible_ascii(raw: &str, longest: usize) -> bool {
+fn is_visible_ascii(raw: &str, longest: usize) -> bool {
     !raw.is_empty() && raw.len() <= longest && raw.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
@@ -237,10 +227,52 @@ mod tests {
             ("\u{1F469}\u{200D}\u{1F527}", "\u{1F469}\u{200D}\u{1F527}"),
             ("-", "-"),
         ] {
-            let found = PersonName::new(raw).map(|name| name.as_str().to_owned());
+            let found = PersonName::new(raw).map(|name| name.reveal_personal().to_owned());
             assert_eq!(found.as_deref(), Ok(name));
             // It is the same when it comes back from the ledger.
             assert_eq!(PersonName::new(name), PersonName::new(raw));
+        }
+    }
+
+    #[test]
+    fn a_request_can_be_printed_without_the_name_of_whoever_asks() {
+        let writer = Writer::PersonAsNamed(PersonName::new("Ada").unwrap());
+        assert_eq!(
+            format!("{writer:?}"),
+            "PersonAsNamed(PersonName([personal]))"
+        );
+        let write = WriteRequest {
+            key: RequestKey::new("a-key").unwrap(),
+            writer: writer.clone(),
+            point: PointId::mint(SystemTime::UNIX_EPOCH, [1; 10]).unwrap(),
+            level: Level::Operator,
+            value: Value::Boolean(true),
+            unit: None,
+            reason: FieldText::new("it is cold"),
+            end: AskedEnd::Default,
+        };
+        let release = ReleaseRequest {
+            claim: ClaimId::mint(SystemTime::UNIX_EPOCH, [1; 10]).unwrap(),
+            by: writer,
+            reason: None,
+        };
+        let shown = format!("{write:?} {write:#?} {release:?} {release:#?}");
+        assert_eq!(shown.matches("[personal]").count(), 4, "{shown}");
+        assert!(!shown.contains("Ada"), "{shown}");
+    }
+
+    /// The journal keeps the name of whoever acted, and it must never refuse the entry for it.
+    #[test]
+    fn every_name_of_a_person_is_one_for_the_journal() {
+        // Every character that is let in is in one of these.
+        let all: Vec<char> = ('\0'..=char::MAX).filter(|ch| !ch.is_control()).collect();
+        let names = all
+            .chunks(60)
+            .map(|some| format!("A{}", String::from_iter(some)));
+        for raw in names.chain(["n".repeat(FieldText::MAX_LEN)]) {
+            let name = PersonName::new(&raw).unwrap();
+            let kept = kelva_base::journal::Name::new(name.reveal_personal()).unwrap();
+            assert_eq!(kept.reveal_personal(), name.reveal_personal());
         }
     }
 

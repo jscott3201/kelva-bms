@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Somebody gave a draft up. It takes no change any more. The entry is about the draft.",
+  "properties": {
+    "revision": {
+      "description": "The revision that the draft had.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "revision"
+  ],
+  "title": "model.draft.discarded",
+  "type": "object"
+}

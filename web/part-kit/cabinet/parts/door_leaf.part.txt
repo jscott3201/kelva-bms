@@ -1,0 +1,13 @@
+partdown 2
+part "Door leaf" {
+  // An access door: a thick leaf that stands proud of the wall, with a gasket around it. It hangs on the Z axis at its corner. Drawn at its smallest.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#dfe5e8"
+  sketch gasket_plan on xz(0) { gasket = polygon([[14.2, 7], [145.8, 7], [153, 14.2], [153, 145.8], [145.8, 153], [14.2, 153], [7, 145.8], [7, 14.2]]) }
+  gasket = extrude(gasket_plan, 50)
+  sketch leaf_plan on xz(46) { leaf = polygon([[12.52, 1], [147.48, 1], [159, 12.52], [159, 147.48], [147.48, 159], [12.52, 159], [1, 147.48], [1, 12.52]]) }
+  leaf = extrude(leaf_plan, 18)
+  soft = chamfer(edges(leaf.end, leaf.sides), 5)
+  sketch field_plan on xz(66) { field = polygon([[43.76, 38], [116.24, 38], [122, 43.76], [122, 116.24], [116.24, 122], [43.76, 122], [38, 116.24], [38, 43.76]]) }
+  field = cut(field_plan, depth: 5)
+}

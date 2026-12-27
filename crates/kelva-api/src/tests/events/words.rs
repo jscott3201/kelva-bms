@@ -1,22 +1,22 @@
 //! Everything that a rule can say, in the words of the API.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
-use kelva_faults::event::{Evaluated, StoredEvent};
+use kelva_faults::event::{Evaluated, StoredEvent, StoredState, StoredStateCode};
 use kelva_faults::recorder::{Now, Status, Unknown, WriteError};
 use kelva_faults::store::StoreError;
 use kelva_points::sample::{DeviceFlags, Value};
 use kelva_points::table::Quality;
 use kelva_points::text::FieldText;
-use kelva_runtime::continuity::{Break, Reason};
 use kelva_runtime::frame::{
-    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, RunStart,
+    Answer, HeldInput, HoldCause, InputRecord, NotEvaluated, NotRunning, Output, Parked, RunStart,
 };
 use serde_json::{Value as Json, json};
 
 use super::stored;
 use crate::answer::fault::{FaultEvent, RuleAnswer};
-use crate::answer::recording::{EventLog, StoreTrouble};
+use crate::answer::recording::{EventLog, StoreCause, StoreTrouble};
 use crate::tests::document::check_schema;
 use crate::tests::support::*;
 
@@ -51,10 +51,31 @@ fn every_reason_for_no_judgement_has_its_own_code_and_none_says_clear() {
             overdue,
         })
     };
+    let parked = |why| NotEvaluated::NotRunning(NotRunning::Parked(why));
     for (reason, expected) in [
         (
-            NotEvaluated::NotRunning(NotRunning::Loading("no such block".into())),
-            json!({"code": "loading", "engine_message": message}),
+            NotEvaluated::NotRunning(NotRunning::Loading),
+            json!({"code": "loading"}),
+        ),
+        (
+            parked(Parked::ClockOutOfRange("no such block".into())),
+            json!({"code": "parked", "because": "clock_out_of_range", "engine_message": message}),
+        ),
+        (
+            parked(Parked::Panicked),
+            json!({"code": "parked", "because": "panicked", "engine_message": null}),
+        ),
+        (
+            parked(Parked::EngineNotBuilt("no such block".into())),
+            json!({"code": "parked", "because": "engine_not_built", "engine_message": message}),
+        ),
+        (
+            parked(Parked::EngineBuildStalled),
+            json!({"code": "parked", "because": "engine_build_stalled", "engine_message": null}),
+        ),
+        (
+            parked(Parked::ProgramUnreadable),
+            json!({"code": "parked", "because": "program_unreadable", "engine_message": null}),
         ),
         (
             warming(false),
@@ -113,21 +134,73 @@ fn every_beginning_of_a_run_has_its_own_word() {
     let mut event = any_event();
     for (cause, word) in [
         (RunStart::Load, "load"),
+        (RunStart::Restored, "restored"),
         (RunStart::InputsBack, "inputs_back"),
-        (RunStart::NotContinuous(Reason::Missed), "frame_missed"),
-        (RunStart::NotContinuous(Reason::Unplaced), "frame_late"),
-        (
-            RunStart::NotContinuous(Reason::Pending(Break::ClockStep)),
-            "clock_step",
-        ),
-        (
-            RunStart::NotContinuous(Reason::Continuous),
-            "not_continuous",
-        ),
+        (RunStart::FrameMissed, "frame_missed"),
+        (RunStart::FrameLate, "frame_late"),
+        (RunStart::ClockStep, "clock_step"),
+        (RunStart::InputGap, "input_gap"),
+        (RunStart::Panicked, "panicked"),
+        (RunStart::NotContinuous, "not_continuous"),
     ] {
         event.event.run.cause = cause;
         assert_eq!(shown(&event)["run"]["began_because"], word);
     }
+}
+
+/// A gap is never shown shorter than it was.
+#[test]
+fn everything_that_can_become_of_a_stored_state_has_its_own_word_and_a_gap_only_where_one_counts() {
+    let mut event = any_event();
+    let gap = Some(PERIOD + Duration::from_nanos(1));
+    for (code, gap, word, gap_ms) in [
+        (StoredStateCode::Restored, gap, "restored", json!(5001)),
+        (
+            StoredStateCode::ClassStartsFresh,
+            None,
+            "class_starts_fresh",
+            Json::Null,
+        ),
+        (StoredStateCode::NoSnapshot, None, "no_snapshot", Json::Null),
+        (StoredStateCode::Damaged, None, "damaged", Json::Null),
+        (
+            StoredStateCode::NotTheLastStop,
+            None,
+            "not_the_last_stop",
+            Json::Null,
+        ),
+        (
+            StoredStateCode::OtherEngineVersion,
+            None,
+            "other_engine_version",
+            Json::Null,
+        ),
+        (
+            StoredStateCode::OtherInstance,
+            None,
+            "other_instance",
+            Json::Null,
+        ),
+        (
+            StoredStateCode::RefusedByEngine,
+            None,
+            "refused_by_engine",
+            Json::Null,
+        ),
+        (StoredStateCode::GapUnknown, None, "gap_unknown", Json::Null),
+        (
+            StoredStateCode::GapTooLong,
+            gap,
+            "gap_too_long",
+            json!(5001),
+        ),
+    ] {
+        event.event.run.stored_state = Some(StoredState { code, gap });
+        let expected = json!({"code": word, "gap_ms": gap_ms});
+        assert_eq!(shown(&event)["run"]["stored_state"], expected);
+    }
+    event.event.run.stored_state = None;
+    assert_eq!(shown(&event)["run"]["stored_state"], Json::Null);
 }
 
 #[test]
@@ -222,7 +295,7 @@ fn an_input_without_a_value_says_what_was_wrong_with_its_point() {
 #[test]
 fn a_rule_tells_how_its_recording_goes() {
     let mut status = Status {
-        session: 7,
+        session: Some(7),
         now: Now::Unknown(Unknown::Ended),
         evaluated: Evaluated {
             last: Some(start()),
@@ -232,26 +305,61 @@ fn a_rule_tells_how_its_recording_goes() {
         frames_refused: 2,
         events_waiting: 3,
         events_lost: 4,
+        storage_fails: false,
         last_error: None,
         file_is_gone: true,
     };
-    for (error, word) in [
-        (StoreError::Busy, "busy"),
-        (StoreError::Full, "disk_full"),
-        (StoreError::ReadOnly, "read_only"),
-        (StoreError::Gone, "gone"),
-        (StoreError::OtherShape, "wrong_file"),
-        (StoreError::NoTable, "wrong_file"),
-        (StoreError::Setting("journal_mode"), "failed"),
+    for (error, word, table) in [
+        (StoreError::Busy, "busy", None),
+        (StoreError::Full, "disk_full", None),
+        (StoreError::ReadOnly, "read_only", None),
+        (StoreError::Gone, "gone", None),
+        (
+            StoreError::OtherShape("base_journal"),
+            "wrong_file",
+            Some("base_journal"),
+        ),
+        (StoreError::OtherProgram, "wrong_file", None),
+        (StoreError::NoTable, "wrong_file", None),
+        (StoreError::Setting("journal_mode"), "failed", None),
+        // Why the file could not be opened again.
+        (
+            StoreError::NotOpen(Box::new(StoreError::Gone)),
+            "gone",
+            None,
+        ),
+        // Why the store has not taken the generation, also when that is a connection that could not be opened.
+        (
+            StoreError::NoGeneration(Box::new(StoreError::Busy)),
+            "busy",
+            None,
+        ),
+        (
+            StoreError::NoGeneration(Box::new(StoreError::NotOpen(Box::new(StoreError::Full)))),
+            "disk_full",
+            None,
+        ),
+        (
+            StoreError::HeldTooLong(Duration::from_secs(2)),
+            "took_too_long",
+            None,
+        ),
+        (StoreError::TooMuch, "failed", None),
+        (StoreError::Replaced, "failed", None),
         (
             StoreError::Unreadable {
                 sequence: 5,
-                column: "inputs",
+                what: "inputs",
             },
             "failed",
+            None,
         ),
         // Its words are for the log of the node.
-        (StoreError::Sqlite("no such table: x".to_owned()), "failed"),
+        (
+            StoreError::Sqlite("no such table: x".to_owned()),
+            "failed",
+            None,
+        ),
     ] {
         let at = start() + PERIOD * 2;
         status.last_error = Some(WriteError { error, at });
@@ -273,7 +381,11 @@ fn a_rule_tells_how_its_recording_goes() {
                     "frames_dropped": 1,
                     "frames_refused": 2,
                     "file_is_gone": true,
-                    "last_error": {"cause": word, "at": "2027-01-15T08:00:10.000000Z"},
+                    "last_error": {
+                        "cause": word,
+                        "table": table,
+                        "at": "2027-01-15T08:00:10.000000Z",
+                    },
                 },
             })
         );
@@ -283,7 +395,7 @@ fn a_rule_tells_how_its_recording_goes() {
 /// A rule that runs, and whose events all reach the disk.
 fn all_is_well() -> Status {
     Status {
-        session: 1,
+        session: Some(1),
         now: Now::Says {
             answer: Answer::Clear,
             out_of_service_input: false,
@@ -297,6 +409,7 @@ fn all_is_well() -> Status {
         frames_refused: 0,
         events_waiting: 0,
         events_lost: 0,
+        storage_fails: false,
         last_error: None,
         file_is_gone: false,
     }
@@ -322,7 +435,7 @@ fn whatever_changes_of_a_rule_or_its_recording_is_news_but_for_the_time_of_its_f
     let failed = |error, at| Some(WriteError { error, at });
     type Change = fn(&mut Status);
     let changes: [(&str, Change); 10] = [
-        ("session", |status| status.session = 2),
+        ("session", |status| status.session = Some(2)),
         ("now", |status| {
             status.now = Now::Unknown(Unknown::Ended);
         }),
@@ -446,9 +559,12 @@ fn the_events_are_all_stored_only_when_nothing_is_wrong_with_any_recording() {
     let all: Vec<_> = bad.iter().chain(&bad).collect();
     assert_eq!(log(None, &all), not_all_stored([4, 6, 8], true));
 
-    let unavailable = json!({"is": "unavailable", "cause": "busy"});
-    assert_eq!(log(Some(StoreTrouble::Busy), &[&well]), unavailable);
-    assert_eq!(log(Some(StoreTrouble::Busy), &all), unavailable);
+    let unavailable = json!({"is": "unavailable", "cause": "busy", "table": null});
+    assert_eq!(log(Some(StoreCause::Busy.into()), &[&well]), unavailable);
+    assert_eq!(log(Some(StoreCause::Busy.into()), &all), unavailable);
+    let altered = StoreTrouble::from(&StoreError::OtherShape("base_journal"));
+    let unavailable = json!({"is": "unavailable", "cause": "wrong_file", "table": "base_journal"});
+    assert_eq!(log(Some(altered), &[&well]), unavailable);
 }
 
 #[test]

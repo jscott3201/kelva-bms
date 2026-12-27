@@ -1,0 +1,28 @@
+partdown 2
+part "Blower motor" {
+  // Sits in the -Y inlet of the blower and is held by three arms. The shaft is the Y axis.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#566879"
+  bought
+  sketch body_plan on xz(64) { body = circle(d: 138) }
+  body = extrude(body_plan, 116)
+  body_edge = chamfer(edges(body.end, body.sides), 12)
+  // Air slots in the end of the motor.
+  sketch slot_plan on body.end { slots = spin(rect(20, 9, center: [44, 0]), count: 10) }
+  slots = cut(slot_plan, depth: 6)
+  // The band that grips the motor, with its clamp screw, and three bent arms with rubber feet.
+  sketch band_plan on xz(132) { band = circle(d: 149) }
+  band = extrude(band_plan, 24)
+  sketch clamp_plan on xz(136) { clamp = rect(20, 30, center: [54, 62], turn: 49 deg) }
+  clamp = extrude(clamp_plan, 16)
+  sketch arm_plan on xz(141) { arms = spin(rect(62, 7, center: [94, 0]), count: 3, step: 120 deg) + spin(rect(9, 34, center: [124, 0]), count: 3, step: 120 deg) }
+  arms = extrude(arm_plan, 12)
+  sketch foot_plan on xz(143) { feet = spin(rect(20, 14, center: [122, 0], corner: 4), count: 3, step: 120 deg) + spin(circle(d: 20, center: [122, 13]), count: 3, step: 120 deg) + spin(circle(d: 20, center: [122, -13]), count: 3, step: 120 deg) }
+  feet = extrude(foot_plan, 18)
+  sketch shaft_plan on xz(20) { shaft = circle(d: 20) }
+  shaft = extrude(shaft_plan, 60)
+  sketch cap_plan on xz(176) { cap = circle(d: 40) }
+  end_cap = extrude(cap_plan, 14)
+  sketch gland_plan on xz(170) { gland = circle(d: 18, center: [-34, -38]) }
+  gland = extrude(gland_plan, 24)
+}

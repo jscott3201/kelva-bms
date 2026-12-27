@@ -1,0 +1,119 @@
+{
+  "kit": "630e0d4aaea6b6cb259ff7149fc891f72a96a1771a71fd81f4f1c9ec5f783081",
+  "tool": {
+    "name": "3D Builds command line",
+    "sha256": "6c43510c525fbbec6264faab872fbe1518d652451ae888f4a99a0d426fcc42f8",
+    "taken": "2026-12-23"
+  },
+  "licence": "MIT OR Apache-2.0",
+  "files": {
+    "parts.json": "f2fd6c86925ac08c",
+    "pieces.json": "9526003add06309e",
+    "tool.json": "9d21c87ef9c398d4"
+  },
+  "symbols": {
+    "drive": {
+      "drawn_by": "design lead",
+      "digest": "4b6170e4e40656db"
+    },
+    "pressure_drop_sensor": {
+      "drawn_by": "design lead",
+      "digest": "7629cca3c272c4a7"
+    },
+    "pressure_sensor": {
+      "drawn_by": "design lead",
+      "digest": "d4154cc6428fd58f"
+    },
+    "room_sensor": {
+      "drawn_by": "design lead",
+      "digest": "08ab2d06eb6f36f6"
+    },
+    "temperature_sensor": {
+      "drawn_by": "design lead",
+      "digest": "6f46fd53fd0c52ef"
+    },
+    "valve": {
+      "drawn_by": "design lead",
+      "digest": "2a53fe8acbc14674"
+    }
+  },
+  "pieces": {
+    "drive": {
+      "source": "drive",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "6266ea824972c595",
+      "export": "402fa06c1bf51916",
+      "step": "2734b13f3e9659b5",
+      "size_mm": [229.9, 226, 530],
+      "triangles": 1416,
+      "drawn_triangles": 5840,
+      "off_mm": 1.91
+    },
+    "pressure_drop_sensor": {
+      "source": "pressure_drop_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "f83c44afd0e26c6f",
+      "export": "8a882fb4c46c66b6",
+      "step": "387e9eb864467116",
+      "size_mm": [124, 50, 120],
+      "triangles": 1052,
+      "drawn_triangles": 3286,
+      "off_mm": 0.48
+    },
+    "pressure_sensor": {
+      "source": "pressure_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "eb6e324930c0a89e",
+      "export": "06ec730be3f4d861",
+      "step": "dfe2b822ed22f5c4",
+      "size_mm": [222, 77.6, 301],
+      "triangles": 1018,
+      "drawn_triangles": 11376,
+      "off_mm": 1.05
+    },
+    "room_sensor": {
+      "source": "room_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "1f14c80662aa11aa",
+      "export": "de71900a65c2d1af",
+      "step": "9d486c17ba61c792",
+      "size_mm": [85.9, 30, 126],
+      "triangles": 682,
+      "drawn_triangles": 5442,
+      "off_mm": 0.47
+    },
+    "temperature_sensor": {
+      "source": "temperature_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "c3cc4b92ffe06f86",
+      "export": "bbadaed77205ed1e",
+      "step": "9ccccf2d6ddda61c",
+      "size_mm": [131.9, 80, 384],
+      "triangles": 602,
+      "drawn_triangles": 3028,
+      "off_mm": 1.17
+    },
+    "valve_actuator": {
+      "source": "valve_actuator",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "167243c06800693f",
+      "export": "1a0d88057d3032f3",
+      "step": "5b594bb528ee5089",
+      "size_mm": [98, 160.9, 114],
+      "triangles": 956,
+      "drawn_triangles": 2904,
+      "off_mm": 0.34
+    },
+    "valve_body": {
+      "source": "valve_body",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "b28e830bf036fd01",
+      "export": "3e53794c82868543",
+      "step": "0feed55566f18297",
+      "size_mm": [83.9, 152, 125.9],
+      "triangles": 2624,
+      "drawn_triangles": 30328,
+      "off_mm": 0.6
+    }
+  }
+}

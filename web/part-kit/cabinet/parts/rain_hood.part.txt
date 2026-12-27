@@ -1,0 +1,19 @@
+partdown 2
+part "Rain hood" {
+  // The hood over an air opening: a sloped top, two cheeks, a lip at the front, and a coarse screen over the opening below. It hangs on a wall at X = 0
+  // and reaches to -X. Drawn at its narrowest: it stretches along Y.
+  material "Galvanized steel" (density: 0.00785 g/mm3)
+  color "#dfe5e8"
+  sketch cheek_plan on xz(-5) { cheek = polygon([[0, 0], [0, 520], [-30, 520], [-390, 210], [-390, 110], [-60, 0]]) }
+  cheek = extrude(cheek_plan, 5)
+  sketch far_plan on xz(-200) { far = polygon([[0, 0], [0, 520], [-30, 520], [-390, 210], [-390, 110], [-60, 0]]) }
+  far = extrude(far_plan, 5)
+  sketch top_plan on xz(-214) { top = polygon([[6, 520], [6, 528], [-33, 528], [-398, 214], [-398, 108], [-391, 108], [-391, 210], [-30, 520]]) }
+  top = extrude(top_plan, 228)
+  sketch flange_plan on yz(-6) { flange = rect(260, 24, center: [100, 526]) + rect(24, 560, center: [-18, 258]) + rect(24, 560, center: [218, 258]) }
+  flange = extrude(flange_plan, 6)
+  sketch bar_plan on xz(-198) { bars = repeat(rect(9, 9), at: [[-90, 18], [-165, 43], [-240, 68], [-315, 93]]) }
+  bars = extrude(bar_plan, 196)
+  sketch bolt_plan on yz(-12) { bolts = repeat(ngon(6, across: 13), at: [[-18, 60], [-18, 230], [-18, 400], [218, 60], [218, 230], [218, 400]]) }
+  bolts = extrude(bolt_plan, 8)
+}

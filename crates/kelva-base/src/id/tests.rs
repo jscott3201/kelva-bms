@@ -105,6 +105,7 @@ fn each_agreed_prefix_keeps_its_kind() {
         ("tk", Token),
         ("se", Secret),
         ("dr", Draft),
+        ("jn", Journal),
         ("sc", Schedule),
         ("ca", Calendar),
         ("cl", Claim),

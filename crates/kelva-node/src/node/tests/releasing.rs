@@ -1,5 +1,6 @@
 //! What becomes of the claims when the node stops, and when it starts again.
 
+use kelva_base::id::PointId;
 use kelva_bench_device::Point as Simulated;
 use kelva_points::command::{
     Answer, AskedEnd, ClaimState, Level, PersonName, RequestKey, WriteRequest, Writer,
@@ -28,24 +29,29 @@ impl Running {
     pub fn write(
         &self,
         key: &str,
-        point: kelva_base::id::PointId,
+        point: PointId,
         value: Value,
     ) -> impl Future<Output = Answer> + use<> {
-        let celsius = PointUnit {
-            unit: Unit::DegreesCelsius,
-            scale: Scale::Absolute,
-        };
         let commands = &self.node.parts.authority.as_ref().unwrap().commands;
-        commands.write(WriteRequest {
-            key: RequestKey::new(key).unwrap(),
-            writer: Writer::PersonAsNamed(PersonName::new("Grace").unwrap()),
-            point,
-            level: Level::Operator,
-            unit: matches!(value, Value::Number(_)).then_some(celsius),
-            value,
-            reason: FieldText::new("Filter change"),
-            end: AskedEnd::Default,
-        })
+        commands.write(request(key, point, value))
+    }
+}
+
+/// A request of Grace's.
+pub fn request(key: &str, point: PointId, value: Value) -> WriteRequest {
+    let celsius = PointUnit {
+        unit: Unit::DegreesCelsius,
+        scale: Scale::Absolute,
+    };
+    WriteRequest {
+        key: RequestKey::new(key).unwrap(),
+        writer: Writer::PersonAsNamed(PersonName::new("Grace").unwrap()),
+        point,
+        level: Level::Operator,
+        unit: matches!(value, Value::Number(_)).then_some(celsius),
+        value,
+        reason: FieldText::new("Filter change"),
+        end: AskedEnd::Default,
     }
 }
 
@@ -161,7 +167,7 @@ async fn the_claims_are_listed_when_the_command_path_is_gone() {
     let points: Vec<_> = left(&stopped).iter().map(|left| left.point).collect();
     assert_eq!(points, [fan()]);
     assert!(!stopped.is_in_order());
-    let (part, end) = &stopped.steps[3];
+    let (part, end) = &stopped.steps[4];
     assert_eq!(*part, Part::Commands);
     assert!(matches!(end, StepEnd::Died(_)), "{end:?}");
     assert_eq!(building.slot(FAN).await, Some(ON));

@@ -4,12 +4,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::*;
 
-/// Every statement of `writer` gives up at once when another connection writes.
-fn never_wait(writer: &mut Writer) {
-    let waits = writer.read(|moment| Ok::<_, StoreError>(moment.busy_timeout(Duration::ZERO)?));
-    waits.unwrap();
-}
-
 #[test]
 fn a_change_that_counts_as_stored_is_there_after_a_kill() {
     let folder = Folder::new();
@@ -55,7 +49,7 @@ fn a_change_that_its_closure_gives_up_is_not_stored_in_part() {
 fn a_change_that_another_connection_keeps_out_is_not_stored() {
     let folder = Folder::new();
     let (_store, mut writer) = open(&folder);
-    never_wait(&mut writer);
+    writer.wait_at_most(Duration::ZERO);
     let lock = other(&folder, "BEGIN IMMEDIATE");
     let changed = write(&mut writer, "one");
     assert_eq!(changed, Err(ChangeError::NotStored(StoreError::Busy)));

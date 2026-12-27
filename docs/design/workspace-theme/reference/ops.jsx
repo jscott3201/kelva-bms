@@ -126,7 +126,7 @@ export function ProposalDiff({ title, proposer, proposerKind = 'agent', sponsor,
 }
 
 // The shell header: site and node state, search, attention counter, both stop switches, site time, person.
-export function AppHeader({ site, nodeState = 'Node ok', nodeReachable = true, lastHeard, counts = {}, time, zone, person, role, agentsTripped, automationTripped, showAgents = true, narrow = false, canStop = true, attention = true, live = true, asOf }) {
+export function AppHeader({ site, nodeState = 'Node ok', nodeReachable = true, lastHeard, counts = {}, time, zone, person, role, agentsTripped, automationTripped, showAgents = true, narrow = false, canStopAgents = true, canStopAutomation = true, attention = true, live = true, asOf }) {
   const total = (counts.critical || 0) + (counts.high || 0) + (counts.medium || 0) + (counts.low || 0);
   const top = counts.critical ? 'critical' : counts.high ? 'high' : counts.medium ? 'medium' : 'low';
   const view = useView();
@@ -144,8 +144,8 @@ export function AppHeader({ site, nodeState = 'Node ok', nodeReachable = true, l
       <button type="button" className="kv-hdr__att" aria-label={`Attention: ${total} need a person${counts.critical ? `, ${counts.critical} critical` : ''}`}><Icon name="bell" size={16} /><span className="kv-num kv-hdr__total">{total}</span>
         {counts.critical ? <><PriorityTag priority="critical" compact /><span className="kv-num">{counts.critical}</span></> : null}{stamp}</button>
       <div className="kv-hdr__stops">
-        {canStop && showAgents ? <StopSwitch kind="agents" tripped={agentsTripped} touch /> : null}
-        {canStop ? <StopSwitch kind="automation" tripped={automationTripped} touch /> : null}
+        {canStopAgents && showAgents ? <StopSwitch kind="agents" tripped={agentsTripped} touch /> : null}
+        {canStopAutomation ? <StopSwitch kind="automation" tripped={automationTripped} touch /> : null}
       </div>
     </header>
   );
@@ -167,8 +167,8 @@ export function AppHeader({ site, nodeState = 'Node ok', nodeReachable = true, l
         {counts.critical ? <><PriorityTag priority="critical" /><span className="kv-num">{counts.critical}</span></> : null}{stamp}
       </button>}
       <span className="kv-hdr__spacer" />
-      {canStop && showAgents ? <StopSwitch kind="agents" tripped={agentsTripped} /> : null}
-      {canStop ? <StopSwitch kind="automation" tripped={automationTripped} /> : null}
+      {canStopAgents && showAgents ? <StopSwitch kind="agents" tripped={agentsTripped} /> : null}
+      {canStopAutomation ? <StopSwitch kind="automation" tripped={automationTripped} /> : null}
       <span className="kv-hdr__time" title="Site time">{time} {zone}</span>
       <div className="kv-hdr__user">{person}<span>{role}</span></div>
     </header>

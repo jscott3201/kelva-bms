@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use kelva_base::clock::{Moment, MonotonicTime};
 use kelva_base::id::{ClaimId, DeviceId, PointId};
+use kelva_base::supervision::Calls;
 
-use super::address::{DeviceIdentity, PointAddress};
+use super::address::{DeviceIdentity, PointAddress, StationAddress};
 use super::halves::{CallError, Pending};
 use super::sample::{DeviceUnit, ProtocolError, ReadProblem, Value};
 use super::updates::DownReason;
@@ -45,6 +46,20 @@ use super::updates::DownReason;
 ///   place in that order is taken at the call, also when nobody polls what it returns. Nothing else is asked
 ///   of the device from the first step of an order to its last. Every order that waits holds up the regular
 ///   reads, so whoever gives them waits for one before giving the next.
+/// - **What was read back.** After a write, the read after the request that writes is handed on as an
+///   ordinary [`Sample`](super::Sample) of every point that is collected at the place, with the device's
+///   flags and unit, by way of [`Via::CheckRead`](super::Via::CheckRead) and with the time at which that
+///   read began. When [`apply`](Self::apply) returns, the stream of each such point holds that sample or a
+///   newer one, or its reader has taken it. Whether the reader has put it anywhere yet is
+///   up to the reader: the driver waits for no reader, and a stream that nobody reads takes nothing. A
+///   driver hands nothing on when that read did not confirm the device or brought no flags, to a point that
+///   is down or not read since its collection began, or while anything newer is known of the device. No
+///   down mark of the device that it tells afterwards is dated before a sample it handed on, also when
+///   what the mark tells was found out before. Nothing of this changes the [`Report`]. A driver that
+///   reads the flags in a request of its own adds that request to the write. A
+///   [`release`](Self::release) reads back for its report alone, hands nothing on and sends no more than
+///   it did without it, so lowering authority keeps its pace: the value it leaves comes to the points with
+///   the next regular read.
 ///
 /// A device may know no levels, such as one whose registers hold one value each. Orders then have no
 /// level, and the value that the point has is the one that counts.
@@ -99,6 +114,19 @@ pub trait WriteHalf: Send + Sync {
     /// failed only when it was asked for after this time. No network promises a limit.
     fn in_flight(&self) -> Duration;
 
+    /// Where the driver says of each call that it makes for [`apply`](Self::apply), [`release`](Self::release) and
+    /// [`inspect`](Self::inspect) when it begins, and how long it may take. It is the same place each time.
+    ///
+    /// Whoever waits for one of the three [marks its heartbeat](kelva_base::supervision::Heartbeat::while_calling) by it.
+    /// So a driver ends each call itself at the limit that it gives here. Its wait for the turn at the device is told as a
+    /// call too, with the longest time that those before it may take. Nothing ends that one at its limit: an order that
+    /// waits longer counts as one that never comes back, and the node ends itself for it. **What the driver does between
+    /// two calls takes no time**: an order that hangs there counts as the same.
+    ///
+    /// It is for one order at a time, as command authority gives them. A driver that carries out orders for several devices
+    /// or networks side by side needs a place for each of them, or the calls of one order hide that another one hangs.
+    fn calls(&self) -> Calls;
+
     /// Where a write of `point` goes. It asks no device.
     ///
     /// # Errors
@@ -114,6 +142,15 @@ pub trait WriteHalf: Send + Sync {
     /// [`NotSent::OtherDevice`] when the driver has no device of that name now, and
     /// [`NotSent::NotCommandable`] when the text names no place that can be commanded.
     fn place_named(&self, text: &str) -> Result<WritePlace, NotSent>;
+
+    /// The address that `device` has in the driver's settings. It asks no device, and nothing that a frame
+    /// says changes it.
+    ///
+    /// Every order for the device goes to this address and to no other, and the answer stays the same for as
+    /// long as the driver lives.
+    ///
+    /// `None` when the network has no such device.
+    fn address_of(&self, device: DeviceId) -> Option<StationAddress>;
 
     /// The value that the device would be given for `value`, which is in the device's own unit. It asks no
     /// device.

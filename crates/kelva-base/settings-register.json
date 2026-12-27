@@ -1,0 +1,196 @@
+{
+  "settings": [
+    {
+      "always_an_authority_change": false,
+      "changed": "operated",
+      "group": "Supervision and resources",
+      "is_a_safety_group": true,
+      "key": "supervision.service.restart_count",
+      "owning_note": "docs/design/supervision-recovery.md",
+      "personal": false,
+      "safer_direction": "none",
+      "scopes": [
+        "node",
+        "part"
+      ],
+      "takes_effect": "at_once",
+      "unit": null,
+      "value": {
+        "count": {
+          "default": 3,
+          "fixed_floor": null,
+          "highest": 20,
+          "lowest": 1,
+          "narrower": []
+        }
+      },
+      "widens_remote_reach": false
+    },
+    {
+      "always_an_authority_change": false,
+      "changed": "operated",
+      "group": "Supervision and resources",
+      "is_a_safety_group": true,
+      "key": "supervision.service.restart_window",
+      "owning_note": "docs/design/supervision-recovery.md",
+      "personal": false,
+      "safer_direction": "none",
+      "scopes": [
+        "node",
+        "part"
+      ],
+      "takes_effect": "at_once",
+      "unit": null,
+      "value": {
+        "duration_ms": {
+          "default": 600000,
+          "fixed_floor": null,
+          "highest": 7200000,
+          "lowest": 60000,
+          "narrower": []
+        }
+      },
+      "widens_remote_reach": false
+    },
+    {
+      "always_an_authority_change": false,
+      "changed": "operated",
+      "group": "Supervision and resources",
+      "is_a_safety_group": true,
+      "key": "supervision.service.back_off_first",
+      "owning_note": "docs/design/supervision-recovery.md",
+      "personal": false,
+      "safer_direction": "none",
+      "scopes": [
+        "node",
+        "part"
+      ],
+      "takes_effect": "at_once",
+      "unit": null,
+      "value": {
+        "duration_ms": {
+          "default": 1000,
+          "fixed_floor": null,
+          "highest": 30000,
+          "lowest": 100,
+          "narrower": []
+        }
+      },
+      "widens_remote_reach": false
+    },
+    {
+      "always_an_authority_change": false,
+      "changed": "operated",
+      "group": "Supervision and resources",
+      "is_a_safety_group": true,
+      "key": "supervision.service.back_off_ceiling",
+      "owning_note": "docs/design/supervision-recovery.md",
+      "personal": false,
+      "safer_direction": "none",
+      "scopes": [
+        "node",
+        "part"
+      ],
+      "takes_effect": "at_once",
+      "unit": null,
+      "value": {
+        "duration_ms": {
+          "default": 60000,
+          "fixed_floor": null,
+          "highest": 900000,
+          "lowest": 1000,
+          "narrower": [
+            {
+              "highest": 60000,
+              "lowest": 1000,
+              "part": "api",
+              "reason": "Without the API nobody can see a point, release an override or trip a stop switch, so it never stays away for longer."
+            }
+          ]
+        }
+      },
+      "widens_remote_reach": false
+    },
+    {
+      "always_an_authority_change": false,
+      "changed": "operated",
+      "group": "Supervision and resources",
+      "is_a_safety_group": true,
+      "key": "supervision.service.stall_limit",
+      "owning_note": "docs/design/supervision-recovery.md",
+      "personal": false,
+      "safer_direction": "none",
+      "scopes": [
+        "node",
+        "part"
+      ],
+      "takes_effect": "at_once",
+      "unit": null,
+      "value": {
+        "duration_ms": {
+          "default": 30000,
+          "fixed_floor": null,
+          "highest": 600000,
+          "lowest": 10000,
+          "narrower": [
+            {
+              "highest": 600000,
+              "lowest": 18000,
+              "part": "event_recorder",
+              "reason": "A disk may hold the recorder up for as long as its stop may take, and that is no stall."
+            }
+          ]
+        }
+      },
+      "widens_remote_reach": false
+    },
+    {
+      "always_an_authority_change": false,
+      "changed": "configured",
+      "group": "Runtime and sequences",
+      "is_a_safety_group": false,
+      "key": "runtime.warming_limit",
+      "owning_note": "docs/design/runtime-host.md",
+      "personal": false,
+      "safer_direction": "lower",
+      "scopes": [
+        "deployment"
+      ],
+      "takes_effect": "at_the_next_start_of_the_instance",
+      "unit": null,
+      "value": {
+        "duration_ms": {
+          "default": 300000,
+          "fixed_floor": null,
+          "highest": 3600000,
+          "lowest": 60000,
+          "narrower": []
+        }
+      },
+      "widens_remote_reach": false
+    },
+    {
+      "always_an_authority_change": true,
+      "changed": "configured",
+      "group": "Display and locale",
+      "is_a_safety_group": false,
+      "key": "site.time_zone",
+      "owning_note": "docs/design/units-locale-time.md",
+      "personal": false,
+      "safer_direction": "none",
+      "scopes": [
+        "site"
+      ],
+      "takes_effect": "at_once",
+      "unit": null,
+      "value": {
+        "text": {
+          "characters": "the letters a to z, large and small, digits and + - . _ /",
+          "default": "Etc/UTC",
+          "longest": 64
+        }
+      },
+      "widens_remote_reach": false
+    }
+  ]
+}

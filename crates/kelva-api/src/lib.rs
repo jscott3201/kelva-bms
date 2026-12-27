@@ -11,10 +11,10 @@
 //! # Serving it
 //!
 //! ```no_run
-//! use kelva_api::{COMMANDS_PER_MINUTE, State, WatchedRule, serve};
-//! # use kelva_base::{clock::Clock, id::EquipmentId};
+//! use kelva_api::{ApiFootprint, COMMANDS_PER_MINUTE, CommandCount, State, WatchedRule, serve};
+//! # use kelva_base::{clock::{BootId, Clock}, id::EquipmentId, supervision::{Fence, Heartbeat}};
 //! # use kelva_faults::{reader::EventReader, recorder::Recording};
-//! # use kelva_points::{command::{BootId, Commands}, table::Intake};
+//! # use kelva_points::{command::Commands, table::Intake};
 //! # async fn start(
 //! #     clock: Clock,
 //! #     intake: Intake,
@@ -22,27 +22,33 @@
 //! #     equipment: EquipmentId,
 //! #     recording: Recording,
 //! #     commands: Commands,
+//! #     began: u64,
 //! #     boot: BootId,
+//! #     heartbeat: Heartbeat,
+//! #     fence: &Fence,
 //! #     stop: tokio::sync::oneshot::Receiver<()>,
 //! # ) -> Result<(), Box<dyn std::error::Error>> {
 //! let state = State {
 //!     clock,
 //!     points: intake.latest_values(),
 //!     events: EventReader::open(file)?,
+//!     began,
 //!     rules: vec![WatchedRule {
 //!         rule: "AHU-0039".to_owned(),
 //!         equipment,
 //!         monitor: recording.monitor(),
 //!     }],
 //!     commands,
+//!     pass: fence.pass(),
 //!     boot,
-//!     commands_per_minute: COMMANDS_PER_MINUTE,
+//!     command_count: CommandCount::new(COMMANDS_PER_MINUTE),
+//!     footprint: ApiFootprint::default(),
 //! };
 //! let listener = tokio::net::TcpListener::bind("127.0.0.1:8470").await?;
 //! let stop = async {
 //!     let _ = stop.await;
 //! };
-//! serve(listener, state, stop).await?;
+//! serve(listener, state, heartbeat, stop).await?;
 //! # Ok(())
 //! # }
 //! ```
@@ -73,8 +79,10 @@ mod app;
 mod body;
 pub mod catalog;
 mod changes;
+mod command_count;
 mod door;
 mod event_id;
+mod footprint;
 mod http;
 mod limits;
 pub mod openapi;
@@ -85,6 +93,8 @@ mod serve;
 mod stream;
 
 pub use app::{State, WatchedRule};
+pub use command_count::CommandCount;
+pub use footprint::ApiFootprint;
 pub use limits::COMMANDS_PER_MINUTE;
 pub use problem::Code;
 pub use serve::{ServeError, serve};

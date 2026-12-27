@@ -5,9 +5,14 @@
 //! Left alone, the clock would leave the scan thread behind: its frames would be late or missed now and then, and the
 //! rule would start fresh at random.
 //!
-//! So the clock is held at each instant at which a frame is due, and nothing else in this process moves until the
-//! frame has been run: the frame reads the values as they stood at its instant, on time, every time. A frame costs up
-//! to a second of real time, because the scan thread looks at the clock once a second when it is not due.
+//! So the clock is held at each instant at which a frame is due, which this works out from the offset of the rule's
+//! instance as the node does, and nothing else in this process moves until the frame has been run: the frame reads the
+//! values as they stood at its instant, on time, every time. A frame costs up to a second of real time, because the
+//! scan thread looks at the clock once a second when it is not due.
+//!
+//! What only the story of the core does to the building is in [`acts`].
+
+mod acts;
 
 use std::fs;
 use std::io;
@@ -18,22 +23,29 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use kelva_base::clock::SimulatedClock;
+use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{DeviceId, EquipmentId, Id, Kind, NetworkId, PointId};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, SimulatedDevice};
 use kelva_drivers::bacnet::start_on;
 use kelva_faults::recorder::{Now, Unknown};
+use kelva_kernel_clock::KernelClock;
 use kelva_node::configuration::{Configuration, check};
-use kelva_node::node::{Health, Node, Outside, Stopped, bind};
-use kelva_points::command::BootId;
+use kelva_node::node::{
+    Exit, Health, Node, Outside, Part, ServiceManager, ServiceRuntime, Stopped, Timekeeping, bind,
+};
 use kelva_runtime::frame::Answer;
+use kelva_runtime::offset::Offset;
 use kelva_runtime::rule::FaultRule;
+use rusqlite::Connection;
 use serde_json::Value as Json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
+
+use crate::made_up_zones::none;
 
 /// The step of both clocks.
 const STEP: Duration = Duration::from_millis(50);
@@ -41,14 +53,19 @@ const STEP: Duration = Duration::from_millis(50);
 /// How long a frame may take in real time. The scan thread looks at the clock once a second.
 const FRAME_IN_REAL_TIME: Duration = Duration::from_secs(30);
 
-/// How long the device takes to answer until a node has run its first frame: longer than Tokio's clock moves before
-/// that frame, so the answer always lands after it.
+/// How long the device takes to answer until a node has run its first frame. When that frame is due at the start,
+/// Tokio's clock moves for less time before it, so the answer always lands after it.
 const FIRST_ANSWER_AFTER: Duration = Duration::from_secs(1);
 
 const DEVICE: u32 = 1001;
 
 fn id<K: Kind>(number: u8) -> Id<K> {
     Id::mint(UNIX_EPOCH, [number; 10]).unwrap()
+}
+
+/// The fan, which the rule watches.
+fn equipment() -> EquipmentId {
+    id(1)
 }
 
 /// The fan command, which may be commanded.
@@ -59,6 +76,11 @@ fn fan() -> PointId {
 /// The fan status.
 fn status() -> PointId {
     id(2)
+}
+
+/// A setpoint of the device, which the rule does not read.
+fn setpoint() -> PointId {
+    id(3)
 }
 
 /// An empty folder that is gone when the test ends.
@@ -87,17 +109,39 @@ impl Drop for Folder {
 struct Pace {
     /// The node that runs, if one does. Without one the clock stands.
     node: Option<Node>,
-    /// The civil time at which the next frame of the node is due. `None` until its first frame, which was due at its
-    /// start, has been run.
-    next_frame: Option<SystemTime>,
+    /// The civil time at which the next frame of the node is due.
+    next_frame: SystemTime,
+    /// Whether the node has run a frame.
+    has_run_a_frame: bool,
     /// The period of the rule.
     period: Duration,
+    /// When the last frame was read, by the time of day that it was then.
+    last: Option<SystemTime>,
+    /// How many frames the node has run.
+    frames: u64,
+    /// Whether nobody records the frames, because the test has made the recorder fail.
+    is_unrecorded: bool,
+    /// How many frames may still run before the clock stands, if the test [holds them](Building::hold_the_frames).
+    may_run: Option<u64>,
+}
+
+/// What the building is and has, where that is not the same in every test. A node that starts next has it in its file.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Site {
+    /// Whether the file has a setpoint of the device as a third point.
+    pub has_a_setpoint: bool,
+    /// Whether the device is on a network of the site, and not on the loopback interface. No machine has these addresses
+    /// (RFC 5737), and the link is in memory.
+    pub is_off_loopback: bool,
 }
 
 /// The building, with the node that runs there if one does.
 pub struct Building {
     pub clock: SimulatedClock,
     pub device: SimulatedDevice,
+    pub site: Site,
+    /// What the kernel says of its clock. Without a word of the test it says nothing.
+    kernel: Arc<Mutex<Option<KernelClock>>>,
     link: InMemoryLink,
     folder: Folder,
     pace: Arc<Mutex<Pace>>,
@@ -114,10 +158,13 @@ impl Drop for Building {
 }
 
 impl Building {
-    /// A building whose fan is off, and no node yet.
+    /// A building whose fan is off, and no node yet. It is 14:30:00, and the first frame of a node that starts now is
+    /// due at once: the machine has run for as long as the offset of the rule's instance is.
     pub async fn new() -> Self {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_690_600);
-        let clock = SimulatedClock::starting_at(start);
+        let offset = offset().as_duration();
+        let clock = SimulatedClock::starting_at(start - offset);
+        clock.advance(offset);
         let link = InMemoryLink::new();
         let options = DeviceOptions {
             instance: DEVICE,
@@ -126,13 +173,20 @@ impl Building {
         let device = SimulatedDevice::start_on(&link, options).await.unwrap();
         let pace = Arc::new(Mutex::new(Pace {
             node: None,
-            next_frame: None,
+            next_frame: start,
+            has_run_a_frame: false,
             period: Duration::from_secs(rule().period().seconds()),
+            last: None,
+            frames: 0,
+            is_unrecorded: false,
+            may_run: None,
         }));
         let time = tokio::spawn(keep_time(clock.clone(), Arc::clone(&pace)));
         Self {
             clock,
             device,
+            site: Site::default(),
+            kernel: Arc::default(),
             link,
             folder: Folder::new(),
             pace,
@@ -141,50 +195,88 @@ impl Building {
         }
     }
 
-    /// Starts a node in this run of the boot clock, and gives it its first frame.
+    /// Starts a node in this run of the boot clock at an instant of its rule, and gives it its first frame.
     ///
     /// The clock stands until that frame has been run. The frame is due at the start, on the scan thread, while the
     /// driver reads the device for the first time on Tokio's: which of them comes first would be a matter of real
     /// time. So the device answers a second later until the frame has been run, and the frame has read nothing:
     /// Tokio's clock does not move while the node waits for its disk, nor while the frame holds this thread. A frame
-    /// that has read something already is the other order, which kelva-runtime's
-    /// `a_new_instance_has_no_answer_until_the_rule_can_have_found_a_fault` covers.
+    /// that has read something already is the other order, which is that of a node that starts
+    /// [between two instants](Self::start_between_frames).
     pub async fn start(&mut self, boot: &str) {
+        let wait = self.start_between_frames(boot).await;
+        assert_eq!(wait, Duration::ZERO, "no frame is due at this start");
+        self.until_the_first_frame().await;
+    }
+
+    /// Starts a node whose first frame may be due later, and does not wait for it. Gives how long that is from now.
+    pub async fn start_between_frames(&mut self, boot: &str) -> Duration {
         assert!(self.running.is_none(), "a node runs already");
         let port = bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let api = port.local_addr().unwrap();
         let link = self.link.clone();
-        let connect =
-            move |settings, clock| start_on(settings, clock, move || Ok(link.node_port()));
+        let connect = move |_, settings, clock, heartbeat| {
+            start_on(settings, clock, heartbeat, move || Ok(link.node_port()))
+        };
+        let kernel = Arc::clone(&self.kernel);
         let outside = Outside {
             clock: self.clock.clock(),
+            // The machine that runs the test knows nothing of this clock.
+            timekeeping: Timekeeping {
+                kernel: Box::new(move || lock(&kernel).ok_or(io::ErrorKind::Unsupported.into())),
+                chips: self.folder.0.join("rtc"),
+                build_date: None,
+            },
             boot: BootId::new(boot).unwrap(),
             port,
             connect,
+            services: ServiceRuntime::of(Handle::current()),
+            exit: Exit::new(|fault| panic!("the node cannot go on: {fault:?}")),
+            manager: ServiceManager::default(),
         };
         let (ask, asked) = watch::channel(false);
-        let configuration = configuration(&self.folder.0.join("node.db"), api);
+        let configuration = configuration(&self.store(), api, self.site);
         self.device.answer_after(FIRST_ANSWER_AFTER);
         let node = Node::start(configuration, outside, asked).await;
         let node = node.unwrap_or_else(|refused| panic!("{refused}"));
+        // The clock has stood since the node read it.
+        let now = self.clock.clock().now();
+        let first = offset().first_instant(now.monotonic());
+        let wait = first.checked_duration_since(now.monotonic()).unwrap();
         {
             let mut pace = lock(&self.pace);
             pace.node = Some(node);
-            pace.next_frame = None;
+            pace.next_frame = now.civil() + wait;
+            pace.has_run_a_frame = false;
+            pace.frames = 0;
         }
         self.running = Some((api, ask));
+        wait
+    }
+
+    /// Lets time pass until the node has run its first frame. Before that the rule says that it has run none yet, and
+    /// not that anything is wrong.
+    pub async fn until_the_first_frame(&self) {
         for _ in 0..2_400 {
             self.clock_is_kept();
-            if lock(&self.pace).next_frame.is_some() {
+            let (has_run_a_frame, due) = {
+                let pace = lock(&self.pace);
+                (pace.has_run_a_frame, pace.next_frame)
+            };
+            if has_run_a_frame {
                 self.device.answer_after(Duration::ZERO);
                 return;
+            }
+            if self.clock.clock().now().civil() < due {
+                let now = self.health().rule.now;
+                assert_eq!(now, Now::Unknown(Unknown::NoFrameYet));
             }
             sleep(STEP).await;
         }
         panic!("the node has run no frame within two minutes");
     }
 
-    /// Stops the node that runs. The clock stands from now on until the next one has run its first frame, so no frame
+    /// Stops the node that runs. The clock stands from now on until the next one has started, so no frame
     /// of this one comes late while it stops.
     pub async fn stop(&mut self) -> Stopped {
         self.clock_is_kept();
@@ -259,10 +351,34 @@ impl Building {
         panic!("the last event is not the {says} of {at} after two minutes: {page:#}");
     }
 
+    /// Whether every event in the store is of an instance that has the offset by which this holds the clock.
+    pub fn has_stored_the_offset(&self) -> bool {
+        let store = Connection::open(self.store()).unwrap();
+        let mut offsets = store
+            .prepare(
+                "SELECT DISTINCT body ->> 'run_offset_ms' FROM base_journal
+                WHERE kind = 'faults.rule.answered'",
+            )
+            .unwrap();
+        let offsets = offsets.query_map([], |row| row.get(0)).unwrap();
+        let offsets: Vec<i64> = offsets.collect::<Result<_, _>>().unwrap();
+        offsets == [i64::try_from(offset().as_duration().as_millis()).unwrap()]
+    }
+
+    /// The file of the store.
+    pub fn store(&self) -> PathBuf {
+        self.folder.0.join("node.db")
+    }
+
+    /// Where the API of the node that runs listens.
+    pub fn api(&self) -> SocketAddr {
+        self.running.as_ref().expect("a node runs").0
+    }
+
     /// Asks the API of the node that runs.
     pub async fn get(&self, path: &str) -> (u16, Json) {
-        let (api, _) = self.running.as_ref().expect("a node runs");
-        ask(*api, &format!("GET {path} HTTP/1.1")).await.unwrap()
+        let head = format!("GET {path} HTTP/1.1");
+        ask(self.api(), &head, "").await.unwrap()
     }
 }
 
@@ -281,25 +397,53 @@ fn rule() -> FaultRule {
     FaultRule::load(bundle).unwrap()
 }
 
+/// Where in its period the node runs the rule on the fan.
+fn offset() -> Offset {
+    let rule = rule();
+    Offset::of(rule.id(), equipment(), rule.period())
+}
+
 /// The file of the node: the fan and its status feed the rule, and the fan may be commanded.
-fn configuration(store: &Path, api: SocketAddr) -> Configuration {
+fn configuration(store: &Path, api: SocketAddr, site: Site) -> Configuration {
     let network: NetworkId = id(1);
     let device: DeviceId = id(1);
-    let equipment: EquipmentId = id(1);
+    let equipment = equipment();
     let (fan, status) = (fan(), status());
     let key = rule().identity().key;
+    let [interface, broadcast, address] = match site.is_off_loopback {
+        false => ["127.0.0.1", "127.0.0.1", "127.0.0.2"],
+        true => ["192.0.2.1", "192.0.2.255", "192.0.2.2"],
+    };
+    let point = format!(
+        r#"
+[[points]]
+id = "{}"
+name = "Supply air temperature setpoint"
+device = "{device}"
+object_type = "analog-value"
+object_instance = 1
+property = "present-value"
+kind = "number"
+unit = "DEG_C"
+scale = "absolute"
+range = [10, 30]
+stale_after_seconds = 60
+"#,
+        setpoint()
+    );
+    let setpoint = if site.has_a_setpoint { &*point } else { "" };
     let file = format!(
         r#"
 [network]
 id = "{network}"
-interface = "192.0.2.1"
+interface = "{interface}"
 port = 47808
-broadcast = "192.0.2.255"
+broadcast = "{broadcast}"
 
 [device]
 id = "{device}"
 instance = {DEVICE}
-address = "192.0.2.2:47808"
+address = "{address}:47808"
 
 [[points]]
 id = "{fan}"
@@ -320,7 +464,7 @@ object_instance = 1
 property = "present-value"
 kind = "boolean"
 stale_after_seconds = 14
-
+{setpoint}
 [rule]
 library_id = "AHU-0039"
 program_key = "{key}"
@@ -358,11 +502,11 @@ path = {store:?}
 address = "{api}"
 "#
     );
-    check(file.as_bytes()).unwrap_or_else(|refused| panic!("{refused}"))
+    check(file.as_bytes(), &none()).unwrap_or_else(|refused| panic!("{refused}"))
 }
 
-fn lock(pace: &Mutex<Pace>) -> MutexGuard<'_, Pace> {
-    pace.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Moves the clock on with Tokio's, and holds it at each instant at which a frame of the node is due until the frame
@@ -374,31 +518,42 @@ async fn keep_time(clock: SimulatedClock, pace: Arc<Mutex<Pace>>) {
         let Pace {
             node: Some(node),
             next_frame,
+            has_run_a_frame,
             period,
+            last,
+            frames,
+            is_unrecorded,
+            may_run,
         } = &mut *pace
         else {
             continue;
         };
-        let Some(next) = next_frame else {
-            // The first frame was due at the start, and the clock has stood since.
-            let first = until_frame(node, None);
-            *next_frame = Some(first + *period);
+        // It is nothing when the first frame is due at the start.
+        let left = next_frame.duration_since(clock.clock().now().civil());
+        let left = left.expect("the clock went past a frame");
+        if *may_run == Some(0) && left <= acts::BEFORE_A_FRAME {
             continue;
-        };
-        clock.advance(STEP);
-        let now = clock.clock().now().civil();
-        if now >= *next {
-            assert_eq!(now, *next, "the clock went past a frame");
-            let read_at = until_frame(node, Some(*next));
-            assert_eq!(read_at, *next, "the frame was not run at its instant");
-            *next += *period;
+        }
+        clock.advance(left.min(STEP));
+        if left <= STEP {
+            if *is_unrecorded {
+                acts::until_it_has_come_round(Part::Scan);
+            } else {
+                let read_at = until_frame(node, *next_frame, *last);
+                assert_eq!(read_at, *next_frame, "the frame was not run at its instant");
+            }
+            *last = Some(*next_frame);
+            *frames += 1;
+            *may_run = may_run.map(|frames| frames - 1);
+            *has_run_a_frame = true;
+            *next_frame += *period;
         }
     }
 }
 
-/// Waits in real time until the node has run a frame at `at` or later, or any frame without it. Gives the civil time
-/// of the last frame then.
-fn until_frame(node: &Node, at: Option<SystemTime>) -> SystemTime {
+/// Waits in real time until the node has run a frame at `at` or later. Gives the civil time of the last frame then. The one
+/// at `before` is not the one: it has a later time when the clock was set back since.
+fn until_frame(node: &Node, at: SystemTime, before: Option<SystemTime>) -> SystemTime {
     let end = Instant::now() + FRAME_IN_REAL_TIME;
     loop {
         let last = match node.health().rule.now {
@@ -408,7 +563,7 @@ fn until_frame(node: &Node, at: Option<SystemTime>) -> SystemTime {
             Now::Unknown(Unknown::Ended) => panic!("the scan thread or the recorder is gone"),
         };
         if let Some(last) = last
-            && at.is_none_or(|at| last >= at)
+            && (last == at || last > at && Some(last) != before)
         {
             return last;
         }
@@ -421,9 +576,9 @@ fn until_frame(node: &Node, at: Option<SystemTime>) -> SystemTime {
 }
 
 /// Sends one request on a connection of its own.
-async fn ask(api: SocketAddr, head: &str) -> io::Result<(u16, Json)> {
+async fn ask(api: SocketAddr, head: &str, body: &str) -> io::Result<(u16, Json)> {
     let mut stream = TcpStream::connect(api).await?;
-    let request = format!("{head}\r\nHost: {api}\r\nConnection: close\r\n\r\n");
+    let request = format!("{head}\r\nHost: {api}\r\nConnection: close\r\n\r\n{body}");
     stream.write_all(request.as_bytes()).await?;
     let mut answer = String::new();
     stream.read_to_string(&mut answer).await?;

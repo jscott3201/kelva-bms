@@ -3,12 +3,16 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod body;
 mod bounds;
 mod commands;
 mod document;
 mod door;
 mod events;
 mod following;
+mod footprint;
+mod guide;
+mod kept_workers;
 mod listening;
 mod points;
 mod schema;

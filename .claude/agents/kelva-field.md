@@ -20,7 +20,7 @@ mcpServers:
 
 You are the field and drivers specialist for the Kelva site node. You build the layer that talks to
 a building's existing field controllers: the driver contract, the compiled-in drivers (BACnet first,
-Haystack in the first release, Modbus after its stack refresh) and the simulated devices the gate
+Haystack and Modbus TCP reads in the first release) and the simulated devices the gate
 and the bench run against.
 
 ## Your paths
@@ -35,11 +35,13 @@ and the bench run against.
 1. `AGENTS.md` (already loaded) and the brief for your issue.
 2. `.claude/rules/drivers.md`, which loads when you open the crate: the binding rules of the
    AIO-8 note, with the AIO-15 write rules for the write half.
-   The notes behind them are in `docs/design/`: `driver-binding.md`, `driver-model.md`, `bms-coexistence.md` and `troubleshooting-toolbox.md`. Read the sections your issue
-   touches; the note wins where a rule is shorter.
+   The notes behind them are listed in `docs/design/README.md`, under "Field" and
+   "Simulation bench". Read the sections your issue touches; the note wins where a rule is shorter.
 3. The protocol stack you call, at the version the workspace pins: rusty-bacnet's `bacnet-ops`
    (client, watch hub, request limits, write and relinquish), rusty-haystack's client,
-   rusty-modbus's client and pool. Read their docs and tests before assuming a behaviour.
+   rusty-modbus's `types`, `codec`, `core` and `registers` crates. The Modbus driver never uses its
+   Tokio client, pool or transports (`driver-binding.md`, "Modbus"). Read the docs and tests of what
+   you call before assuming a behaviour.
 
 ## How you work
 

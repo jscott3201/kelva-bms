@@ -13,6 +13,8 @@ offer:
    reaching into a private module.
 2. **Check it is not already there or asked for.** Read the pinned version's docs and tests, and
    search that repository's open issues (`gh api -X GET search/issues -f q='repo:<owner>/<repo> <terms>'`).
+   For rusty-modbus, read "What Kelva needs from rusty-modbus" in `docs/design/driver-binding.md`
+   first: it is the one list, and the design lead adds a new need to it.
 3. **Write the ask** in your report to the lead, in this shape:
    - **Repository** and the crate or file it concerns.
    - **What**: the smallest change that would serve Kelva, as a behaviour or an interface.
@@ -23,7 +25,12 @@ offer:
    only. The text that goes out names neither Kelva nor an `AIO-n`, and carries no private link, no
    absolute path and no product or business detail. Say "a host" where you mean the node.
 
-The build lead turns the report into the public ask. The lead also records the blocker on
-the Kelva issue in Linear, as a relation or a link. An engine or library change reaches Kelva only
-through a pin advance, which is its own issue. The protocol stacks belong to the owner: work in them
-happens under an issue there, by that repository's own process.
+The build lead hands the ask to Kelva's design lead, who passes it to that project and brings the
+answer back (owner, 2026-12-22). Neither you nor the build lead writes in that project's tracker. The
+build lead puts the ask on the Kelva issue that waits on it, as a comment with the label `Needs design`,
+and records the blocker there once the ask has a number. News for that project, and an ask that is
+dropped, go the same way.
+
+An engine or library change reaches Kelva only through a pin advance, which is its own issue. The
+protocol stacks belong to the owner: work in them happens under an issue there, by that repository's
+own process.

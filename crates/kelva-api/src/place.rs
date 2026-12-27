@@ -2,7 +2,6 @@
 
 use std::num::NonZeroUsize;
 
-use kelva_faults::event::StoredEvent;
 use kelva_faults::reader::{EventReader, Page};
 use kelva_faults::store::StoreError;
 
@@ -10,6 +9,8 @@ use crate::event_id::EventId;
 use crate::limits::PAGE;
 
 /// How far a reader has got.
+///
+/// The events are among the other entries of the node journal, so their numbers have gaps, and nothing here counts by them.
 ///
 /// An event that cannot be read does not say which one it is. So the place holds the last one before it that
 /// does, and the two together show whether the store is still the same.
@@ -38,8 +39,8 @@ impl Place {
 
     /// After the newest event that the store has now.
     pub(crate) fn newest(events: &EventReader) -> Result<Self, StoreError> {
-        let number = newest(events)?;
-        let landmark = match look_back(events, number, |_| true)? {
+        let number = events.newest()?;
+        let landmark = match look_back(events, number)? {
             LookBack::Found(id) => id,
             // So many that cannot be read: a client that comes back begins with the first event. It misses
             // none then.
@@ -69,12 +70,6 @@ impl Place {
     }
 }
 
-/// The number of the newest event, and 0 when there is none.
-pub(crate) fn newest(events: &EventReader) -> Result<u64, StoreError> {
-    // No event is after this number, so only the count is read.
-    Ok(events.after(u64::MAX, NonZeroUsize::MIN)?.newest)
-}
-
 /// Whether the event with this number is there and cannot be read.
 fn cannot_be_read(events: &EventReader, number: u64) -> Result<bool, StoreError> {
     match events.after(number.saturating_sub(1), NonZeroUsize::MIN) {
@@ -89,31 +84,21 @@ fn cannot_be_read(events: &EventReader, number: u64) -> Result<bool, StoreError>
 pub(crate) enum LookBack {
     /// This is the event, or the beginning when there is none.
     Found(EventId),
-    /// Not yet. The look goes on from the event with this number.
+    /// Not yet. The look goes on from the last event up to this number.
     Further(u64),
 }
 
-/// Looks for the last event up to `number` that is one of `those`. An event that cannot be read is none of
-/// them. It takes a hundred steps at most, so that no question holds the store for long.
-pub(crate) fn look_back(
-    events: &EventReader,
-    mut number: u64,
-    those: impl Fn(&StoredEvent) -> bool,
-) -> Result<LookBack, StoreError> {
+/// Looks for the last event up to `number` that can be read. It passes over a hundred at most, so that no question holds the
+/// store for long.
+pub(crate) fn look_back(events: &EventReader, mut number: u64) -> Result<LookBack, StoreError> {
     for _ in 0..PAGE.get() {
-        let Some(before) = number.checked_sub(1) else {
-            return Ok(LookBack::Found(EventId::Beginning));
-        };
-        match events.after(before, NonZeroUsize::MIN) {
-            Ok(page) => {
-                if let Some(found) = page.events.first().filter(|stored| those(stored)) {
-                    return Ok(LookBack::Found(EventId::of(found)));
-                }
-            }
-            Err(StoreError::Unreadable { .. }) => {}
+        let sequence = match events.up_to(number) {
+            Ok(None) => return Ok(LookBack::Found(EventId::Beginning)),
+            Ok(Some(stored)) => return Ok(LookBack::Found(EventId::of(&stored))),
+            Err(StoreError::Unreadable { sequence, .. }) => sequence,
             Err(error) => return Err(error),
-        }
-        number = before;
+        };
+        number = sequence.saturating_sub(1);
     }
     Ok(LookBack::Further(number))
 }

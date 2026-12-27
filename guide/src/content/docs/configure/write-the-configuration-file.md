@@ -29,26 +29,96 @@ The file takes one BACnet/IP device and one fault rule. When the check accepts i
    target/debug/kelva-node --check node.toml
    ```
 
-The check reads the file and nothing else. It opens no network, sends nothing to a device and makes no
-store, so you can run it on a site that is working. It cannot see whether a device or a point is really
-there.
+The check opens no network, sends nothing to a device and changes nothing that is stored, so you can run it beside a node
+that is working. It cannot see whether a device or a point is really there.
+
+Beside the store it can leave two files, whose names end in `-wal` and `-shm`. The first is empty, and the second is only
+an index of it. The next start uses both. Do not delete files with these names yourself: when a node runs or was killed, the
+`-wal` file has what it stored last.
+
+Run the check on the machine that the node runs on, as the user that runs the node or as root. Beside the
+file it reads two things there:
+
+- **The time zone files of the machine.** Another machine can have other ones. A time zone that is accepted
+  there may be refused here.
+- **The store that `path` names,** to say [what a start would change](#see-what-a-start-would-change).
 
 | Exit code | Meaning | Printed on |
 | --- | --- | --- |
-| 0 | The file is accepted. The output shows each default that was applied. | Standard output |
-| 1 | The file is refused. Each line names one mistake, with its line and its key. | Standard error |
+| 0 | The file is accepted. The output shows each default that was applied, and what a start would change or why the check does not know. | Standard output |
+| 1 | The file is refused, or a start with it would be. For a refused file, each line names one mistake with its line and its key. | Standard error |
 | 2 | There was no file to check, or the command was wrong. | Standard error |
 
 A refused file prints lines such as these:
 
 ```text
-line 6, network.port: expected a whole number from 1 to 65535
-line 9, device.instance: it is missing, and it has no default
+line 9, network.port: expected a whole number from 1 to 65535
+line 12, device.instance: it is missing, and it has no default
 ```
 
 The number is the line of the mistake. For something that is missing, it is the line of its table.
 Entries of a list count from 0, so `points[2]` is the third point. Correct everything that is listed
 and check again, because some checks wait for others to pass.
+
+When the file `has no mistake, but a start with it would be refused`, the store cannot be used, or the file does not
+fit what the store has. The check then gives the cause and the advice that the log of the start would have. [When the node does not
+start](/configure/run-and-stop-the-node/#when-the-node-does-not-start) explains them.
+
+### See what a start would change
+
+After you have edited the file of a node, check it before you restart the node. The last lines of the output say
+what the start would do with the site:
+
+| Line | What it means |
+| --- | --- |
+| `A start would change this of the site` | One line follows for each change, as the log of the start will have it. After 100 lines, the rest is counted. Of a name and of a `device_fault_reason` it says only that they changed. |
+| `A start would change nothing of the site` | The site in the store is already as the file has it, and a start publishes nothing. |
+| `There is no store` | The first start makes the store and publishes the site. If its folder is missing, the line says so: make the folder first. If the path is a link to a disk that is missing, bring back the disk. |
+| `The store` … `has no site yet` | The first start with this version of the node publishes the site. But if this version has already run with the store, the store was emptied: do not start the node, and see [what to do](#when-the-store-is-empty-or-gone-and-its-log-is-not). |
+| `Not of the file: the site keeps its time zone` | The start would not use the `time_zone` of the file. [When the site keeps its time zone](/configure/run-and-stop-the-node/#when-the-site-keeps-its-time-zone) says why. |
+| `This check has not looked into the store` | The line gives the reason. Another user owns the store, its owner may not write to it, another program keeps it busy, or a program was killed while it changed the store. Nobody knows then what a start would change, or whether the store would refuse it. |
+| `The store` … `is empty, but the log beside it has` … `bytes`, or `is not there, but` | **Do not start the node.** Somebody has emptied, moved or deleted the file of the store, and its `-wal` file has what was stored last, or all of it. A start would begin with an empty store and lose what is in the `-wal` file. [What to do](#when-the-store-is-empty-or-gone-and-its-log-is-not) is below. |
+| `Nobody can say now whether a start is refused` | The node cannot use the time zone of the site, and the store did not say in time who has set it. Close every other program that has the store open, and check again before you restart the node. |
+
+**The check reads and compares only the site:** the network, the device, the points, the fault rule and the time zone. It
+does not say whether `[allow_list]`, `[level_table]` or `commands_per_minute` are others than at the last start. The same
+holds for `interface`, `port`, `path` and `address` of the node itself.
+
+A start can still fail for a reason that the check does not see:
+
+- **Damage elsewhere in the store,** such as in the journal or in the records of the commands. The check does not read them,
+  so it can end with 0 when the store is damaged. [When the store cannot be
+  used](/configure/run-and-stop-the-node/#when-the-store-cannot-be-used) says what to do then.
+- **The machine,** such as a full disk or a port that another program has.
+
+### Undo a change
+
+Keep the file of before each change, because the node gives you no file back. To undo a change after a start has published
+it, start the node with the old file. [What a start does with a changed
+file](/configure/run-and-stop-the-node/#what-a-start-does-with-a-changed-file) has the steps, and says what to do about the
+time zone.
+
+### When the store is empty or gone and its log is not
+
+The check does not open the store then, and leaves both files as they are.
+
+1. Do not start a node with this store.
+2. Copy the whole folder of the store, before anything else.
+3. If the store is **empty** and a node still runs with it, [stop the node](/configure/run-and-stop-the-node/#stop-the-node)
+   in the usual way and run the check again. The node can write the store back when it ends, but only if the `-wal` file has
+   all of it. After a restart of the node, that file mostly has a part.
+   - If the check now says what a start would change, or that it would change nothing, the store is back. Start the node.
+   - If it says that the store has no site yet, the log is gone too, and nothing of the old store is left. Do not start the
+     node, and go on with the next step.
+   - If it says the same as before, or that a start would be refused, go on with the next step.
+
+   If the store is **gone**, the node writes nothing back.
+4. If somebody has moved the store and the `-wal` file is still there, put back the file that was taken from beside this
+   very `-wal` file. Then run the check again.
+5. Otherwise [look at what is still on the equipment](/configure/run-and-stop-the-node/#when-the-store-cannot-be-used), and
+   release it on the device. Only then give the node a new `path`.
+
+**Never put an older copy of the store beside this `-wal` file.** The node would mix the two, and nothing would tell you.
 
 ## Confirm the command levels
 
@@ -71,6 +141,9 @@ numbers with care.
 
 ```toml
 # One supply fan on one BACnet/IP device. Replace every id and every address.
+
+[site]
+time_zone = "America/Chicago"
 
 [network]
 id = "nw_01ma8k2s96c396yncwwgem1j27"
@@ -119,7 +192,7 @@ stale_after_seconds = 60
 # The fan is commanded on and does not run, or runs without a command.
 [rule]
 library_id = "AHU-0039"
-program_key = "7d4867ad3252935cf34977b9ec4304ac5904c28a5f06fa9edcaa5a1d65e6a213"
+program_key = "482bacd889ba002194823cd71cc087b134d5fce31424534759a9ea2aebd798a2"
 equipment = "eq_01ma8k2src4dh1x3kv20nc5hm0"
 
 [[rule.inputs]]
@@ -162,7 +235,35 @@ a key that is not in these tables, which also catches a slip in a name. Put no p
 in the file.
 
 A file has at most 128 KiB, and a list at most 256 entries. Names and other texts for people have at most
-256 bytes, with at least one letter or digit.
+256 bytes, with at least one letter or digit, and something in them that people can see.
+
+The numbers of a `range` go from -9007199254740991 to 9007199254740991. Some controllers report a limit beyond
+that, such as 3.4e38, for a point that has none. Write the lowest and the highest value that the point can really
+have.
+
+### `[site]`
+
+You can leave out this table. The site then keeps the time zone that it has in the store, and a new site has UTC.
+
+| Field | Meaning | Limits |
+| --- | --- | --- |
+| `time_zone` | The time zone of the site. | An IANA name, such as `America/Chicago`, spelled exactly so. Default: the one that the site has, and `Etc/UTC` for a new site |
+
+The node never takes the time zone that the machine is set to. An old name such as `US/Central` is accepted and
+stays as you wrote it. These name no place and are refused: `right/...`, `posix/...`, `posixrules`,
+`localtime` and `Factory`.
+
+The rules of the time zones come from the operating system or from the copy that is a part of the node. At
+each start the node takes the newer one. A copy of the operating system that does not say its release counts
+as older, so the node never uses it.
+
+The node takes its own copy for every zone when both are the same release, or when the operating system has no
+usable file for the zone of your site. A name that the copy in use does not have is refused, and the check says
+which copy that is.
+
+Governments change these rules at short notice. After you update the time zone data of the operating system,
+restart the node, because it chooses only at a start. The log then says which copy and which release it uses,
+and [why](/configure/run-and-stop-the-node/#why-the-node-uses-that-time-zone-data).
 
 ### `[network]`
 
@@ -184,6 +285,14 @@ A file has at most 128 KiB, and a list at most 256 entries. Names and other text
 The interface, the broadcast and the device need three different addresses. For a simulated device on the
 same machine, all three can be loopback addresses, such as `127.0.0.1`. The device then needs another port
 than the node, or another address. Loopback addresses and others do not go together.
+
+The node reads a device on a real network, and writes nothing to it. It writes only to a device whose address is on
+loopback, and no setting changes that. A command to any other device is refused with `not_on_loopback`.
+
+[Stop the node](/configure/run-and-stop-the-node/) before you give a device another address, and see that nothing is
+left on it. The node cannot release a value on a device that is no longer on loopback. It names each one in the log
+when it starts, and releases it once the file has the loopback address again. If the device stays elsewhere, release the
+value on the device yourself. The log goes on naming it.
 
 ### `[[points]]`
 
@@ -223,6 +332,13 @@ missed read would make a point stale.
 | `program_key` | The exact program of that rule. If yours is another one, the check prints the right key. | 64 characters |
 | `equipment` | The id of the equipment that the rule watches. | Prefix `eq` |
 
+A file written for Kelva v0.1 has the key of an older program, and the check refuses it. Copy the key that
+the check prints into `program_key`, and check the file again.
+
+Each new answer of the rule becomes one entry of the
+[journal](/configure/run-and-stop-the-node/#what-the-store-keeps-of-each-start-and-stop). The check refuses a
+rule whose longest possible entry would not fit there. No rule of the library is that large.
+
 ### `[[rule.inputs]]`
 
 One table for each input of the rule. Each input has one point of its own.
@@ -256,5 +372,14 @@ equipment. A device uses 6 itself, and a write that names no priority lands at 1
 | --- | --- | --- |
 | `points` | The ids of the points that may be commanded. | Each point once, and none on an input object or with the kind `text`. It may be empty |
 | `path` | The file in which the node keeps its data. | An absolute path |
-| `address` | The IP address and TCP port of the API. | An address of this machine alone, such as `127.0.0.1` or `[::1]`, with a port from 1 to 65535 |
+| `address` | The IP address and TCP port of the API. | An address of this machine alone, such as `127.0.0.1` or `[::1]`, with a port from 0 to 65535. 0 takes [any free port](#any-free-port) |
 | `commands_per_minute` | How many commands the API takes in a minute, from all callers together. A release never counts. | 1 to 600. Default: 30 |
+
+#### Any free port
+
+With port 0, as in `127.0.0.1:0`, the operating system gives the API a free port at each start. That is useful when
+another program starts the node, such as a test, or when several nodes run on one machine. No two of them get the same
+port. The program reads the address from the line [`the API listens`](/configure/run-and-stop-the-node/#read-the-log)
+in the log.
+
+Write a port of your choice for a node that people use. With port 0 its address changes at each start.

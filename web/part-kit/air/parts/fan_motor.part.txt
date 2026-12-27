@@ -1,0 +1,43 @@
+partdown 2
+part "Fan motor" {
+  // A finned motor with its shaft on the X axis. The shaft end points to -X, to the wheel.
+  material "Cast aluminum" (density: 0.0027 g/mm3)
+  color "#566879"
+  bought
+  // Cooling fins stand straight out on the sides, top and bottom, as they are cast.
+  sketch plan on yz(480) { body = circle(d: 222) + spin(rect(24, 4, center: [120, 0]), count: 28) }
+  body = extrude(plan, 226)
+  sketch front_plan on yz(454) { bell = circle(d: 246) }
+  front_bell = extrude(front_plan, 30)
+  front_edge = chamfer(edges(front_bell.start, front_bell.sides), 9)
+  sketch boss_plan on yz(442) { boss = circle(d: 96) }
+  front_boss = extrude(boss_plan, 16)
+  sketch bolt_plan on yz(449) { bolts = repeat(ngon(6, across: 13), at: ring(center: [0, 0], d: 200, count: 4, start: 45 deg)) }
+  bolts = extrude(bolt_plan, 10)
+  sketch shaft_plan on yz(410) { shaft = circle(d: 42) }
+  shaft = extrude(shaft_plan, 60)
+  // The cowl over the cooling fan, with the slots it draws air through.
+  sketch cowl_plan on yz(698) { cowl = circle(d: 256) }
+  cowl = extrude(cowl_plan, 86)
+  cowl_edge = chamfer(edges(cowl.end, cowl.sides), 16)
+  sketch slot_plan on cowl.end { slots = spin(rect(56, 11, center: [66, 0]), count: 12) }
+  slots = cut(slot_plan, depth: 7)
+  // Terminal box with its lid, two glands and a rating plate beside it.
+  sketch box_plan on xy(100) { box = rect(120, 112, center: [592, 0], corner: 8) }
+  terminal_box = extrude(box_plan, 72)
+  sketch lid_plan on xy(168) { lid = rect(134, 126, center: [592, 0], corner: 12) }
+  lid = extrude(lid_plan, 12)
+  sketch screw_plan on xy(179) { screws = repeat(ngon(6, across: 11), at: grid(center: [592, 0], count: [2, 2], step: [106, 98])) }
+  screws = extrude(screw_plan, 5)
+  sketch gland_plan on xz(54) { glands = repeat(ngon(8, across: 30), at: [[568, 136], [616, 136]]) }
+  glands = extrude(gland_plan, 26)
+  // Lifting eye.
+  eye = tube(along: [[502, -20, 116], [502, -20, 156], [502, 20, 156], [502, 20, 116]], d: 11, bend: 18)
+  // Feet stand on z = -160.
+  sketch feet_plan on xy(-160) { feet = rect(210, 46, center: [595, 98], corner: 6) + rect(210, 46, center: [595, -98], corner: 6) }
+  feet = extrude(feet_plan, 15)
+  sketch web_plan on xy(-150) { webs = repeat(rect(14, 40), at: [[520, 86], [595, 86], [670, 86], [520, -86], [595, -86], [670, -86]]) }
+  webs = extrude(web_plan, 84)
+  sketch foot_bolt_plan on xy(-147) { foot_bolts = repeat(ngon(6, across: 19), at: [[556, 106], [634, 106], [556, -106], [634, -106]]) }
+  foot_bolts = extrude(foot_bolt_plan, 13)
+}

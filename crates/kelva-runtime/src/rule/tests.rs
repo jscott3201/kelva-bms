@@ -2,10 +2,16 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod counted_starts;
+mod measures;
+pub(crate) mod other_bundles;
+mod restored;
+
 use serde_json::json;
 
 use super::*;
-use crate::made_up_rule::{self, CARD, DESCRIPTIONS, VECTORS, graph, load};
+use crate::instance::Instance;
+use crate::tests::made_up_rule::{self, CARD, DESCRIPTIONS, Table, VECTORS, graph, load};
 
 #[test]
 fn the_engine_builds_the_very_program_that_the_card_was_verified_for() {
@@ -56,6 +62,25 @@ fn severity_and_timers_are_those_of_the_card_that_is_loaded() {
         let rule = load(&graph(), VECTORS, &card, DESCRIPTIONS).unwrap();
         assert_eq!(rule.severity(), severity);
     }
+}
+
+#[test]
+fn a_rule_says_the_names_and_the_kinds_of_the_outputs_that_its_frames_have() {
+    let table = Table::new();
+    table.take(2.0, None);
+    let mut instance = Instance::start_due(table.bound(), table.now());
+    let frame = instance.step(|| table.reads(), &table.latest).unwrap();
+    let given = { frame.outputs.iter() }.map(|output| (&*output.name, output.value.kind()));
+    let mut given: Vec<_> = given.collect();
+    assert_eq!(made_up_rule::rule().outputs().collect::<Vec<_>>(), given);
+    // Not all of them are of one kind.
+    given.sort_by_key(|(name, _)| *name);
+    let expected = [
+        ("yFault", Kind::Boolean),
+        ("yRatio", Kind::Number),
+        ("yTime", Kind::Number),
+    ];
+    assert_eq!(given, expected);
 }
 
 #[test]
@@ -135,7 +160,14 @@ fn a_program_that_the_engine_refuses_gives_its_reason_and_no_panic() {
         assert!(refused.source().is_some());
     }
     let cut_off = &graph().to_string().into_bytes()[..500];
-    let refused = FaultRule::from_parts("CUT-OFF", cut_off, VECTORS.as_bytes(), CARD, DESCRIPTIONS);
+    let refused = FaultRule::from_parts(
+        "CUT-OFF",
+        cut_off,
+        VECTORS.as_bytes(),
+        CARD,
+        DESCRIPTIONS,
+        RestartClass::DelayAndWindow,
+    );
     assert!(matches!(refused, Err(RuleError::Program(_))), "{refused:?}");
 }
 
@@ -176,9 +208,35 @@ fn every_error_says_what_is_wrong_in_words() {
         (RuleError::NoFaultOutput, "yFault"),
         (RuleError::NoKnownSpan("mean".into()), "mean"),
         (RuleError::NoSuchPeriod(4.0), "4 s"),
+        (RuleError::Cadence("too short".into()), "cadence"),
         (RuleError::Card("it is blank".into()), "it is blank"),
         (RuleError::CardDisagrees("proof_time".into()), "proof_time"),
     ] {
         assert!(error.to_string().contains(words), "{error}");
     }
+}
+
+#[test]
+fn a_rule_whose_period_has_no_cadence_is_refused_with_the_engines_reason() {
+    // The host runs no such period. This is what holds if it ever takes one that the engine does not.
+    let admit = |seconds| {
+        let (graph, period) = (graph().to_string(), Period::of_seconds(seconds));
+        let class = RestartClass::DelayAndWindow;
+        FaultRule::at_period(
+            "MADE-UP",
+            graph.as_bytes(),
+            period,
+            CARD,
+            DESCRIPTIONS,
+            class,
+        )
+    };
+    assert_eq!(admit(5).unwrap().period().seconds(), 5);
+    let refused = admit(0).unwrap_err();
+    assert!(matches!(refused, RuleError::Cadence(_)), "{refused:?}");
+    let reason = refused.source().unwrap().to_string();
+    assert_eq!(
+        reason,
+        "the period is not above zero and within the frame-time limit"
+    );
 }

@@ -1,0 +1,11 @@
+partdown 2
+part "Gas burner" {
+  // One burner. It mixes gas and air in its throat and fires into the tube behind it, toward +Y. The section places it five times.
+  material "Aluminized steel" (density: 0.00785 g/mm3)
+  color "#b9c3ca"
+  sketch throat_plan on xy { throat = polygon([[10, -592], [23, -592], [23, -586], [16, -566], [16, -520], [22, -500], [22, -462], [17, -462], [17, -498], [11, -518], [11, -568], [10, -580]]) }
+  throat = revolve(throat_plan, axis: y)
+  // The collar that joins it to its neighbours, for the flame to run across.
+  sketch wing_plan on xz(482) { wing = rect(60, 16, corner: 3) - circle(d: 36) }
+  wing = extrude(wing_plan, 10)
+}

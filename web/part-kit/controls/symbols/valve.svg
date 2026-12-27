@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 120" width="80" height="120" role="img">
+  <title>Control valve</title>
+  <desc>A threaded control valve from the side with its actuator on top. The window on the actuator fills to the measured position.</desc>
+  <g data-piece="valve_body">
+    <rect class="tone-brass part-line" x="35" y="56" width="10" height="14" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <rect class="tone-brass part-line" x="28" y="58" width="24" height="4" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-brass part-line" d="M31 66L49 66L51 68L51 74L29 74L29 68Z" stroke-linejoin="round" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M36 66V74M44 66V74" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <path class="tone-brass part-line" d="M19 80Q26 80 29 77Q34 73.5 40 73.5Q46 73.5 51 77Q54 80 61 80V108Q54 108 51 111Q46 114.5 40 114.5Q34 114.5 29 111Q26 108 19 108Z" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M30 78Q26 94 30 110M50 78Q54 94 50 110" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <path class="tone-brass part-line" d="M5 76H19V112H5ZM61 76H75V112H61Z" stroke-linejoin="round" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M5 85H19M5 103H19M61 85H75M61 103H75" fill="none" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-brass part-line" x="1.5" y="79" width="3.8" height="30" rx="0.8" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-brass part-line" x="74.7" y="79" width="3.8" height="30" rx="0.8" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+  </g>
+  <g data-piece="valve_actuator">
+    <rect class="tone-dark part-line" x="24" y="52" width="32" height="6" rx="1.5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-dark part-line" d="M15 40H65Q68 40 68 43V49Q68 53 64 53H16Q12 53 12 49V43Q12 40 15 40Z" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="tone-dark part-line" d="M15 40V16Q15 10 21 10H59Q65 10 65 16V40Z" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M18 37V17Q18 13 22 13H58Q62 13 62 17V37" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-motor part-line" x="29" y="7" width="22" height="3.4" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-motor part-line" x="33" y="2" width="14" height="5.4" rx="1.5" fill="#74879a" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-motor part-line" x="68" y="44" width="6" height="6" rx="1" fill="#74879a" stroke="#5b6b7a" stroke-width="1"/>
+    <circle class="tone-bare" cx="20.8" cy="34.5" r="1.2" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="59.2" cy="34.5" r="1.2" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="20.8" cy="16.5" r="1.2" fill="#e9edf0"/>
+    <circle class="tone-bare" cx="59.2" cy="16.5" r="1.2" fill="#e9edf0"/>
+    <rect class="tone-light part-line" x="27" y="15.5" width="26" height="23" rx="1.5" fill="#f7f9fa" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="part-gauge" data-fill="up" x="29" y="17" width="22" height="20" fill="#2f74b5" fill-opacity="0"/>
+    <path class="part-line" d="M27 22H31M27 27H33M27 32H31M53 22H49M53 27H47M53 32H49" fill="none" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+</svg>

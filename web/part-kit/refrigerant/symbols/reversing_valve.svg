@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 120" width="130" height="120" role="img">
+  <title>Reversing valve</title>
+  <desc>The valve that swaps the two coils of a heat pump. Hot gas comes in at the top. Below, the two coils are on the outside and the compressor's suction is in the middle. The coil in front moves it.</desc>
+  <g data-piece="reversing_valve_pipes">
+    <path class="part-line" d="M65 48V8" fill="none" stroke="#5b6b7a" stroke-width="12.9" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M65 48V8" fill="none" stroke="#c98a62" stroke-width="10.5" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-copper part-line" x="58" y="3" width="14" height="13" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M43 62V108" fill="none" stroke="#5b6b7a" stroke-width="13.9" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M43 62V108" fill="none" stroke="#c98a62" stroke-width="11.5" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-copper part-line" x="35.4" y="102" width="15.2" height="13" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M65 62V108" fill="none" stroke="#5b6b7a" stroke-width="13.9" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M65 62V108" fill="none" stroke="#c98a62" stroke-width="11.5" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-copper part-line" x="57.4" y="102" width="15.2" height="13" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M87 62V108" fill="none" stroke="#5b6b7a" stroke-width="13.9" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M87 62V108" fill="none" stroke="#c98a62" stroke-width="11.5" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-copper part-line" x="79.4" y="102" width="15.2" height="13" rx="1.2" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.2"/>
+  </g>
+  <g data-piece="reversing_valve_body">
+    <rect class="tone-brass part-line" x="57.5" y="40" width="15" height="7" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-brass part-line" x="35" y="63" width="16" height="7" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-brass part-line" x="57" y="63" width="16" height="7" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-brass part-line" x="79" y="63" width="16" height="7" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-brass part-line" d="M24 43H106L113 45Q117 47 117 52V58Q117 63 113 65L106 67H24L17 65Q13 63 13 58V52Q13 47 17 45Z" stroke-linejoin="round" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.5"/>
+    <path class="part-line" d="M27 43V67M103 43V67M20 45V65M110 45V65" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-brass part-line" x="24" y="41.8" width="3.6" height="26.4" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-brass part-line" x="102.4" y="41.8" width="3.6" height="26.4" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1"/>
+  </g>
+  <g data-piece="reversing_valve_pipes">
+    <path class="part-line" d="M56 58V72Q56 76 52 76H11Q6 76 6 71V59Q6 55 10 55H14" fill="none" stroke="#5b6b7a" stroke-width="4" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M56 58V72Q56 76 52 76H11Q6 76 6 71V59Q6 55 10 55H14" fill="none" stroke="#c98a62" stroke-width="2.1"/>
+    <path class="part-line" d="M77 58V70Q77 74 81 74H119Q124 74 124 69V59Q124 55 120 55H116" fill="none" stroke="#5b6b7a" stroke-width="4" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M77 58V70Q77 74 81 74H119Q124 74 124 69V59Q124 55 120 55H116" fill="none" stroke="#c98a62" stroke-width="2.1"/>
+    <path class="part-line" d="M70 50V32Q70 28 66 28H62" fill="none" stroke="#5b6b7a" stroke-width="4" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M70 50V32Q70 28 66 28H62" fill="none" stroke="#c98a62" stroke-width="2.1"/>
+    <path class="part-line" d="M66 58V82" fill="none" stroke="#5b6b7a" stroke-width="4" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M66 58V82" fill="none" stroke="#c98a62" stroke-width="2.1"/>
+  </g>
+  <g data-piece="reversing_valve_body">
+    <rect class="tone-brass part-line" x="68" y="57" width="14" height="5" rx="0.8" fill="#d2ae62" stroke="#5b6b7a" stroke-width="0.9"/>
+    <rect class="tone-brass part-line" x="50" y="48.5" width="34" height="9" rx="2" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-brass part-line" x="82.5" y="47.4" width="5.4" height="11.2" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+  </g>
+  <g data-piece="reversing_valve_coil">
+    <rect class="tone-dark part-line" x="24" y="40" width="28" height="26" rx="1.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.3"/>
+    <rect class="tone-dark part-line" x="28" y="44" width="20" height="18" rx="3" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <path class="part-line" d="M32 44V62M36 44V62M40 44V62M44 44V62" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <rect class="tone-dark part-line" x="20.5" y="49" width="4" height="8" rx="0.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="1"/>
+    <rect class="tone-dark part-line" x="31" y="31.5" width="13" height="9" rx="1.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <circle class="tone-dark part-line" cx="37.5" cy="36" r="2.6" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+</svg>

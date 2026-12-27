@@ -1,0 +1,232 @@
+{
+  "licence": "MIT OR Apache-2.0",
+  "symbols_drawn_by": "design lead",
+  "limits": {
+    "stray_mm": 2,
+    "stray_share": 0.004,
+    "piece_triangles": 3000,
+    "kit_triangles": 60000,
+    "kit_kb": 300
+  },
+  "pieces": {
+    "damper_frame": {
+      "source": "damper_frame",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [154, 1012, 1000]
+    },
+    "damper_blade": {
+      "source": "damper_blade",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [158, 1028, 26],
+      "moves": {
+        "turns": "y"
+      }
+    },
+    "damper_actuator": {
+      "source": "damper_actuator",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [92, 104, 250]
+    },
+    "small_damper_actuator": {
+      "source": "damper_actuator",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [92, 104, 184],
+      "sizes": {
+        "tall": 134
+      }
+    },
+    "round_inlet": {
+      "source": "round_inlet",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [344, 302, 302]
+    },
+    "round_blade": {
+      "source": "round_blade",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [240, 312, 24],
+      "moves": {
+        "turns": "y"
+      }
+    },
+    "flow_cross": {
+      "source": "flow_cross",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [48, 242, 276]
+    },
+    "filter_frame": {
+      "source": "filter_frame",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [136, 1000, 1100]
+    },
+    "filter_media": {
+      "source": "filter_media",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [92, 482, 532]
+    },
+    "coil_frame": {
+      "source": "coil_frame",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [100, 860, 1100]
+    },
+    "coil_fins": {
+      "source": "coil_fins",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [76, 822, 1072],
+      "bodies": 54
+    },
+    "coil_headers": {
+      "source": "coil_headers",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [115, 179, 1078],
+      "bodies": 2
+    },
+    "coil_circuit": {
+      "source": "coil_circuit",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [68, 978, 166]
+    },
+    "deep_coil_frame": {
+      "source": "coil_frame",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [200, 860, 1100],
+      "sizes": {
+        "thick": 200
+      }
+    },
+    "deep_coil_fins": {
+      "source": "coil_fins",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [176, 822, 1072],
+      "sizes": {
+        "thick": 200
+      },
+      "bodies": 54
+    },
+    "deep_coil_headers": {
+      "source": "coil_headers",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [215, 179, 1078],
+      "sizes": {
+        "thick": 200
+      },
+      "bodies": 2
+    },
+    "deep_coil_circuit": {
+      "source": "deep_coil_circuit",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [168, 978, 166]
+    },
+    "drain_pan": {
+      "source": "drain_pan",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [364, 1069, 61]
+    },
+    "electric_heater_frame": {
+      "source": "electric_heater_frame",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [204, 1000, 1100]
+    },
+    "electric_heater_wire": {
+      "source": "electric_heater_wire",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [30, 842, 67]
+    },
+    "fan_wall": {
+      "source": "fan_wall",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [207, 1000, 1100]
+    },
+    "fan_wheel": {
+      "source": "fan_wheel",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [254, 658, 658],
+      "moves": {
+        "turns": "x"
+      }
+    },
+    "fan_motor": {
+      "source": "fan_motor",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [374, 264, 344]
+    },
+    "fan_stand": {
+      "source": "fan_stand",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [562, 328, 390]
+    },
+    "blower_housing": {
+      "source": "blower_housing",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [397, 350, 392]
+    },
+    "blower_wheel": {
+      "source": "blower_wheel",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [244, 236, 244],
+      "moves": {
+        "turns": "y"
+      }
+    },
+    "blower_motor": {
+      "source": "blower_motor",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [214, 174, 244]
+    },
+    "exhaust_curb": {
+      "source": "exhaust_curb",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [770, 770, 388]
+    },
+    "exhaust_screen": {
+      "source": "exhaust_screen",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [625, 625, 146],
+      "bodies": 35
+    },
+    "exhaust_wheel": {
+      "source": "exhaust_wheel",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [432, 432, 154],
+      "moves": {
+        "turns": "z"
+      }
+    },
+    "exhaust_motor": {
+      "source": "exhaust_motor",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [206, 224, 208]
+    },
+    "exhaust_hood": {
+      "source": "exhaust_hood",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [826, 818, 360]
+    },
+    "heat_wheel": {
+      "source": "heat_wheel",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [240, 920, 920],
+      "moves": {
+        "turns": "x"
+      }
+    },
+    "heat_wheel_media": {
+      "source": "heat_wheel_media",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [176, 900, 900],
+      "moves": {
+        "turns": "x"
+      }
+    },
+    "heat_wheel_frame": {
+      "source": "heat_wheel_frame",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [448, 1000, 1100]
+    },
+    "plate_exchanger": {
+      "source": "plate_exchanger",
+      "drawn_by": "design lead, with 3D Builds",
+      "size_mm": [905, 972, 905],
+      "bodies": 47
+    }
+  }
+}

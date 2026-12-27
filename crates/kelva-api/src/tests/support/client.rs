@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
 use axum::response::Response;
@@ -101,6 +101,11 @@ impl Api {
 
     pub async fn until_all_connections_ended(&mut self) {
         self.connections.all_ended().await;
+    }
+
+    /// Ends every connection now, also one whose task has not begun.
+    pub async fn cut(&mut self) {
+        self.connections.cut().await;
     }
 
     /// Ends what brings news to the streams, as a panic in it would.
@@ -220,7 +225,8 @@ pub fn without_chunks(mut bytes: &[u8]) -> Vec<u8> {
     whole
 }
 
-/// The operations of the node, and one that reads and one that changes something, which both panic.
+/// The operations of the node, one that reads and one that changes something, which both panic, and one that blocks its
+/// thread for as long as a test holds [`BLOCKS`].
 pub fn operations() -> Vec<Operation> {
     let mut all = OPERATIONS.to_vec();
     for (method, effect) in [(Method::Get, Effect::Read), (Method::Post, Effect::Change)] {
@@ -234,11 +240,26 @@ pub fn operations() -> Vec<Operation> {
             ..OPERATIONS[0]
         });
     }
+    all.push(Operation {
+        name: "tests.block",
+        path: "/api/v0/tests/block",
+        parameters: &[],
+        route: |method| on(method, blocks),
+        ..OPERATIONS[0]
+    });
     all
 }
 
 async fn panics() -> Response {
     panic!("this is what the test is about")
+}
+
+/// Only one test holds it.
+pub static BLOCKS: Mutex<()> = Mutex::new(());
+
+async fn blocks() -> Response {
+    drop(BLOCKS.lock());
+    Response::default()
 }
 
 /// A stream as a client reads it.
@@ -267,15 +288,16 @@ impl<Io: AsyncRead + AsyncWrite + Unpin> Follower<Io> {
     /// Asks for the stream and reads the head of the answer.
     pub async fn new(connection: Io, host: &str, last_id: Option<&str>) -> Self {
         let last = last_id.map(|id| format!("Last-Event-ID: {id}\r\n"));
-        let lines = format!("Host: {host}\r\n{}", last.unwrap_or_default());
-        let mut follower = Self::ask(connection, lines.as_bytes()).await;
+        let last = last.unwrap_or_default();
+        let request = format!("GET /api/v0/stream HTTP/1.1\r\nHost: {host}\r\n{last}\r\n");
+        let mut follower = Self::ask(connection, request.as_bytes()).await;
         follower.last_id = last_id.map(str::to_owned);
         follower
     }
 
-    async fn ask(mut connection: Io, lines: &[u8]) -> Self {
-        let request = [b"GET /api/v0/stream HTTP/1.1\r\n", lines, b"\r\n"].concat();
-        connection.write_all(&request).await.unwrap();
+    /// Sends this request for the stream and reads the head of the answer.
+    pub async fn ask(mut connection: Io, request: &[u8]) -> Self {
+        connection.write_all(request).await.unwrap();
         let mut follower = Self {
             connection,
             bytes: Vec::new(),
@@ -383,8 +405,8 @@ impl Follower {
 
     /// Asks with these header lines beside `Host`.
     pub async fn with_lines(connection: DuplexStream, lines: &[u8]) -> Self {
-        let host = format!("Host: localhost:{PORT}\r\n");
-        Self::ask(connection, &[host.as_bytes(), lines].concat()).await
+        let head = format!("GET /api/v0/stream HTTP/1.1\r\nHost: localhost:{PORT}\r\n");
+        Self::ask(connection, &[head.as_bytes(), lines, b"\r\n"].concat()).await
     }
 }
 
@@ -399,7 +421,7 @@ impl fmt::Display for Said {
 
 /// A stream without a connection between, to see each thing in the moment in which the stream says it.
 pub struct Tap {
-    words: Receiver<Bytes>,
+    pub words: Receiver<Bytes>,
     waiting: VecDeque<Said>,
 }
 

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 170" width="130" height="170" role="img">
+  <title>Water pressure difference sensor</title>
+  <desc>A sensor for the pressure difference between two water pipes. Below its housing is a block with three valves, and two copper tubes lead to the pipes.</desc>
+  <g data-piece="water_pressure_tubes">
+    <path class="part-line" d="M45 106V122Q45 127 40 127H30Q25 127 25 132V154" fill="none" stroke="#5b6b7a" stroke-width="7.4" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M45 106V122Q45 127 40 127H30Q25 127 25 132V154" fill="none" stroke="#c98a62" stroke-width="5" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-copper part-line" x="18.6" y="152" width="12.8" height="12" rx="1" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M22.8 152V164M27.2 152V164" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+    <path class="part-line" d="M85 106V122Q85 127 90 127H100Q105 127 105 132V154" fill="none" stroke="#5b6b7a" stroke-width="7.4" stroke-linejoin="round"/>
+    <path class="tone-copper part-pipe" d="M85 106V122Q85 127 90 127H100Q105 127 105 132V154" fill="none" stroke="#c98a62" stroke-width="5" stroke-linejoin="round" stroke-linecap="butt"/>
+    <rect class="tone-copper part-line" x="98.6" y="152" width="12.8" height="12" rx="1" fill="#c98a62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <path class="part-line" d="M102.8 152V164M107.2 152V164" fill="none" stroke="#5b6b7a" stroke-width="0.7"/>
+  </g>
+  <g data-piece="water_pressure_valves">
+    <rect class="tone-brass part-line" x="30" y="82" width="70" height="18" rx="1.6" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.4"/>
+    <rect class="tone-brass part-line" x="39" y="99.6" width="12" height="8" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <rect class="tone-brass part-line" x="79" y="99.6" width="12" height="8" rx="1" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.1"/>
+    <path class="tone-brass part-line" d="M50.4 91L46.7 97.41L39.3 97.41L35.6 91L39.3 84.59L46.7 84.59Z" stroke-linejoin="round" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-brass part-line" cx="43" cy="91" r="3.8" fill="#d2ae62" stroke="#5b6b7a" stroke-width="0.8"/>
+    <path class="tone-brass part-line" d="M72.4 91L68.7 97.41L61.3 97.41L57.6 91L61.3 84.59L68.7 84.59Z" stroke-linejoin="round" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-brass part-line" cx="65" cy="91" r="3.8" fill="#d2ae62" stroke="#5b6b7a" stroke-width="0.8"/>
+    <path class="tone-brass part-line" d="M94.4 91L90.7 97.41L83.3 97.41L79.6 91L83.3 84.59L90.7 84.59Z" stroke-linejoin="round" fill="#d2ae62" stroke="#5b6b7a" stroke-width="1.2"/>
+    <circle class="tone-brass part-line" cx="87" cy="91" r="3.8" fill="#d2ae62" stroke="#5b6b7a" stroke-width="0.8"/>
+  </g>
+  <g data-piece="water_pressure_sensor">
+    <rect class="tone-dark part-line" x="16" y="4" width="98" height="58" rx="3" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.3"/>
+    <circle class="tone-bare part-line" cx="22" cy="33" r="2.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.8"/>
+    <circle class="tone-bare part-line" cx="108" cy="33" r="2.2" fill="#e9edf0" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-dark part-line" x="43" y="58" width="44" height="24" rx="2" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.3"/>
+    <path class="part-line" d="M49 58V82M81 58V82" fill="none" stroke="#5b6b7a" stroke-width="0.8"/>
+    <rect class="tone-dark part-line" x="28" y="7" width="74" height="52" rx="5" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.4"/>
+    <rect class="tone-dark part-line" x="37" y="14" width="56" height="24" rx="1.8" fill="#4a5661" stroke="#5b6b7a" stroke-width="1.1"/>
+    <circle class="tone-dark part-line" cx="51" cy="48" r="2.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-dark part-line" cx="65" cy="48" r="2.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+    <circle class="tone-dark part-line" cx="79" cy="48" r="2.4" fill="#4a5661" stroke="#5b6b7a" stroke-width="0.9"/>
+  </g>
+</svg>

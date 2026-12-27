@@ -1,0 +1,21 @@
+partdown 2
+part "Round inlet" {
+  // The round collar of a terminal unit. Air enters along X; the blade turns about Y through the origin.
+  // why: the real collar is closed. A window is cut in its upper near side, so that the blade and the flow pickup can be seen.
+  material "1018 steel"
+  color "#a9b4bc"
+  param across: length = 250 in 100..400 "Inside diameter"
+  let r = across / 2
+  // Collar with a raised bead that a flexible duct is strapped behind, and the flange that is screwed to the unit.
+  sketch wall_plan on xz { wall = polygon([[-230, r], [-206, r], [-200, r + 7], [-190, r + 7], [-184, r], [110, r], [110, r + 26], [114, r + 26], [114, r - 3], [-230, r - 3]]) }
+  collar = revolve(wall_plan, axis: x)
+  sketch window_plan on yz(88) { window = polygon([[0, 0], [-300, 86], [-300, 300], [-42, 300]]) }
+  window = cut(window_plan, depth: 266)
+  sketch near_plan on xz(r - 4) { seat = circle(d: 34) }
+  near_bearing = extrude(near_plan, 22)
+  sketch far_plan on xz(-r - 18) { seat = circle(d: 34) }
+  far_bearing = extrude(far_plan, 22)
+  // Screws in the flange.
+  sketch screw_plan on yz(105) { screws = repeat(ngon(6, across: 10), at: ring(center: [0, 0], d: across + 30, count: 8, start: 22.5 deg)) }
+  screws = extrude(screw_plan, 7)
+}

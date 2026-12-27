@@ -1,0 +1,485 @@
+{
+  "kit": "9807265df24e3e26ee918b6b5d441e5a1f68dacf2e8c7f17d04f91925493fefe",
+  "tool": {
+    "name": "3D Builds command line",
+    "sha256": "6c43510c525fbbec6264faab872fbe1518d652451ae888f4a99a0d426fcc42f8",
+    "taken": "2026-12-23"
+  },
+  "licence": "MIT OR Apache-2.0",
+  "files": {
+    "parts.json": "7eef57877d207775",
+    "pieces.json": "a12e52aecd6660aa",
+    "tool.json": "9d21c87ef9c398d4"
+  },
+  "symbols": {
+    "compressor": {
+      "drawn_by": "design lead",
+      "digest": "9e3fb3680d86fdbd"
+    },
+    "dx_coil": {
+      "drawn_by": "design lead",
+      "digest": "918124469f153769"
+    },
+    "expansion_valve": {
+      "drawn_by": "design lead",
+      "digest": "ffd655f667248449"
+    },
+    "gas_heat": {
+      "drawn_by": "design lead",
+      "digest": "ff905020257691c6"
+    },
+    "outdoor_coil": {
+      "drawn_by": "design lead",
+      "digest": "36f27715cbcdbc88"
+    },
+    "outdoor_fan": {
+      "drawn_by": "design lead",
+      "digest": "455364fe39d1fd15"
+    },
+    "pipe_temperature_sensor": {
+      "drawn_by": "design lead",
+      "digest": "1dfdafefc398b73d"
+    },
+    "refrigerant_pressure_sensor": {
+      "drawn_by": "design lead",
+      "digest": "a6d86258084dbfed"
+    },
+    "reversing_valve": {
+      "drawn_by": "design lead",
+      "digest": "1092392747ab4253"
+    }
+  },
+  "pieces": {
+    "compressor_foot": {
+      "source": "compressor_foot",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "8282d28315982b16",
+      "export": "a69427265ebabb85",
+      "step": "28d92ba1a0535cc9",
+      "size_mm": [48, 48, 42],
+      "triangles": 496,
+      "drawn_triangles": 1588,
+      "off_mm": 0.26
+    },
+    "compressor_ports": {
+      "source": "compressor_ports",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "1ba94697cc8469ae",
+      "export": "41eeafb281b09a45",
+      "step": "ab4a4fdd0e3661ab",
+      "size_mm": [320, 42, 255],
+      "triangles": 1480,
+      "drawn_triangles": 28970,
+      "off_mm": 0.63
+    },
+    "compressor_scroll": {
+      "source": "compressor_scroll",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "0b28e9154a41f53c",
+      "export": "d37401abf75d9021",
+      "step": "0b4eec2e85fd155c",
+      "size_mm": [181.9, 148.6, 114],
+      "triangles": 1336,
+      "drawn_triangles": 3934,
+      "off_mm": 0.74
+    },
+    "compressor_shaft": {
+      "source": "compressor_shaft",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "7809c6616d81d2a2",
+      "export": "fe8064a2da3152c1",
+      "step": "93899358dc5f7dbc",
+      "size_mm": [97.9, 98, 262],
+      "triangles": 1068,
+      "drawn_triangles": 8814,
+      "off_mm": 0.49,
+      "centre_mm": [0, 0, 204.63]
+    },
+    "compressor_shell": {
+      "source": "compressor_shell",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "642fe9d87c1f3b70",
+      "export": "8ba1969d9f81e89f",
+      "step": "2911b8e67b66a779",
+      "size_mm": [260.9, 227.9, 448],
+      "triangles": 2598,
+      "drawn_triangles": 13064,
+      "off_mm": 1.39
+    },
+    "compressor_stator": {
+      "source": "compressor_stator",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "201dc4f04345714f",
+      "export": "abb5b874bce67360",
+      "step": "53a525392d5bb126",
+      "size_mm": [182, 148.7, 112],
+      "triangles": 2062,
+      "drawn_triangles": 9976,
+      "off_mm": 0.84
+    },
+    "compressor_windings": {
+      "source": "compressor_windings",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "61e5d4e188597182",
+      "export": "ffbb0ea9918b7445",
+      "step": "2310fab24c98ac32",
+      "size_mm": [170, 138.9, 180],
+      "triangles": 888,
+      "drawn_triangles": 4598,
+      "off_mm": 0.63
+    },
+    "dx_coil_circuit": {
+      "source": "dx_coil_circuit",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "0d0275049c3f6c8f",
+      "export": "d6c8fd3faa978ad2",
+      "step": "af4e2b07c2455304",
+      "size_mm": [95.9, 975, 143.9],
+      "triangles": 1020,
+      "drawn_triangles": 33902,
+      "off_mm": 1.26
+    },
+    "dx_coil_fins": {
+      "source": "dx_coil_fins",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "bc0587cfa89ec48d",
+      "export": "e325657ec0b0d9c2",
+      "step": "f470bb9e6d268cb9",
+      "size_mm": [106, 822.4, 1072],
+      "triangles": 648,
+      "drawn_triangles": 648,
+      "off_mm": 0.04
+    },
+    "dx_coil_frame": {
+      "source": "dx_coil_frame",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "8a6a7ab9bf485b67",
+      "export": "8dd32e8982da8d05",
+      "step": "e86c4466179294d7",
+      "size_mm": [130, 860, 1100],
+      "triangles": 476,
+      "drawn_triangles": 476,
+      "off_mm": 0.03
+    },
+    "dx_coil_headers": {
+      "source": "dx_coil_headers",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "52f79f088d7274a3",
+      "export": "c363ecfec62292fe",
+      "step": "fbbae3076c013d96",
+      "size_mm": [153.9, 200.2, 1005.7],
+      "triangles": 1734,
+      "drawn_triangles": 82800,
+      "off_mm": 1.82
+    },
+    "dx_coil_pan": {
+      "source": "dx_coil_pan",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "ed68676f8f052814",
+      "export": "facf874cc3c49add",
+      "step": "f55107aeb349b08b",
+      "size_mm": [284.1, 1069, 61],
+      "triangles": 370,
+      "drawn_triangles": 1496,
+      "off_mm": 1.41
+    },
+    "expansion_valve_body": {
+      "source": "expansion_valve_body",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "57502bbbfdd82e17",
+      "export": "66bdcac7d7a5683e",
+      "step": "aa01384dee50f8ea",
+      "size_mm": [116, 60, 95],
+      "triangles": 754,
+      "drawn_triangles": 1848,
+      "off_mm": 0.24
+    },
+    "expansion_valve_head": {
+      "source": "expansion_valve_head",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "b960b94bc42656b2",
+      "export": "09b558d9f6b58ad9",
+      "step": "d32ab06a3e4343a6",
+      "size_mm": [80, 80, 41],
+      "triangles": 556,
+      "drawn_triangles": 1912,
+      "off_mm": 0.25
+    },
+    "expansion_valve_lines": {
+      "source": "expansion_valve_lines",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "604aa942a3d13fbb",
+      "export": "80b9af866e740b41",
+      "step": "a64d202b1bbeb4a1",
+      "size_mm": [241.9, 84.8, 242.5],
+      "triangles": 1832,
+      "drawn_triangles": 43244,
+      "off_mm": 0.41
+    },
+    "gas_heat_burner": {
+      "source": "gas_heat_burner",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "79f16ea9e029d7fa",
+      "export": "ec6147afb467c4bd",
+      "step": "aa7397cad2fff359",
+      "size_mm": [60, 130, 45.8],
+      "triangles": 562,
+      "drawn_triangles": 2500,
+      "off_mm": 0.62
+    },
+    "gas_heat_controls": {
+      "source": "gas_heat_controls",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "a75664774c6d5652",
+      "export": "1ad8174a483118b7",
+      "step": "3dc2686e196983f1",
+      "size_mm": [293.6, 73.8, 555.6],
+      "triangles": 868,
+      "drawn_triangles": 15640,
+      "off_mm": 1.49
+    },
+    "gas_heat_frame": {
+      "source": "gas_heat_frame",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "5a9319af978e1386",
+      "export": "71569969bcf0b3f1",
+      "step": "d72ec20d708fde5f",
+      "size_mm": [360, 1094, 1100],
+      "triangles": 304,
+      "drawn_triangles": 860,
+      "off_mm": 1.99
+    },
+    "gas_heat_inducer": {
+      "source": "gas_heat_inducer",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "f5c83d3d7bca5528",
+      "export": "1a7eb343cf3a443d",
+      "step": "48f73596aea315f1",
+      "size_mm": [332, 196, 371.9],
+      "triangles": 1056,
+      "drawn_triangles": 5652,
+      "off_mm": 1.31
+    },
+    "gas_heat_tube": {
+      "source": "gas_heat_tube",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "a343f84965f6894b",
+      "export": "1cc9adf4122c4191",
+      "step": "a941e980dc42c396",
+      "size_mm": [58, 851, 717.6],
+      "triangles": 1952,
+      "drawn_triangles": 63670,
+      "off_mm": 1.74
+    },
+    "gas_heat_valve": {
+      "source": "gas_heat_valve",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "d9ab6bd0f56e4e43",
+      "export": "28cf263abb38ae46",
+      "step": "48ff4128e38b4cd9",
+      "size_mm": [310.3, 91, 286],
+      "triangles": 1074,
+      "drawn_triangles": 15100,
+      "off_mm": 0.79
+    },
+    "outdoor_coil_circuit": {
+      "source": "outdoor_coil_circuit",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "5064815365852a72",
+      "export": "07a6d84954f7d5dd",
+      "step": "b72371203e69950f",
+      "size_mm": [56, 1517, 149.8],
+      "triangles": 988,
+      "drawn_triangles": 21850,
+      "off_mm": 1.49
+    },
+    "outdoor_coil_fins": {
+      "source": "outdoor_coil_fins",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "b2e203d93672d86a",
+      "export": "f93e3d67bc5c945f",
+      "step": "d6e3c3c2d40a4402",
+      "size_mm": [66, 1362.4, 972],
+      "triangles": 960,
+      "drawn_triangles": 960,
+      "off_mm": 0.04
+    },
+    "outdoor_coil_frame": {
+      "source": "outdoor_coil_frame",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "7cf635b1cfa26379",
+      "export": "c895aff18b58ba43",
+      "step": "fdca5fb4210ff6c6",
+      "size_mm": [140, 1400, 1034],
+      "triangles": 174,
+      "drawn_triangles": 180,
+      "off_mm": 2
+    },
+    "outdoor_coil_guard": {
+      "source": "outdoor_coil_guard",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "2517cb334d39b866",
+      "export": "0eda59bf44b9fdd3",
+      "step": "22b030e8a9479e7b",
+      "size_mm": [32, 1387.9, 939.9],
+      "triangles": 1742,
+      "drawn_triangles": 2364,
+      "off_mm": 1.88
+    },
+    "outdoor_coil_headers": {
+      "source": "outdoor_coil_headers",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "2a6c2b5b89bf2879",
+      "export": "e7d30adb1f33ecf5",
+      "step": "a1160ad839011e4f",
+      "size_mm": [76.8, 148.9, 961],
+      "triangles": 766,
+      "drawn_triangles": 14306,
+      "off_mm": 1.29
+    },
+    "outdoor_fan_blade": {
+      "source": "outdoor_fan_blade",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "059e595f183ed1d7",
+      "export": "c8f199f4e27c933b",
+      "step": "f9c85b91d339c165",
+      "size_mm": [684, 684, 87],
+      "triangles": 1156,
+      "drawn_triangles": 51706,
+      "off_mm": 1.95,
+      "centre_mm": [0, 0, -67.05]
+    },
+    "outdoor_fan_guard": {
+      "source": "outdoor_fan_guard",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "320a078783223962",
+      "export": "92fc69432847ddeb",
+      "step": "12be23d1bd0bf565",
+      "size_mm": [767.9, 767.9, 56],
+      "triangles": 2340,
+      "drawn_triangles": 2710,
+      "off_mm": 0.56
+    },
+    "outdoor_fan_motor": {
+      "source": "outdoor_fan_motor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "0e442da691fb548a",
+      "export": "2599cb6d97ae3d36",
+      "step": "9980afdeb71aeeb8",
+      "size_mm": [534.5, 534.5, 210],
+      "triangles": 1906,
+      "drawn_triangles": 6256,
+      "off_mm": 1.58
+    },
+    "outdoor_fan_ring": {
+      "source": "outdoor_fan_ring",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "1be554b3b300eff5",
+      "export": "256015fdfc299f80",
+      "step": "92ed112a71d926f8",
+      "size_mm": [860, 860, 150],
+      "triangles": 2332,
+      "drawn_triangles": 7970,
+      "off_mm": 1.22
+    },
+    "pipe_temperature_sensor": {
+      "source": "pipe_temperature_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "0ee4a20a1cd208a8",
+      "export": "669638172679873a",
+      "step": "1a8a49bb27ccc30b",
+      "size_mm": [111.5, 50, 118.5],
+      "triangles": 950,
+      "drawn_triangles": 10044,
+      "off_mm": 0.28
+    },
+    "pressure_tap": {
+      "source": "pressure_tap",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "46a91977e8b57b60",
+      "export": "3c9fcae3a1f543a7",
+      "step": "cd8678fb674a1d51",
+      "size_mm": [172, 41, 62.5],
+      "triangles": 642,
+      "drawn_triangles": 1930,
+      "off_mm": 0.22
+    },
+    "refrigerant_pressure_sensor": {
+      "source": "refrigerant_pressure_sensor",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "1c484b437896b069",
+      "export": "da4bac32ece15717",
+      "step": "7e52cebeb1b40764",
+      "size_mm": [35, 34.9, 62],
+      "triangles": 546,
+      "drawn_triangles": 1584,
+      "off_mm": 0.25
+    },
+    "refrigerant_sensor_plug": {
+      "source": "refrigerant_sensor_plug",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "820e64eb3902ff53",
+      "export": "6eb8fef174d3d725",
+      "step": "2d4727ec2accd36c",
+      "size_mm": [70.9, 26, 75.5],
+      "triangles": 552,
+      "drawn_triangles": 5514,
+      "off_mm": 0.26
+    },
+    "reversing_valve_body": {
+      "source": "reversing_valve_body",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "42ffd81c5c04a2bd",
+      "export": "1419e041f7426928",
+      "step": "8afd86711a8eda2c",
+      "size_mm": [208, 89.1, 66],
+      "triangles": 1496,
+      "drawn_triangles": 4924,
+      "off_mm": 0.25
+    },
+    "reversing_valve_coil": {
+      "source": "reversing_valve_coil",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "b72c1bbef63dc8b6",
+      "export": "f5d0b251d5c7c222",
+      "step": "9afbd970ef4a4631",
+      "size_mm": [58, 52, 64],
+      "triangles": 204,
+      "drawn_triangles": 460,
+      "off_mm": 0.26
+    },
+    "reversing_valve_pipes": {
+      "source": "reversing_valve_pipes",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "42b8dc2fe967c64b",
+      "export": "3573e3318037c5b9",
+      "step": "4c22c059dee42ac4",
+      "size_mm": [249, 69.5, 250],
+      "triangles": 2546,
+      "drawn_triangles": 30178,
+      "off_mm": 0.42
+    },
+    "sensor_pipe": {
+      "source": "sensor_pipe",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "36d4bf96b2e45179",
+      "export": "2a681e0fa02bae7c",
+      "step": "ea4147191f0c0e05",
+      "size_mm": [172, 41, 41],
+      "triangles": 348,
+      "drawn_triangles": 1164,
+      "off_mm": 0.26
+    },
+    "sensor_straps": {
+      "source": "sensor_straps",
+      "drawn_by": "design lead, with 3D Builds",
+      "drawing": "3da0e6f55aeb742f",
+      "export": "2a18fd2b901d8f32",
+      "step": "b8a1f627b57ed785",
+      "size_mm": [48, 56, 63],
+      "triangles": 694,
+      "drawn_triangles": 2208,
+      "off_mm": 0.25
+    }
+  }
+}
