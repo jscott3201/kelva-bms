@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 # Decides whether the user guide may be published from the commit that is checked out. The workflow
-# guide-pages.yml runs it before it builds, whether a merge or a person started the run.
+# guide-pages.yml runs it before it builds.
 #
-# Allowed, and only in a repository named kelva-bms, are:
-# - development, until v0.2.0 is released: main still holds the guide of v0.1. The pull request that
-#   prepares v0.2.0 takes that line out, and the start by a merge (docs/release.md, "Publish the guide").
-# - main, when a release tag vX.Y.Z names the commit. A merge that was never tagged is no release.
+# Allowed is main, when a release tag vX.Y.Z names the commit, and only in a repository named kelva-bms. A
+# merge that was never tagged is no release (docs/release.md, "Publish the guide").
 #
 # The name counts because GitHub Pages takes the site's address from it, and the guide is built for
 # /kelva-bms/: under another name every link of the site would be broken.
@@ -26,14 +24,13 @@ allowed() {
     return 1
   }
   case $2 in
-    refs/heads/development) ;;
     refs/heads/main)
       grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$3" || {
         echo "guide-source: main is published at a release only, and no tag vX.Y.Z names this commit" >&2
         return 1
       } ;;
     *)
-      echo "guide-source: the guide is published from main or development, not from ${2:-no ref}" >&2
+      echo "guide-source: the guide is published from main, not from ${2:-no ref}" >&2
       return 1 ;;
   esac
 }
@@ -52,7 +49,8 @@ self_test() {
     allowed "${4-owner/kelva-bms}" "$2" "$3" 2>/dev/null || got=no
     [[ $got == "$want" ]] || { echo "guide-source self-test: '$2' with tags '$3' gave $got" >&2; failed=1; }
   }
-  expect yes refs/heads/development ''
+  expect no refs/heads/development ''
+  expect no refs/heads/development v0.2.0
   expect yes refs/heads/main v0.2.0
   expect yes refs/heads/main $'nightly\nv0.10.1'
   expect no refs/heads/main ''
@@ -92,10 +90,10 @@ checkout_cases() {
   }
   g init -q && g commit -q --allow-empty -m one
   run no refs/heads/main 'no tag'
-  run yes refs/heads/development 'no tag'
   run no refs/heads/other 'no tag'
   g tag -a v0.2.0 -m v0.2.0
   run yes refs/heads/main 'an annotated tag on the commit'
+  run no refs/heads/development 'an annotated tag on the commit'
   g commit -q --allow-empty -m two
   run no refs/heads/main 'a tag on the commit before only'
   g tag v0.2.1

@@ -48,8 +48,8 @@ its tests start it as user 65534 (nobody) instead.
 
 ## Work on the web workspace
 
-The web workspace in `web/` is the browser workspace the node serves. Its checks run on Node 22.24.0,
-the release that `.node-version` pins.
+The web workspace in `web/` is the browser workspace that the node is meant to serve. The node does not serve
+it yet. Its checks run on Node 22.24.0, the release that `.node-version` pins.
 
 1. Install its packages:
 

@@ -782,11 +782,11 @@ checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
 
 [[package]]
 name = "kelva-alarms"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "kelva-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "bacnet-encoding",
@@ -817,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-base"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jiff",
  "jiff-tzdb",
@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-bench-clock"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bacnet-transport",
  "jiff",
@@ -844,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-bench-device"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bacnet-client",
  "bacnet-device-core",
@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-bench-load"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bacnet-client",
  "bacnet-encoding",
@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.4.4",
  "kelva-base",
@@ -885,7 +885,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-drivers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bacnet-client",
  "bacnet-encoding",
@@ -903,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-faults"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kelva-base",
  "kelva-points",
@@ -921,18 +921,18 @@ dependencies = [
 
 [[package]]
 name = "kelva-history"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "kelva-kernel-clock"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "kelva-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kelva-base",
  "kelva-drivers",
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-node"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bacnet-encoding",
  "bacnet-types",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-points"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bacnet-encoding",
  "bacnet-services",
@@ -1000,7 +1000,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kelva-base",
  "kelva-points",
@@ -1020,7 +1020,7 @@ dependencies = [
 
 [[package]]
 name = "kelva-schedules"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "lazy_static"

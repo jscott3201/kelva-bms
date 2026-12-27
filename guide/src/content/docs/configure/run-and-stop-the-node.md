@@ -317,6 +317,8 @@ store and looks at the device first:
   its time is over. Otherwise the node releases it.
 - If only the node ended, the value stays until its time is over or you stop the node.
 - If somebody else wrote another value in the meantime, the node leaves that one alone.
+- If the start is refused, for example because of a mistake in the configuration file, the node does none of this. The
+  value stays until a start succeeds.
 
 So a value whose time ran out while the machine was off can stay for up to 2 minutes after the node starts. You can
 release it, or write a new one, without waiting. Until the node knows how much time a command has left, the API gives
