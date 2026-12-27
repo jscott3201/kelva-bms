@@ -54,7 +54,7 @@ branches in a checkout that others use:
    the whole new changelog to `<file>` and changes nothing else. Pass `--date` with the day the
    release is meant to be tagged: without it, the date is today's in UTC. Correct a fragment that no
    longer holds, such as one that says a part is not there yet which this release has, in the
-   fragment itself, and read again.
+   fragment itself, take out one that tells only a plan, and read again.
 3. **Assemble.** `python3 scripts/changelog.py assemble --version X.Y.Z --date YYYY-MM-DD` writes the
    section under `## [Unreleased]` and deletes the fragments it took. It refuses, and writes nothing,
    a version that is not in the form above, is not the one in `Cargo.toml`, or is not newer than every
@@ -62,8 +62,9 @@ branches in a checkout that others use:
    `## [Unreleased]`. A write that fails leaves `CHANGELOG.md` as it was, and a fragment it could not
    delete afterwards is named.
 4. **Write the highlights.** A short paragraph right under the new heading, before its first `###`,
-   says what the release is for and who it is for, as `## [0.1]` does. Apart from a late change's
-   bullet (below), it is the only text written by hand: every entry comes from a fragment.
+   says what the release is for and who it is for, as `## [0.1]` does. It ends with one line that
+   points to the roadmap and to the design notes. Apart from a late change's bullet (below), it is the
+   only text written by hand: every entry comes from a fragment.
 5. **Correct what the release makes untrue.** `README.md`, `SECURITY.md`, the guide's first page and the
    banner on every page of the guide (`guide/src/content.config.ts`) say that nothing is released yet, and
    what the node can do today. Correct what it can do at every release. "Nothing is released yet" means that

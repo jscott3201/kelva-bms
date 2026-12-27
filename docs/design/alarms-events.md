@@ -143,6 +143,8 @@ A service that owns a condition posts it with a stable key, and clears it itself
 | Fault service | A case whose policy says a person must act within a day |
 | Node | Disk filling, history recording stopped for want of disk, clock jump, node clock not trusted (the one clock trust gate, AIO-83), a virtual machine without the clock profile (High, AIO-405), a memory limit that is set and not in force, resident memory over the `MemoryHigh` figure (both Medium, AIO-263), node store damaged and journal chain broken (both High, AIO-448, AIO-1117), the head site revision damaged (High) or an older one (Medium, AIO-1270), the node store not checked whole for more than 7 days (Medium, AIO-266), ended access not yet carried over into an older store, so remote access is closed and, where the alarm says so, automation is stopped (High, AIO-1092), nobody left who can administer after going back (High, AIO-1065), configuration drift found by the configuration service (Low by default, AIO-90), backup failed, certificate near expiry, notification destination failing |
 
+What a start of the node found out about overrides (lost, not confirmed, sent, or brought into control) is an event of command authority and no condition, since nothing clears it ([command-authority.md](command-authority.md), “What a start does with each claim”; from v0.6, AIO-1284).
+
 Only active deployments post sequence alarms. A shadow instance’s alarm outputs are recorded in its divergence report.
 
 ## BACnet: intrinsic reporting and event enrollment
