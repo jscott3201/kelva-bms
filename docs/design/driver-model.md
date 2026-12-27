@@ -212,7 +212,7 @@ The typed address tables of AIO-8 stay for the drivers that this project writes;
 An integrator usually has the points list before the devices are on the network. Import therefore accepts a plan as well as a scan, and the two meet in one match step owned by kelva-drivers (closing gap G6 of the integrator walk-through).
 
 - **Plan sources are declared in the manifest.** Every driver accepts a CSV whose columns come from its address schema. A driver may add its protocol’s own engineering format: BACnet EDE files (the BACnet Interest Group Europe exchange format, with its state text and unit text files), a Modbus register map, later a KNX ETS project export. rusty-bacnet has no EDE reader today; the node reads it as untrusted input with bounded size, refusing a row with a typed reason and keeping the rest.
-- **A plan creates rows in a new lifecycle state, planned**, before candidate. Planned points get their pt\_ id at plan import, as scanned points do at scan import (AIO-8 amended), so equipment, bindings, alarm rules and checkout lists can be drafted against them. A planned point causes no traffic.
+- **A plan creates points in the state planned** (AIO-315, v0.7.1). Each is a row of the point table that is not enabled and has a field that says that no scan has found it yet; the publish that accepts its match takes that field away ([driver-binding.md](driver-binding.md), “What a point is”). Planned points get their pt\_ id at plan import, as scanned points do at scan import (AIO-8 amended), so equipment, bindings, alarm rules and checkout lists can be drafted against them. A planned point causes no traffic.
 - **The match step runs after a scan** of a device the plan names. BACnet matches on device instance and object type and instance first, then on object name; Modbus on unit id and register address; other drivers declare their keys in the manifest. A match keeps the planned point id and fills in the device facts.
 - **Every difference is a proposal a person reviews**: planned but not found, found but not planned, a name, kind or unit that differs from the plan, a device instance moved. Nothing is renamed or re-typed silently. An agent may prepare the review; a person accepts it.
 - **Enable is unchanged.** A matched point is enabled like any imported point, and it is commanded only after command authority’s own gates.
@@ -428,9 +428,9 @@ These lines were proposed to the design lead; rows marked with a question wait f
 | Change | Project, milestone | Gaps |
 | --- | --- | --- |
 | Comment on AIO-68: write the trait as contract revision 1 with three halves, a manifest generated from types, and time from the clock port | Kelva drivers, v0.1 | 4, 10, 12 |
-| New: conformance kit (device double contract, the twelve scenarios, status and unit goldens, paused-clock runs) with the BACnet simulator of AIO-74 | Kelva drivers, v0.3 | 5, 9, 10 |
-| New: driver manifest and capability registry; workspace and import read schemas from it | Kelva drivers, v0.3 | 2, 4 |
-| Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.3 | 3 |
+| New: conformance kit (device double contract, the twelve scenarios, status and unit goldens, paused-clock runs) with the BACnet simulator of AIO-74 | Kelva drivers, v0.3.1 | 5, 9, 10 |
+| New: driver manifest and capability registry; workspace and import read schemas from it | Kelva drivers, v0.3 (manifest), v0.3.1 (registry) | 2, 4 |
+| Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.3 (state reasons, request cause and accounts), v0.3.1 (exchange log, passive evidence) | 3 |
 | Diagnostics seam part 2 (frame tap, tool declarations generating catalog operations, jobs): taken from the toolbox note’s Linear lines; not repeated here | Kelva drivers, v0.7 | 3 |
 | Comments on AIO-84, AIO-92, AIO-133, AIO-134, AIO-192 and AIO-173: build as declared capabilities | As they are | 2 |
 | New: one outbox for push deliveries, before AIO-153 and AIO-98; comments on AIO-153, AIO-98, AIO-135 | Site services, v0.9 | 7 |

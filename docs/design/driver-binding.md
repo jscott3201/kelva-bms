@@ -192,6 +192,21 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 
 The protocol address lives in its own table per protocol, so each column is typed and checked. There is no free-form address string and no tag blob.
 
+**The tables follow the head** (design lead, 2026-12-27, AIO-706). The newest site revision is the source, and these tables are a copy of it for its readers. One function fills them by difference: it writes the rows that differ, adds the missing ones, marks a field row that the head does not have with the revision that took it away (`retired_in`), and never deletes. A publish calls it in the transaction of the revision, and every start calls it on the head before anything reads the tables.
+
+| At a start or a publish | What happens |
+| --- | --- |
+| The tables are as the head | Nothing is written. For 5,000 points the comparison took 8 ms in a trial |
+| They are empty, and the head has points | Every row is written |
+| A row is missing, differs, or is marked as retired although the head has it | It is written as the head has it. What the node itself wrote in it, such as “missing at the device”, stays, unless the device or the address in it changed: then the mark is taken off, because nobody has looked there yet |
+| A field row that the head does not have | Retired, never deleted. A publish writes its own number into `retired_in`, and a start that of the head, because it knows no other |
+| A row of another source kind | Not looked at. A publish that brings its id as a field point is refused. A start that finds its id among the field points of the head is refused as for a damaged table, and names the id |
+| The head itself cannot be read | The start is refused before the tables are looked at, and nothing is written |
+| The process ends in the middle | Tables and head are as they were before |
+| A table cannot be read | The start is refused, as for any damaged table of the store |
+
+There is no digest beside the tables that says they are right: in 3,000 random histories a start that trusted one kept every row that somebody had altered. The lifecycle of a point is worked out from the columns of its row and is no column of its own (“What a point is”).
+
 ### What a point is
 
 - **Stable id.** Assigned at import and never reused; enabling is a flag, so proposed facts and matched BMS records can name a point that is not collected. Every point also has a source kind: field (from a device, the subject of this note), published (written by one named node service, with no command levels, AIO-194) or node-held (writable through command authority’s ledger only, AIO-165). All three share one pt\_ id space, one quality set and one history; only field points have a device and a protocol address. Everything else refers to it: bindings, history, alarms, grants, claims and the semantic model.
@@ -199,9 +214,32 @@ The protocol address lives in its own table per protocol, so each column is type
 - **Unit.** One entry from a closed list, or none. Absolute and difference temperatures are different units. A sample is held in the point’s own unit; conversion happens at each binding, from the same closed list.
 - **What the device says about its unit** is judged with each reading of a number, by “When a number is taken” below.
 - **Direction.** Input, output or setpoint. This is a description for people and for binding checks. The right to command a point is command authority’s allow list, not this column.
-- **Lifecycle.** Candidate, enabled, disabled, missing or retired. Retired points keep their id and their history.
+- **Lifecycle** (design lead, 2026-12-27). A point is in one of five states, and each is read from its row: **retired** when `retired_in` has a number; otherwise **planned** when its declared record says that no scan has found it yet, from v0.7.1 on ([driver-model.md](driver-model.md), “Planned devices and points”); otherwise **disabled** when it is not enabled; otherwise **missing** when it has the mark “missing at the device”; otherwise **enabled**. A candidate is no state of a point: it is a row of a discovery record, and gets its point id when a person accepts it and it is imported. Retired points keep their id and their history.
 
 The semantic model (AIO-9) is an overlay on this table. Equipment has points by reference to the point id. A point can exist, be collected and be trended with no equipment attached, and moving a value never needs the model.
+
+### How a changed set of points is taken live
+
+The points that the driver watches and those in the latest-value table change together, all or none (design lead, 2026-12-27, AIO-711; AIO-1317 connects it to a publish). The order matters, because the device can speak, fall silent or come back between any two steps:
+
+1. The driver lets go of the points that are gone, disabled or read in another way, which means another object, property, kind, unit, scale or device, or a person's statement about the unit that is added or taken away. Nothing more comes for them, also not what was on its way.
+2. The time is taken. Then the driver watches the points that are new, enabled or read in another way. When it refuses one, it watches the old ones again, and the table was not touched. If it cannot do that either, the points that it lost read down, and the driver part ends and is built again from the set that the table has.
+3. The table's set is replaced whole, under the lock of its writer. A new point counts from the time of step 2 and not from that of the change. The driver says that a device is lost at the moment when it begins to watch, so a table that begins later would take that word for an old one, and the point would read “never read” while its device is down.
+4. The stream of step 2 is read.
+
+| What changes | What becomes of the value |
+| --- | --- |
+| Nothing, or only the name | It stays, and no read is missed |
+| The range | It is judged again: outside the new range it is bad at once. A bad one stays bad until the next reading |
+| The poll class or the stale-after | It stays, and no read is missed: the driver takes the new class over in step 2 without letting go of the point. Each poll class has a hub of its own, so the new hub watches it before the old one lets go. How long the value still counts as good is judged once at the change (AIO-713). One that is stale stays stale until the next reading |
+| Object, property, kind, unit, scale or device, or a person's statement about the unit (`stated_unit`, AIO-633) that is added or taken away | Never read, or down when the device is lost, until the next reading |
+| The point is disabled | It is gone. The word that the device is lost is kept |
+| The point is enabled again, or new | Never read, or down |
+| The point is retired | The table no longer knows it, and a rule that reads it holds with “no such point” |
+
+**Claims on a point that the change takes away** (design lead, 2026-12-27; AIO-1317, v0.4). A claim is at a place: a device, an object and a level. The node ends every claim whose own point is no longer enabled at that place, also when another point has the place now: the point was disabled or retired, or has another object or device. A start does the same, so a crash between the publish and the release leaves no claim behind. A claim on a point that leaves the allow list is released at once, also when the driver refuses the set. Every other one ends once step 3 is done, because a set that the driver refuses leaves the point where it is. A claim on a device that the site no longer has stays open until the site has the device again, because the node has no way to it (AIO-589). The release goes to the old place, which the claim holds itself, and needs no watch there. Until it has ended, a new command to that point or to that place is refused with a typed error that names the claim. An allow list entry cannot name a point that is not enabled, so a publish that disables one takes its entry out as well or is refused.
+
+A device or a network that is added, moved or taken away needs a start of the node until AIO-1318 (v0.5.1). A publish that changes one while the node runs is refused with that reason.
 
 ### Settings come down in layers
 

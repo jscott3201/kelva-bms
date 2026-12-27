@@ -277,8 +277,8 @@ site. The owner chose this on 2026-12-20 after the build lead's review, and the 
 change ships as a minor version, so it never applies automatically.
 
 At 1.0 the project sets a floor, and the index then names the stepping-stone versions a site below it passes
-through. The preflight runs the whole chain on copies of the node store and the history SQLite file, so a broken chain shows before the node stops. This amends
-[`configuration-identity.md`](configuration-identity.md), "Updates go release by release".
+through. The preflight runs the whole chain on copies of the node store and the history SQLite file, so a broken chain shows before the node stops. The
+conversions themselves are in [`configuration-identity.md`](configuration-identity.md), "When store conversions begin".
 
 ## Keeping Sigstore's trusted root current
 

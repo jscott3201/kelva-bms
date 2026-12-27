@@ -36,7 +36,7 @@ corrected.
 - One SQLite file, opened with the shared settings; a crate writes only its own tables, named
   `<crate>_<thing>`, `STRICT`, with no foreign key to another crate's table. Writes use
   `BEGIN IMMEDIATE`; a write transaction should hold the lock for at most 50 ms at the design load
-  (the design lead's budget, measured in AIO-110 and AIO-1035), and bulk work commits in chunks.
+  (the design lead's budget, measured in AIO-110 and AIO-1314), and bulk work commits in chunks.
 - Writers take turns in the store's queue (AIO-1041). The lane of `kelva-points` goes first, but after
   eight of its changes in a row a waiting change of another crate has its turn. One limit covers the
   wait for the turn and the lock; past it the change is the typed busy error with nothing written.
@@ -56,10 +56,11 @@ corrected.
   of the node writes the mark, after the commit of the application id and before the tables. The node's own store without
   tables is a first start that was cut short, and goes on. A mark that cannot be written refuses the start only while the
   store has no table; else it is a WARN line.
-- From AIO-1035 (v0.3) a section of a site revision is stored in parts by record. A publish writes new
+- From AIO-1035 (v0.3) a section of a site revision is stored in parts by record. From AIO-1314 (v0.3) a publish writes new
   parts first, in chunks that are each a turn of their own, then one short transaction writes the revision and
   the new head. A section can be read whole, by part, and one record by id, always part by part
-  (`configuration-identity.md`, "Site revisions").
+  (`configuration-identity.md`, "Site revisions"). A typed table that a publish fills is a copy of the head: every
+  start compares all its field rows with the head and writes the difference, and no digest stands for that (AIO-706).
 - The `id` column is `id TEXT NOT NULL` with a named unique index, never `PRIMARY KEY` or `UNIQUE`
   inline on it (the shape check cannot see an automatic index). A ledger may key on
   `sequence INTEGER PRIMARY KEY` and keep its id in a column named for the kind.

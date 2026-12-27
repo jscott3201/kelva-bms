@@ -136,9 +136,11 @@ that the table at the end names before you build a part of it. The design lead m
 - The Emergency level is used only from the site (site network or console), never by an agent.
 - Sequences: the runtime never calls a driver. The claim belongs to the deployment, the revision
   is an attribute, a short lease is renewed per frame, and the device is written on change only.
-- From v0.6 only a point that was itself taken off the allow list has its claims released, at a start too. A changed
-  row of the allow list, the grants or the level table refuses what is new until command authority has taken the
-  revision, and never stops a renewal: it goes on with the old value (AIO-1091, AIO-1049).
+- From v0.4 a claim ends when its own point is no longer enabled at the claim's place (device, object), also when another
+  point has the place now; a start does the same (AIO-1317).
+- From v0.6, of all changes to authority, only one that takes the point itself off the allow list releases its claims,
+  at once and at a start too. A changed row of the allow list, the grants or the level table refuses what is new until
+  command authority has taken the revision, and never stops a renewal: it goes on with the old value (AIO-1091, AIO-1049).
 
 ## Later releases, in their notes
 
