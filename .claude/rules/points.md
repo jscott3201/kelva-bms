@@ -30,6 +30,9 @@ lead moves the rules in when the release opens.
 - Only a point whose quality is ok holds a value to act on. Beside bad, stale and down, the last value
   that was ok stays visible, with its own age.
 - After lost time every value is stale until a read that was made after the loss was reported.
+- A person may state that a device gives a value in the point's unit. It cures only a unit that the
+  device does not say, never another unit or a failed read, and sets a flag.
+- A published point is written by its service's handle alone; look at the pass inside the table's lock.
 - The latest-value table lives in memory, not in SQLite. Units and conversions live in this crate
   and are applied at the binding, never in a driver.
 - One closed unit register: each entry has its QUDT identity at the vocabulary pin, a difference

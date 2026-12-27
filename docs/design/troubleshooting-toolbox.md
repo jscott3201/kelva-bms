@@ -110,7 +110,7 @@ AIO-8’s three levels, with one counter shape that every driver fills, so the w
 | Device | The same request counts and round trips; last good exchange; points subscribed, polled and unreachable; subscriptions held against the device’s budget; COV support as learned; identity facts (vendor, model, firmware, database revision); restarts, moves and replacements seen |
 | Point | Collection state and its reason; how the last sample came (first read, notification, poll, check read, read-back after a command); age against stale-after; the id of the last exchange that concerned it; the last error |
 
-A site can promote any network or device counter to a node health point (AIO-266) to trend or alarm it like any other point. Nothing is promoted by default.
+A site can promote any network or device counter to a node health point (AIO-1303, once the site settings can name it) to trend or alarm it like any other point. Nothing is promoted by default.
 
 ### Exchange log
 

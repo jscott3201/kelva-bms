@@ -44,7 +44,7 @@ that the table at the end names before you build a part of it.
   it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
 - Journal each reported break once, with cause and time, and each fresh start and restore, for replay.
   A fault rule's first event after a start says which, with its code.
-- An input whose stale-after is longer than the period has a gap tracker. After a report of lost time
+- An input whose stale-after is longer than the period has a gap check. After a report of lost time
   or a lapse each input concerned holds the frame until a new one. Order: `panicked`, `clock_step`, `input_gap`.
 - A sighting of an input carries its reading's arrival, or the time of the first frame that reads it
   when that is earlier. A new run takes nothing from the old trackers: its first frame's reading is the
