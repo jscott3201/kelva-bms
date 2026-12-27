@@ -32,7 +32,7 @@ two of you may run at once on different crates.
 2. `.claude/rules/services.md`, which loads when you open your crates: the AIO-10 alarm, AIO-55
    history and AIO-56 schedule rules.
    The notes behind them are listed in `docs/design/README.md`, under "Site services".
-   Read the sections your issue touches; the note wins where a rule is shorter.
+   Your brief quotes the parts that bind your issue; a note wins where a rule is shorter.
 3. For backfill and field schedules, rusty-bacnet `bacnet-ops` trend log and schedule reads at the
    pinned version.
 

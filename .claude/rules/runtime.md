@@ -7,11 +7,10 @@ paths:
 
 # kelva-runtime and kelva-faults: hosting the engine
 
-Source: `runtime-host.md` (AIO-7),
-`fault-detection.md` (AIO-16),
-`sequence-deployment.md` (AIO-31), the memory and
-snapshot budgets in `performance-budget.md` (AIO-393) and
-the engine facts recorded on them. Where a rule here disagrees with a note, the note wins: tell the lead.
+Source: `runtime-host.md` (AIO-7), `fault-detection.md` (AIO-16), `sequence-deployment.md` (AIO-31),
+the memory and snapshot budgets in `performance-budget.md` (AIO-393) and the engine facts recorded
+on them. Where a rule here disagrees with a note, the note wins, within the limit that `AGENTS.md`
+sets: tell the lead.
 
 A rule here binds code that exists or that the next releases add. For a later release, read the note
 that the table at the end names before you build a part of it.

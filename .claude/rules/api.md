@@ -5,13 +5,11 @@ paths:
 
 # kelva-api: the one API
 
-Source: `api-agent-interface.md` (AIO-18),
-`configuration-identity.md` (AIO-17),
-`settings-and-rights.md` (AIO-548),
-`ai-optional-control.md` (AIO-6),
-`units-locale-time.md` (AIO-408) and the owner decisions
-recorded on them. If a rule here disagrees with a note or a later decision, the note wins: tell the
-lead so this file is corrected.
+Source: `api-agent-interface.md` (AIO-18), `configuration-identity.md` (AIO-17),
+`settings-and-rights.md` (AIO-548), `ai-optional-control.md` (AIO-6), `units-locale-time.md`
+(AIO-408) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+decision, the note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
+corrected.
 
 A rule here binds code that exists, or code that the next releases add. The detail of a later release
 waits in its note, in the table at the end: read that note before you build a part of it. The words

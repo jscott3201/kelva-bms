@@ -163,7 +163,7 @@ they appear in the lead's session, name the specialist that asks, and are the ow
    | `guide/src/content/docs/` | Any slot, for the pages of the feature its pull request delivers (the Guide rule in `AGENTS.md`). The guide's build, theme and config: `kelva-web`. |
    | The prefix register in `crates/kelva-base` | The slot whose issue introduces an entity kind adds that kind's row. The rest of the crate: `kelva-platform`, or the lane whose issue names it. |
    | A type in another lane's crate | That lane. Stop and tell the lead, unless the issue names the change. |
-   | `.claude/rules/`, `docs/design/` | The slot that builds the thing, when its issue has the new words of the rule or the new row of the list. No other line there. |
+   | `.claude/rules/`, `docs/design/` | The slot that builds the thing, when its issue has the new words of the rule or the new row of the list, and no other line there. A correction that builds nothing goes in a pull request of the design lead, and is reviewed like any other. |
 
 3. **Contracts go first.** When two slots need the same type, the specialist that owns the lower
    crate lands it first and the other issue is blocked by it. Dependencies point downward
@@ -233,8 +233,9 @@ How the two keep in step:
   issue or a path rule adds or changes one, a design thread that did not write it goes through the text alone:
   states without a row, two rows for one state, and a small program that tries it. This comes before the
   issue is `Shaped`, and for a path rule before its pull request merges. The issue then has a comment "Read by
-  <area>, <date>:", and the section of the note says who read it and when. A section that changed after that
-  date counts as unread. The build lead moves no such issue to Ready without the comment.
+  <area>, <date and time in UTC>:", and the section of the note says who read it and when. The line on the page
+  that says what changed has its date and time too, and a section that changed after it was read counts as
+  unread, also on the same day. The build lead moves no such issue to Ready without the comment.
 - **Whoever changes a design searches every changed term** in all notes, the path rules, the pages for agents,
   `README.md` and the open issues, before the change goes in. A brief names a rule by its page and section.
 - **The scope of an issue does not change under its builder.** A change is a comment with
@@ -279,7 +280,7 @@ context with the diff, the issue and the brief. It reports findings with the mis
 specialist fixes them or answers each in the pull request body. The lead reads the branch's real diff
 and gate output before it merges: a specialist's report is a claim, not proof.
 
-The lead reviews alone only two things: a design or document change of up to about 30 changed lines
+The lead reviews alone only two things: a path rule or document change of up to about 30 changed lines
 that touches no safety, security or rights rule, and a fix round in which every finding named a line.
 Code, scripts, CI, settings and the lead's own pull requests always get an independent reviewer in the
 first round (owner, 2026-12-21). A must-fix that changed behaviour goes back to the reviewer too.

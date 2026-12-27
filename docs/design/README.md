@@ -8,18 +8,19 @@ means the note with that short name.
 
 What the notes said at v0.2.0 is public, with the notes as files:
 [`docs/design/` at v0.2.0](https://github.com/jscott3201/kelva-bms/tree/v0.2.0/docs/design). What the
-node does today is in the [user guide](../../guide/README.md).
+node does today is in the [user guide](https://jscott3201.github.io/kelva-bms/).
 
 Two things that are not notes are still files here: [`fault-gates.json`](fault-gates.json) and
 [`workspace-theme/`](workspace-theme/).
 
 Know what each note under [Start here](#start-here) settles before a first change anywhere, since
 they hold for every crate, and read the sections your issue touches. Then read the notes of the
-layer you touch. The layers follow the dependency stack in
-[`AGENTS.md`](../../AGENTS.md), from the bottom crate up, and each names its path rule in
-[`.claude/rules/`](../../.claude/rules/), which restates its notes and loads when you touch those
-paths. Where a rule and its note disagree, the note wins and the rule is corrected. Where two notes
-disagree, the later accepted one wins ([How the notes are kept](#how-the-notes-are-kept)).
+layer you touch. The layers follow the dependency stack in [`AGENTS.md`](../../AGENTS.md), from the
+bottom crate up, and each names its path rule in [`.claude/rules/`](../../.claude/rules/), which
+restates its notes and loads when you touch those paths. Where a rule and its note disagree, the
+note wins and the rule is corrected; until the change is built, `AGENTS.md`, "The lead and its
+specialists", says which one holds. Where two notes disagree, the later accepted one wins ([How the
+notes are kept](#how-the-notes-are-kept)).
 
 ## Start here
 
@@ -169,7 +170,8 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
 
 ## How the notes are kept
 
-- **Precedence.** Where two notes disagree, the later accepted one wins. A note's status line says
+- **Precedence.** Where two notes disagree, the later accepted one wins. Of two that were accepted on the
+  same day, the one that was merged or put on its page later wins. A note's status line says
   when it was accepted, and its "Since acceptance" paragraph or amendments section says what
   changed since and on whose decision. A decision is in force when it stands in a note or in the
   text of its issue, not in a comment.
@@ -178,10 +180,12 @@ Path rule: [`bench.md`](../../.claude/rules/bench.md).
 - **A change of a note** is made on its page by the design lead, in every passage it touches and in the
   other notes that it touches, after a review by somebody who did not write it. A rule about time,
   recovery, rights or stored data also gets an independent reader
-  ([`docs/agents/README.md`](../agents/README.md), "The lead"). A last section or a dated line on the page
-  says what changed and on whose decision.
+  ([`docs/agents/README.md`](../agents/README.md), "The lead"). A last section or a line on the page with
+  its date and time in UTC says what changed and on whose decision.
 - **A path rule follows with the code.** Its new words stand in the issue that builds the thing, and
-  the pull request of that issue changes the rule. No pull request changes only design text.
+  the pull request of that issue changes the rule. A correction that builds nothing, of a path
+  rule, of this list, of `fault-gates.json` or of `workspace-theme/`, goes in a pull request of the design
+  lead, and is reviewed like any other.
 - **A new note** is named for its subject, never an issue number. It gets a row in its layer's
   table here, or under Start here when it holds for every crate, in the first pull request that builds
   from it, and that layer's path rule names it as a source. The hygiene gate refuses a mention of a

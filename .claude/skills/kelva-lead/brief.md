@@ -8,6 +8,8 @@ command goes through `<the machine's wrapper>`.
 - **Branch:** `<area>/<what-it-does>`, from `origin/development` at <commit>.
 - **Note:** `<short name>`, "<section>", in Linear at <address>. The parts that bind this piece, word for word:
   <text>
+- **Path rules that differ from the note:** <the rule with its line, and which of the two holds for this
+  piece>, or none.
 - **Size:** counted at <raw> lines of product, tests and documents, <corrected> with the tests half as large
   again. Count again at your base before the first line of code, and stop when you come out over <limit>.
 - **Stage 1 ends with a report.** Build, prove, commit, report and stop. Do not push. The pull request

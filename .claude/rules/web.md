@@ -5,16 +5,11 @@ paths:
 
 # web: the workspace
 
-Source: `operator-workspace.md` (AIO-175),
-`workspace-theme.md`,
-`engineering-commissioning.md` (AIO-176),
-`device-onboarding.md` (AIO-871),
-`units-locale-time.md` (AIO-408),
-`graph-views.md` (AIO-258),
-`engineering-workflows.md` (AIO-1067),
-`equipment-views.md` (AIO-242) and the
-owner decisions recorded on them. If a rule disagrees with a note or a later
-decision, the note wins: tell the lead so this file is corrected.
+Source: `operator-workspace.md` (AIO-175), `workspace-theme.md`, `engineering-commissioning.md`
+(AIO-176), `device-onboarding.md` (AIO-871), `units-locale-time.md` (AIO-408), `graph-views.md`
+(AIO-258), `engineering-workflows.md` (AIO-1067), `equipment-views.md` (AIO-242) and the owner
+decisions recorded on them. If a rule disagrees with a note or a later decision, the note wins,
+within the limit that `AGENTS.md` sets: tell the lead so this file is corrected.
 
 - React 19, Vite and TypeScript, built into the node binary. The workspace talks to the node only
   through the generated API client.

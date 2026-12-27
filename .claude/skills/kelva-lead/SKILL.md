@@ -50,8 +50,10 @@ version that is being built, "Between versions").
    is built. One past 3,000 counted lines, tests included, always goes to them and is cut first. The limit in
    the brief is a little above the corrected figure.
 
-   In v0.3 and v0.3.1, once the count is within the 3,000 lines and nothing on the issue waits for design or
-   the owner, make it Ready yourself and take `Shaped` off (owner, 2026-12-27).
+   In v0.3 and v0.3.1, make an issue Ready yourself and take `Shaped` off (owner, 2026-12-27) once the count
+   is within the 3,000 lines, nothing on the issue waits for design or the owner, and, where the issue has a
+   rule about time, recovery, rights or stored data, its "Read by" comment is newer than the last change of
+   that section.
 4. Compare the files it will change with those of the running streams ("Rules for running three at
    once").
 5. Write `_brief/AIO-n.md` from the template beside this file, `brief.md`.
@@ -79,7 +81,7 @@ Every branch is reviewed before its pull request opens.
    - **The limitations that the specialist names in the report.** The lead copies them into the request, and
      nothing else of the report. The reviewer holds each against what the issue promises: one can be a broken
      promise.
-4. The lead reviews alone only a design or document change of up to about 30 changed lines that
+4. The lead reviews alone only a path rule or document change of up to about 30 changed lines that
    touches no safety, security or rights rule, and a fix round in which every finding named a line
    (owner, 2026-12-21), unless a must-fix changed behaviour. Code, scripts, CI, settings and the
    lead's own pull requests always get a reviewer in the first round.
@@ -89,8 +91,8 @@ Every branch is reviewed before its pull request opens.
 
 ## Merge
 
-One pull request at a time. Code goes before design: every merge puts every other branch behind, and a
-code change waits 6 to 10 minutes for `CI OK` against one for a design change.
+One pull request at a time. Code goes before documents and path rules: every merge puts every other branch
+behind, and a code change waits 6 to 10 minutes for `CI OK` against one for a change of text.
 
 1. **Guarded files.** They decide what is checked, and no prompt guards them, so read every line that this
    prints, and name the files to the owner:
@@ -165,7 +167,8 @@ in an issue is the page with the short name `driver-binding`.
    with `Needs design`. It wakes nobody: when the build waits for the answer, ask the owner to pass it on.
 3. A path rule changes in the pull request that builds the thing. Its new words stand in the issue. Where they
    do not, and the note and the rule differ, ask.
-4. Compare the date of the last change of a page with the day you wrote the brief before you start stage 2.
+4. Before you start stage 2, compare the time of the last change of each page with the time you wrote the brief.
+   A page that changed since is read again, and its change goes to the specialist.
 
 ## Between versions
 

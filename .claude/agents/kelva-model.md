@@ -31,7 +31,7 @@ binder.
 2. `.claude/rules/model.md`, which loads when you open the crate: the AIO-9 site model rules and the
    AIO-17 id rules.
    The notes behind them are listed in `docs/design/README.md`, under "Site model".
-   Read the sections your issue touches; the note wins where a rule is shorter.
+   Your brief quotes the parts that bind your issue; a note wins where a rule is shorter.
 3. The pinned vocabulary: Brick, the open-control-ontology extension and the library's point
    dictionaries, at the pins the engine and library fix. Read `oce-bind`'s request contract at the
    engine pin before you generate a binder request.

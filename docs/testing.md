@@ -453,17 +453,17 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **Settings.** A test of `kelva-base` holds `settings-register.json` in that crate to the settings register, for whatever
   does not read Rust. [`scripts/check-settings-reference.py`](../scripts/check-settings-reference.py) holds the table in the
   guide to that file, and refuses a setting whose owning note is not in the list of the design notes. Hygiene runs it after its own cases, so a
-  change of the page alone or of a note alone is checked too. [`guide/README.md`](../guide/README.md), "The list of the
+  change of the page alone or of the list alone is checked too. [`guide/README.md`](../guide/README.md), "The list of the
   settings", has the two commands that write both anew.
 - **Raw values.** A secret and a personal value, such as the name of a person, are in the two types of
   `kelva_base::redacted`, which print a marker. [`scripts/check-raw-values.py`](../scripts/check-raw-values.py) has the
   files that may make the call for the value itself, each with its reason. Hygiene refuses the call in any other file
   of `crates/`, and a file on the list that has none. Tests may make it. The script's header says what it does not see.
-- **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
-  mention of a design note, in any tracked file, that [the list](design/README.md) does not have, a name
-  that stands in the list twice, a note that is a file beside the list, a relative link in the list or in a
-  path rule in `.claude/rules/` that leads to no file, and a path rule over 12 KiB. The notes are pages in
-  Linear, so it does not see their text. Hygiene runs it after its own cases.
+- **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a mention of a
+  design note, in any tracked file, that [the list](design/README.md) does not have, a name that stands in the
+  list twice, a note that is a file in `docs/design/` or below it, a relative link in a tracked Markdown file
+  that leads to no file, and a path rule that is over 12 KiB or not UTF-8. The notes are pages in Linear, so it
+  does not see their text. Hygiene runs it after its own cases.
 - **Profiles.** [`scripts/check-profiles.py`](../scripts/check-profiles.py) reads the root
   `Cargo.toml` and refuses build profiles that would ship a build the tests do not stand for, one
   rule per function; its header lists them. Hygiene runs it after its own cases.

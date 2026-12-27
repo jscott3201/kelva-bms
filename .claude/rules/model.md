@@ -5,11 +5,9 @@ paths:
 
 # kelva-model: the site model
 
-Source: `site-model.md` (AIO-9),
-`file-store.md` (AIO-979),
-`configuration-identity.md` (AIO-17) and the owner
-decisions recorded on them. If a rule here disagrees with a note or a later decision, the note
-wins: tell the lead so this file is corrected.
+Source: `site-model.md` (AIO-9), `file-store.md` (AIO-979), `configuration-identity.md` (AIO-17) and
+the owner decisions recorded on them. If a rule here disagrees with a note or a later decision, the
+note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is corrected.
 
 - Ids are a type prefix plus a ULID (`st_`, `bd_`, `sp_`, `eq_`, `gr_`, `pt_`, and the AIO-17
   register for the rest), never derived from a name and never reused. The id type and the register
@@ -40,13 +38,14 @@ wins: tell the lead so this file is corrected.
   reason, until a new one is made ("When a binding needs rebinding"). The plan's token has a digest of them. The impact names alarm rules left without a point (AIO-986), through an interface
   this crate declares, `kelva-alarms` answers and `kelva-node` wires; a publish with no answer is
   refused. Bulk edit refuses alarm rule fields.
-- A plan carries a digest of the draft's changes; a publish with another digest is refused. It reads in steps of 50 ms (AIO-1314)
-  before its turn to write, then only compares head, draft and newest binding, and writes. One plan or publish at a time in a node, 250 MB;
-  publishes go before plans, and one that waits 8 s is refused as busy. Prepare asks all subsystems at once, 5 s in all; no
-  answer is a refusal, a yes holds for one head only, and a second round asks again. Head and changes together have a
-  limit on what they take in memory, worked out from the stored text before anything is built (AIO-725). A plan
-  names the class of each row. An edit compares stored rows as text and never builds a section: 8 MB with what the call
-  brings, two at a time; a published draft is held against its entry once for each reading (AIO-1096).
+- A plan carries a digest of the draft's changes; a publish with another digest is refused. From AIO-1314 (v0.3) on it
+  reads in steps of at most 50 ms before its turn to write, then only compares head, draft and newest binding, and
+  writes. One plan or publish at a time in a node, 250 MB; publishes go before plans, and one that waits 8 s is refused
+  as busy. Prepare asks all subsystems at once, 5 s in all; no answer is a refusal, a yes holds for one head only, and a
+  second round asks again. Head and changes together have a limit on what they take in memory, worked out from the
+  stored text before anything is built (AIO-725). A plan names the class of each row. An edit compares stored rows as
+  text and never builds a section: 8 MB with what the call brings, two at a time; a published draft is held against its
+  entry once for each reading (AIO-1096).
 - The confirm window comes at v0.7 (AIO-1112, AIO-1113, then AIO-470). From v0.4 until then a plan with a reachability
   change has the finding `reachability_needs_confirm_window`, except that of the node file, and settings of this class are
   shown and cannot be changed (AIO-552).

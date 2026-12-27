@@ -8,12 +8,10 @@ paths:
 
 # kelva-base, and what kelva-node and kelva-cli share with it
 
-Source: `configuration-identity.md` (AIO-17),
-`settings-and-rights.md` (AIO-548),
-`data-and-service-patterns.md` (AIO-446),
-`supervision-recovery.md` (AIO-537),
-`logging.md` (AIO-796) and the owner decisions recorded on them. If
-a rule here disagrees with a note or a later decision, the note wins: tell the lead so this file is
+Source: `configuration-identity.md` (AIO-17), `settings-and-rights.md` (AIO-548),
+`data-and-service-patterns.md` (AIO-446), `supervision-recovery.md` (AIO-537), `logging.md`
+(AIO-796) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+decision, the note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
 corrected.
 
 A rule here binds code that exists, or code that the next releases add. The detail of a later release

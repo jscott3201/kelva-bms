@@ -5,13 +5,11 @@ paths:
 
 # kelva-node: the process, its parts and its life
 
-Source: `supervision-recovery.md` (AIO-537),
-`node-lifecycle-security.md` (AIO-177),
-`configuration-identity.md` (AIO-17), the budgets per
-hardware class in `performance-budget.md` (AIO-393) and
-the owner decisions recorded on them. If a rule here disagrees with a note or a later decision, the
-note wins: tell the lead so this file is corrected. `base.md` loads beside this file and holds the
-store, the registers and the logs.
+Source: `supervision-recovery.md` (AIO-537), `node-lifecycle-security.md` (AIO-177),
+`configuration-identity.md` (AIO-17), the budgets per hardware class in `performance-budget.md`
+(AIO-393) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+decision, the note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
+corrected. `base.md` loads beside this file and holds the store, the registers and the logs.
 
 A rule here binds code that exists, or code that the next releases add. The detail of a later release
 waits in its note, in the table at the end: read that note before you build a part of it. The words

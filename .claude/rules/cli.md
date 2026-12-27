@@ -5,11 +5,10 @@ paths:
 
 # kelva-cli: the kelva command line tool
 
-Source: `engineering-commissioning.md`,
-`terminal-screens.md` (AIO-388),
-`agent-experience.md` (AIO-569) and the owner decisions
-recorded on them. If a rule here disagrees with a note or a later decision, the note wins: tell the
-lead so this file is corrected.
+Source: `engineering-commissioning.md`, `terminal-screens.md` (AIO-388), `agent-experience.md`
+(AIO-569) and the owner decisions recorded on them. If a rule here disagrees with a note or a later
+decision, the note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
+corrected.
 
 ## The command line tool
 

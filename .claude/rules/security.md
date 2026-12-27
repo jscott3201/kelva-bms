@@ -13,11 +13,10 @@ paths:
 
 # Every node crate, the workspace, the bench, the guide and the gate: the threat model
 
-Source: `threat-model.md` (AIO-409), with
-`node-lifecycle-security.md` (AIO-177),
-`remote-administration.md` (AIO-560) and
-`certificates-and-keys.md` (AIO-576). If a rule here
-disagrees with a note or a later decision, the note wins: tell the lead so this file is corrected.
+Source: `threat-model.md` (AIO-409), with `node-lifecycle-security.md` (AIO-177),
+`remote-administration.md` (AIO-560) and `certificates-and-keys.md` (AIO-576). If a rule here
+disagrees with a note or a later decision, the note wins, within the limit that `AGENTS.md` sets:
+tell the lead so this file is corrected.
 
 A rule here binds code that exists, or code that the next releases add. The detail of a later release
 waits in its note, in the table at the end: read that note before you build a part of it. The words
@@ -118,8 +117,17 @@ move in here with the code of that release.
 
 - Each change to a surface names the suite (S1 to S12) that covers it and adds its cases: the
   authorization matrix row for a new operation, a fuzz target for a new parser (one `bolero` test that sets `with_iterations`, AIO-1122), an egress case for
-  a new outbound call, once that suite has started (the note's test plan says when each starts).
+  a new outbound call, once that suite has started.
   A milestone closes only when its security gate in the note is green.
+- The suites, each with the release it starts in: S1 authorization matrix (v0.4). S2 parser fuzzing (log store
+  segments and indexes v0.3.1; request bodies, the filter, cursors and the updater's request reader v0.4; what else
+  exists by then v0.6; each later parser in the release that first opens it). S3 sign-in and sessions (v0.4).
+  S4 workspace in a real browser (v0.5; the listener's headers, cookies and Origin rules v0.4). S5 origin and
+  listener truth (v0.4; the port scan v0.5.2). S6 egress guard (v0.4, then each client when it registers). S7 supply
+  chain (v0.4). S8 field adversary on the bench (v0.5.2 for what a node that only reads can get, the rest v0.6).
+  S9 hard stop and degraded node (v0.6). S10 agent red team (v0.11). S11 update and restore attacks (the updater's
+  inbox and requests v0.4, the bundle v0.5.2, the rest v0.12). S12 host hardening (the parser child's and the
+  updater's units v0.4, the node's unit and the install checks v0.5.2, the rest v0.12).
 
 ## Later releases, in their notes
 

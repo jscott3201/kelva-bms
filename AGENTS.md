@@ -21,9 +21,11 @@ Read in this order before the first change, as the lead session or as a speciali
 2. The issue you are assigned, with its comments, blockers and linked design note. Issues live in
    Linear, team `AIO`.
 3. The design notes, which are pages in Linear and not files here. Know what each note under "Start
-   here" in [the list of them](docs/design/README.md) settles, since they hold for every crate, and
-   read the sections your issue touches. Then read the note behind the crate you touch: its `//!`
-   header names it, and the list has the notes by layer with the path rule that restates them.
+   here" in [the list of them](docs/design/README.md) settles, since they hold for every crate: a
+   specialist from the list and the path rules, the lead from the notes. The lead reads the sections
+   that the issue touches and the note behind the crate: its `//!` header names it, and the list has the
+   notes by layer with the path rule that restates them. A specialist reads the parts that its brief
+   quotes, and stops when a part that it needs is missing.
 
 A decision is settled when it stands in the issue text, which says what a piece delivers, or in the
 design note, which says how it works and why. The lead puts every decision there before it writes a
@@ -183,7 +185,10 @@ each milestone and the rules for running three at once are in
 [`docs/agents/README.md`](docs/agents/README.md). The kits live in `.claude/`: agent definitions,
 shared skills, and path rules that load for whoever touches a crate. A path rule restates its
 design note; where they disagree, the note wins and the rule is corrected. A design change that needs
-another rule changes it in the pull request that builds the thing, not in one of its own.
+another rule changes it in the pull request that builds the thing, not in one of its own. Until that
+pull request merges, the rule holds for the code that is there, and the note for what that issue builds.
+A brief that touches such a rule says which one holds for its piece. A correction that builds nothing
+goes in a pull request of the design lead, and is reviewed like any other.
 
 ## Standing rules
 
@@ -215,10 +220,10 @@ another rule changes it in the pull request that builds the thing, not in one of
    The one exception is the footer that the design lead's environment adds to the description of its
    pull requests (owner, 2026-12-20); the squash body leaves it out.
    Generate identifiers in tests instead of pasting them.
-10. A file whose format this repository defines is JSON, but for the kinds that the table in
-    `docs/design/data-and-service-patterns.md`, "File formats", names; TOML and YAML are only for tools
-    that are not ours (owner, 2026-12-23). The node file and `npm-licences.toml` are TOML until AIO-1126
-    and AIO-1128 (v0.3 Collect).
+10. A file whose format this repository defines is JSON, but for the kinds that
+    `.claude/rules/data.md` lists (`docs/design/data-and-service-patterns.md`, "File formats"); TOML and
+    YAML are only for tools that are not ours (owner, 2026-12-23). The node file and `npm-licences.toml`
+    are TOML until AIO-1126 and AIO-1128 (v0.3 Collect).
     Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
     importer, no dual-read path. Two freezes are the exception. The first is one layout, that of v0.5.2
     Install, from its tag through its patches: a site on it keeps everything when it moves to `v0.12`

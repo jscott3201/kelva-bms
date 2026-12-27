@@ -6,12 +6,10 @@ paths:
 
 # kelva-drivers: the driver contract and drivers
 
-Source: `driver-binding.md` (AIO-8),
-`driver-model.md`,
-`bms-coexistence.md` (AIO-19),
-`troubleshooting-toolbox.md` and the owner decisions
-recorded on them. If a rule here disagrees with the note or a later decision, the note
-wins: tell the lead so this file is corrected.
+Source: `driver-binding.md` (AIO-8), `driver-model.md`, `bms-coexistence.md` (AIO-19),
+`troubleshooting-toolbox.md` and the owner decisions recorded on them. If a rule here disagrees with
+the note or a later decision, the note wins, within the limit that `AGENTS.md` sets: tell the lead
+so this file is corrected.
 
 - One shape: network, device, point. One supervised tokio task per network.
 - The trait has a read half (scan, inventory, watch, unwatch, read now, health) and a write half

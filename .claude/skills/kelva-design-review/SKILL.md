@@ -51,8 +51,8 @@ can check it on its issue.
    but this review checks that.
 7. **Hygiene:** the standing rules on links, names and standard text hold.
 
-8. **An independent reader.** A new or changed rule about time, recovery, rights or stored data is read by
-   somebody who did not write it, from the text alone (`docs/agents/README.md`, "The lead").
+8. **An independent reader.** A new or changed rule about time, recovery, rights or stored data is read by a
+   design thread that did not write it, from the text alone (`docs/agents/README.md`, "The lead").
    If you are that reader, look for a state with no row and for two rows that fit one state, and try the rule
    with a small program. If you are not, say which rules of the change still need one.
 

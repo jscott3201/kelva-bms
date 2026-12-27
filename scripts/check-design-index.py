@@ -8,14 +8,15 @@ as in "| Site model (`site-model`) |". Code, path rules and documents name a not
 
 - a mention of a note that the list does not have, in any file that git tracks;
 - a name that stands in the list twice, and a list without a name;
-- a note that is a file beside the list, because the page in Linear is the note;
-- a relative link in the list or in a path rule that leads to no file;
-- a path rule over 12 KiB. An agent loads every rule whose paths match before it has read a line of the
-  note, so a rule holds what binds the code that is there or about to be, and the detail of a later
-  release waits in its note.
+- a note that is a file beside the list or in a folder there, because the page in Linear is the note;
+- a relative link in any tracked Markdown file that leads to no file;
+- a path rule that is not UTF-8, or is over 12 KiB. An agent loads every rule whose paths match before it
+  has read a line of the note, so a rule holds what binds the code that is there or about to be, and the
+  detail of a later release waits in its note.
 
 It reads inline links and images. Reference-style links, anchors inside a file and angle-bracket targets
-with spaces are not checked. Links in fenced code and in inline code are quoted text, not links.
+with spaces are not checked, nor are links from the root of the guide's site. Links in fenced code and in
+inline code are quoted text, not links.
 
 `CHANGELOG.md` tells what was, and the scripts name notes in cases of their own: a mention in either is
 not checked. It does not see the notes themselves: whether a page has the short name that the list
@@ -52,8 +53,8 @@ def targets(text: str) -> list[str]:
     """The relative link targets in one Markdown text, without their anchors."""
     found = []
     for target in LINK.findall(INLINE_CODE.sub("", FENCE.sub("", text))):
-        if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) or target.startswith("#"):
-            continue  # a URL, a mail address or an anchor in the same file
+        if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) or target.startswith(("#", "/")):
+            continue  # a URL, a mail address, an anchor in the same file or a page of the guide's site
         found.append(target.split("#", 1)[0])
     return found
 
@@ -69,27 +70,31 @@ def problems(root: Path, files: list[str]) -> list[str]:
     rules = {Path(name).stem for name in files if name.startswith(RULES)}
     for name in files:
         path = root / name
-        if re.fullmatch(r"docs/design/[^/]+\.md", name) and name != INDEX:
+        if re.fullmatch(r"docs/design/.+\.md", name) and name != INDEX:
             found.append(f"{name}: the note is a page in Linear, so keep no file of it here")
             continue
-        if name == "CHANGELOG.md" or name.startswith("scripts/") or not path.is_file():
+        if not path.is_file():
             continue
         data = path.read_bytes()
         text = data.decode("utf-8", errors="replace")
+        if name.endswith(".md"):
+            for target in targets(text):
+                if not (path.parent / target).exists():
+                    found.append(f"{name}: the link to {target} leads to no file")
+        if name == "CHANGELOG.md" or name.startswith("scripts/"):
+            continue
         known = {*names, "README"}
         cited = [one for one in MENTION.findall(text) if one not in known]
         if name.startswith(RULES):
             cited += [one for one in IN_A_RULE.findall(text) if one not in known | rules]
+            if text.encode("utf-8") != data:
+                found.append(f"{name}: is not UTF-8")
             if len(data) > RULE_LIMIT:
                 found.append(
                     f"{name}: {len(data)} bytes, over the limit of {RULE_LIMIT}; "
                     "leave the detail of a later release in its note"
                 )
         found += [f"{name}: names the design note {one}, which {INDEX} does not list" for one in dict.fromkeys(cited)]
-        if name == INDEX or name.startswith(RULES):
-            for target in targets(text):
-                if not (path.parent / target).exists():
-                    found.append(f"{name}: the link to {target} leads to no file")
     return found
 
 
@@ -104,6 +109,7 @@ def self_test() -> None:
         "crates/a.rs": "//! See `docs/design/doors.md` and `docs/design/README.md`, and `other.md`.\n",
         "crates/picture.png": "\udcff",
         "CHANGELOG.md": "docs/design/gone.md\n",
+        "guide/a.md": "[a page](/product/), [a file](../crates/a.rs)\n",
         "scripts/a.py": "docs/design/gone.md\n",
     }
     unlisted = f"names the design note gone, which {INDEX} does not list"
@@ -113,6 +119,14 @@ def self_test() -> None:
         ("crates/a.rs", "docs/design/gone.md, docs/design/gone.md", [f"crates/a.rs: {unlisted}"]),
         (".claude/rules/x.md", "Source: `gone.md`.", [f".claude/rules/x.md: {unlisted}"]),
         (".claude/rules/x.md", "[a](old.md)", [".claude/rules/x.md: the link to old.md leads to no file"]),
+        (".claude/rules/x.md", "\udcff", [".claude/rules/x.md: is not UTF-8"]),
+        ("guide/a.md", "[a](old.md#part)", ["guide/a.md: the link to old.md leads to no file"]),
+        ("CHANGELOG.md", "[a](old.md)", ["CHANGELOG.md: the link to old.md leads to no file"]),
+        (
+            "docs/design/more/doors.md",
+            "Text.\n",
+            ["docs/design/more/doors.md: the note is a page in Linear, so keep no file of it here"],
+        ),
         (INDEX, whole[INDEX] + "[a](old.md)\n", [f"{INDEX}: the link to old.md leads to no file"]),
         (INDEX, whole[INDEX] + "\n| Doors again (`doors`) | none |\n", [f"{INDEX}: doors stands in the list twice"]),
         (INDEX, "# Design notes\n", [f"{INDEX}: no row of a table has the short name of a note"]),
