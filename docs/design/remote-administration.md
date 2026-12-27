@@ -234,7 +234,7 @@ request each is refused, unless a window is open for it. Their remote sessions e
 follow the rules for an ended session. The same act publishes a revision that takes the flag off
 every outside grant, so turning the setting on again restores none.
 
-**Seeing it.** From v0.8.1 the Sessions and access windows tab says whether the setting is on and lists
+**Seeing it.** From v0.8.1 the Sessions and access windows page says whether the setting is on and lists
 each outside grant that carries the flag, with the flag's end and who set it. The posture view lists
 the same once it has a screen. Turning the setting on or off, and setting the flag on an outside
 grant, are audit records and also event kinds for the site's event routes. The audit record of every
@@ -382,12 +382,12 @@ Every write to equipment passes command authority, without exception (AGENTS.md 
 
 | Way | What the technician gets | Passes command authority | What the node records |
 | --- | --- | --- | --- |
-| Kelva's toolbox, engineering mode | Any writable property, BBMD and router tables, device backup and restore, objects, files, the node's alarm recipient entry | Yes | Every act as a typed operation |
+| Kelva's toolbox, write mode | Any writable property, BBMD and router tables, device backup and restore, objects, files, the node's alarm recipient entry | Yes | Every act as a typed operation |
 | BACnet routing session | Their own BACnet tool reads the field networks | Reads only: the router refuses every write and every other request that changes a device | Each forwarded request: source, device, service; every refusal |
 
-### Toolbox engineering mode (v0.7 Diagnose and v0.7.1 Commission)
+### Toolbox write mode (v0.7 Diagnose and v0.7.1 Commission)
 
-Decided 2026-12-20 (question 6a). Beside checkout, through command authority. The mode itself and items 1, 2, 6 and 7 ship at v0.7 Diagnose; items 3, 4 and 5 follow at v0.7.1 Commission, with the file store (AIO-852, AIO-853). Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)). The device actions not listed here (time sync, reinitialize, communication control, acknowledging on a controller and a field schedule write) run outside engineering mode and need only their own right (AIO-899).
+Decided 2026-12-20 (question 6a). Beside checkout, through command authority. It was called engineering mode until 2026-12-27; the name went to a mode of the workspace that gives no such leave ([operator-workspace.md](operator-workspace.md), “The shell”). The mode itself and items 1, 2, 6 and 7 ship at v0.7 Diagnose; items 3, 4 and 5 follow at v0.7.1 Commission, with the file store (AIO-852, AIO-853). Items 1, 4 and 5 need the Engineering write right; items 2, 3, 6 and 7 are device actions, each with its own right ([settings-and-rights.md](settings-and-rights.md)). The device actions not listed here (time sync, reinitialize, communication control, acknowledging on a controller and a field schedule write) run outside write mode and need only their own right (AIO-899).
 
 **Off until enabled for the device** (design lead, 2026-12-22, AIO-895). An act of items 1, 4 and 5 that changes a device is off by default, as every device action is. An Administrator enables engineering writes per network or device, and at a site with a BMS for one device at a time, in the Device actions settings group. The right and the mode do not replace that: without it the write is refused with `device_engineering_write_off`, which names the device and the setting. Reading a File object changes nothing and needs only the right and the mode. An engineering write names a device's property, not a point, so it needs no allow list entry. Where that property is one that a point of the site carries, the point's allow list entry, its limits and the claim rules hold as well, so the mode is never a way round them.
 
@@ -427,19 +427,21 @@ The items:
    element services (`bacnet-client` `add_list_element` and `remove_list_element` on rusty-bacnet's
    `dev` branch); the build confirms them at the pinned commit, and anything missing is an ask there.
 
-Engineering mode is entered per session (design lead, 2026-12-21, AIO-563), only with Engineering write; a device-action right alone does not enter it, and each device action inside it still needs its own right. A person with the
+Write mode is entered per session (design lead, 2026-12-21, AIO-563), only with Engineering write; a device-action right alone does not enter it, and each device action inside it still needs its own right. A person with the
 Engineering write right ([settings-and-rights.md](settings-and-rights.md)) turns it on for their own session with a fresh sign-in; it ends when they turn it off, when
 the session ends, or at the session's idle limit, and it is never carried to another session or
 restored after a restart. Every act in it is still checked one by one against the person's rights
 and, from a remote session, the remote ceiling; entering the mode grants nothing by itself.
 Entering and leaving it, by hand, at the session's end or at the idle limit, are journal entries
 naming the person and the session, so the audit reader shows the span each act fell in.
+The switch between Building and Engineering neither starts nor ends it, and the header shows it in both while it is on
+([operator-workspace.md](operator-workspace.md), “The shell”).
 
 This amends [troubleshooting-toolbox.md](troubleshooting-toolbox.md), which kept every tool
-read-only: the read-only tools stay as they are, and engineering mode is a separate class whose
+read-only: the read-only tools stay as they are, and write mode is a separate class whose
 every act is a command authority action. A maker's proprietary programming that needs writes
 outside these operations is not offered through the node in v1: read-only routing lets a maker's
-tool look, and a change goes through engineering mode or a device action's own right.
+tool look, and a change goes through write mode or a device action's own right.
 
 ### BACnet routing sessions
 
@@ -499,7 +501,7 @@ and the firewall profile keeps every other protocol apart.
   request's first segment, and later segments are dropped without another call, so the audit trail
   holds one entry per refusal.
   A service added to the protocol later is refused until this list names it. Writes are made in
-  Kelva's engineering mode, through command authority (owner, 2026-12-20).
+  Kelva's write mode, through command authority (owner, 2026-12-20).
 - **No routing session before the stack can filter.** rusty-bacnet has a hosted multi-port router
   (`bacnet-network`, `BACnetRouter` over `bacnet-router-core`); its control policy gates only
   routing-table messages, and forwarded APDUs pass with no hook (read at dev f7b6df9). An admission
@@ -686,9 +688,9 @@ something, so no setting undoes them.
 | Remote origin: interface role, remote ranges, road in session and audit, posture warning | v0.6 Command |
 | Remote flag on grants and the remote ceiling in the decision function, with matrix cases; remote stop switch reset | v0.6 Command |
 | Remote device actions in the ceiling (ReinitializeDevice, DeviceCommunicationControl, controller backup and restore) and the local witness settings | v0.7.1 Commission |
-| Toolbox engineering mode: property writes, BBMD, foreign-device and routing tables, the alarm recipient entry | v0.7 Diagnose |
-| Toolbox engineering mode: controller backup and restore, object create, delete and configuration, File objects | v0.7.1 Commission, with the file store |
-| Access windows, standing remote access for outside parties, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows tab | v0.8.1 Operate |
+| Toolbox write mode: property writes, BBMD, foreign-device and routing tables, the alarm recipient entry | v0.7 Diagnose |
+| Toolbox write mode: controller backup and restore, object create, delete and configuration, File objects | v0.7.1 Commission, with the file store |
+| Access windows, standing remote access for outside parties, remote idle and absolute limits, the banner, console switch and event settings, the Sessions and access windows page | v0.8.1 Operate |
 | Several identity providers marked by party | v0.17 Integrate, beside OpenID Connect sign-in (owner, 2026-12-21, AIO-565, to ship with sign-in; both moved here by the owner on 2026-12-22) |
 | BACnet routing sessions and the service role | v0.17 Integrate, once Kelva's rusty-bacnet pin carries the forwarded-request hook; read-only |
 | Passkeys when reached by a name | v0.11.2 Harden |
@@ -717,10 +719,10 @@ widens remote reach is.
 | 4 | May disruptive device actions be done remotely? | Yes, with the right, audited; witness per action is a setting, off (against the recommendation) |
 | 5 | May a stop switch be reset remotely? | Any Administrator with a fresh second factor (against the recommendation) |
 | 6 | May remote engineers reach field controllers with their own tools? | Answered in words: grow the toolbox, allow on-site routing, explore tunnels |
-| 6a | Grow the toolbox? | Engineering mode in v0.7 Diagnose through command authority (as recommended) |
+| 6a | Grow the toolbox? | Engineering mode, now Toolbox write mode, in v0.7 Diagnose through command authority (as recommended) |
 | 6b | Where may on-site routing start from? | Service role by default; management network where a setting allows (as recommended) |
 | 6c | Which remote tunnels, and when? | BACnet, inside an access window, after the first release; the TCP tunnel is left out of v1 (owner, 2026-12-20, on review) |
-| 6d | May a technician's own tool write through routing? | No: rule 5 stays absolute; routing is read-only and waits for the stack's filter; writes go through engineering mode (owner, 2026-12-20, on review) |
+| 6d | May a technician's own tool write through routing? | No: rule 5 stays absolute; routing is read-only and waits for the stack's filter; writes go through engineering mode, now Toolbox write mode (owner, 2026-12-20, on review) |
 | 7 | More than one identity provider? | Up to four, each marked owner or outside party (as recommended) |
 | 8 | Phishing-resistant sign-in for remote administrators? | Required where a DNS name exists; one-time code fallback (as recommended) |
 | 9 | Site link in the first release? | No, after it (as recommended) |

@@ -4,11 +4,11 @@ Exported on 2026-12-19 from the accepted note. This file is now the source: amen
 
 Status: accepted by the owner on 2026-12-19 with all three questions answered. Design only; nothing here is built or tested.
 
-**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** An engineering mode joins the toolbox in v0.7 Diagnose, separate from the read-only tools: writes of any writable property, BBMD and router table edits, and, from v0.7.1 Commission, device backup and restore, object create and delete, and File objects, each a command authority action. Read-only BACnet routing sessions let a technician's own tool read the field through the node, fenced and audited; writes go through engineering mode.
+**Amended by [remote-administration.md](remote-administration.md) (AIO-560, owner, 2026-12-20).** A write mode joins the toolbox in v0.7 Diagnose, separate from the read-only tools: writes of any writable property, BBMD and router table edits, and, from v0.7.1 Commission, device backup and restore, object create and delete, and File objects, each a command authority action. Read-only BACnet routing sessions let a technician's own tool read the field through the node, fenced and audited; writes go through write mode.
 
 **Amended by the alignment review (owner, 2026-12-20).** The whole toolbox lands in v0.7 Diagnose: probes, surveys, captures, the diagnostics operations and screens, and the device actions. v0.3 Collect and v0.3.1 Model (one release until 2026-12-27) keep only the evidence they read (health counters first, then passive evidence and the point trace). See “Phasing by milestone”.
 
-**Amended by [operator-workspace.md](operator-workspace.md), "Drivers" (owner, 2026-12-21).** The networks page (health card and evidence map) and the network and device tools open from Engineering's Drivers tab, on each network's and device's page; Diagnostics keeps the cross-network exchange log, captures and the Logs viewer.
+**Amended by [operator-workspace.md](operator-workspace.md), "Drivers" (owner, 2026-12-21).** The networks page (health card and evidence map) and the network and device tools open from Drivers, in Engineering's Network tree, on each network's and device's page; Diagnostics keeps the cross-network exchange log, captures and the Logs viewer.
 
 ## Summary and recommendation
 
@@ -32,7 +32,7 @@ The toolbox adds no new principle; it puts accepted decisions to work for the pe
 | Source | What it fixes for the toolbox |
 | --- | --- |
 | Driver binding (AIO-8) | Health at three levels; a status page per network, device and point with the collection method and why; paced requests, scoped scans, no configuration writes or communication control by itself; device actions and engineering writes off at sites with a BMS unless enabled per device; routers only for MS/TP in the first release |
-| Engineering and commissioning (AIO-176) | The engineering workspace is where integrators work; the `kelva` tool is a client of the API; test writes go through checkout and command authority, with a witness on site for remote writes |
+| Engineering and commissioning (AIO-176) | Engineering mode is where integrators work; the `kelva` tool is a client of the API; test writes go through checkout and command authority, with a witness on site for remote writes |
 | API and agent interface (AIO-18) | One typed operation catalog generates routes, MCP tools, the TypeScript client and the rights description; MCP is mounted in the node only with AI on; bacnet-mcp stays an off-node engineering tool; device text comes back in an untrusted envelope |
 | Running beside an existing BMS (AIO-19) | The BMS is a second source; no recipient-list edits outside the alarm recipient entry device action, enabled per device; paced priority array survey; a table that shares a slot with another writer is refused |
 | Operator workspace (AIO-175) | The “why” panel on every point, place-organised pages, the report view, WCAG 2.2 AA |
@@ -306,7 +306,7 @@ The catalog gains a `diagnostics` family. For compiled-in drivers each tool is d
 
 ### The workspace
 
-The toolbox is a part of the engineering workspace (AIO-176), with one piece in every operator page:
+The toolbox is a part of Engineering mode (AIO-176), with one piece in every operator page:
 
 - **Networks page.** A health card per network and a network map drawn only from evidence: the node’s interface, its foreign-device registration, BBMDs, routers, network numbers and devices. A link the node has no evidence for is drawn as unknown, never as healthy. It reuses the shared read-only graph canvas ([graph-views.md](graph-views.md), AIO-877), the component the sequence editor is built on (React Flow with dagre layout).
 - **Device page, diagnostics tab.** Health, the timeline, the exchange log, the node’s subscriptions, the node log filtered to the device (`logs.read`, with the Read logs right; [logging.md](logging.md)), and the tools panel.

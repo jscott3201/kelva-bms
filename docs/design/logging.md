@@ -428,8 +428,8 @@ Three prefixes join the `kelva-base` register and the prefix register in
 
 | Screen | Where | What it does |
 | --- | --- | --- |
-| Logs | Engineering, Diagnostics, beside the exchange log and captures; a Logs tab on device, network and equipment pages with the subject preset | Live tail and search by time, severity, category, subject chips and text. A row opens a panel with every field the reader may see, device text boxed as untrusted, and Show related: the same request, or the same device within 5 minutes, with exchange records and journal entries the reader may read. Download as JSON lines |
-| Logging | Administration, Settings, Diagnostics | The category tree with effective level and its source; the running-raise banner; the store gauge: size, days covered, today's writes against the share, drops today |
+| Logs | Diagnostics, under Site node in Engineering, beside the exchange log and captures; a Logs tab on device and network pages, and the Logs view of equipment in Engineering, with the subject preset | Live tail and search by time, severity, category, subject chips and text. A row opens a panel with every field the reader may see, device text boxed as untrusted, and Show related: the same request, or the same device within 5 minutes, with exchange records and journal entries the reader may read. Download as JSON lines |
+| Logging | Settings, Diagnostics, under Site node in Engineering | The category tree with effective level and its source; the running-raise banner; the store gauge: size, days covered, today's writes against the share, drops today |
 | Destinations | Same page, second tab | State, lag, bytes against budget, last error; an add flow with a test send and a redaction profile |
 | Triggers | Same page, third tab | The shipped triggers, minutes kept, scope, when each last fired and what it wrote |
 | Timed raise | A dialog from Logging and from any device, network or equipment page | Scope, level, 15 minutes to 7 days, destinations, an optional note (a reason when looser), estimated volume; the banner with time left and Stop, wide and narrow |
@@ -500,7 +500,7 @@ recorder and the queues add 16 MB of memory on the edge class; each destination 
 | AIO-800 | v0.4 Serve | Levels as operated site settings with their order, and timed raises |
 | AIO-801 | v0.4 Serve | `logs.read` with its search budget, `logs.tail`, the Read logs right, `kelva logs` |
 | AIO-802 | v0.6 Command | The flight recorder and triggers |
-| AIO-803 | v0.7 Diagnose | The Logs viewer and the Logs tab on device, network and equipment pages |
+| AIO-803 | v0.7 Diagnose | The Logs viewer and the Logs tab on device and network pages, and the Logs view of equipment |
 | AIO-804 | v0.8.1 Operate | The Logging, Destinations and Triggers pages; the raise dialog and banner |
 | AIO-805 | v0.9 Notify | The export engine, the OpenTelemetry destination, delivery, bounds, pausing, trust purposes |
 | AIO-806 | v0.9 Notify | Syslog destinations |

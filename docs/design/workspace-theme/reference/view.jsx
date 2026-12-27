@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { cx } from './primitives.jsx';
 
-// Simple (default) or Detailed: a per-person preference, stored on the node.
+// Simple (the default in Building mode) or Detailed (the default in Engineering): a per-person preference, stored on the node.
 // Simple shows exceptions only; Detailed shows every fact. Both views hold the same data and the same rights.
 const ViewContext = React.createContext('simple');
 export function ViewProvider({ view = 'simple', children }) {

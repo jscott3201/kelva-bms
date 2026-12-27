@@ -214,7 +214,7 @@ the program, clause by clause (AIO-1073, v0.10.1).
   its clause. A clause with no block or test is marked.
 
 Operators read the same words on the equipment page, "How it is meant to run" (AIO-941). For a program
-with no text the tab says "no written sequence". Before a handover the as-commissioned values there read
+with no text the view says "no written sequence". Before a handover the as-commissioned values there read
 "not recorded".
 
 ## Comparing behaviour

@@ -109,9 +109,13 @@ export interface AppHeaderProps {
   agentsTripped?: boolean; automationTripped?: boolean;
   /** False on a site with AI off: no Stop agents switch. */
   showAgents?: boolean;
-  /** The workspace switch beside the person menu: the workspaces the role can use. Hidden when there is one. */
-  workspaces?: WorkspaceKey[];
-  workspace?: WorkspaceKey;
+  /** The mode switch beside the site name: the modes the person's rights reach. Hidden when there is one. */
+  modes?: Mode[];
+  mode?: Mode;
+  /** In both modes: the draft the person has open and its count of changes. */
+  draft?: { name: string; changes: number };
+  /** In both modes, at every width: Toolbox write mode is on, with the act that turns it off. The mode switch never changes it. */
+  toolboxWrite?: { onTurnOff: () => void };
 }
 export interface StageCellProps { state?: 'done' | 'active' | 'blocked' | 'waived' | 'todo'; detail?: string }
 export interface ReadinessBoardProps { rows: { name: string; cells: StageCellProps[] }[] }
@@ -249,6 +253,7 @@ export interface PlanReviewProps {
   sequences?: { name: string; default?: 'hold' | 'run' }[];
 }
 export interface ConfigDiffProps { file: string; from: string; to: string; lines: { op: ' ' | '+' | '-'; text: string; a?: number; b?: number }[]; canRollBack?: boolean }
+/** `nav`: the settings groups. In the built frame they stand in the left rail; the column of their own that the pictures show is not built. */
 export interface SettingsLayoutProps { nav: { heading: string; items: { label: string; icon: string; badge?: string }[] }[]; current: string; title: string; description?: React.ReactNode; draft?: React.ReactNode; children?: React.ReactNode }
 export interface SettingsSectionProps { title: string; description?: React.ReactNode; children?: React.ReactNode }
 
@@ -269,10 +274,10 @@ export interface PlaceRailItem { id: string; label: string; icon: string; depth:
 export interface PlaceRailProps { items: PlaceRailItem[]; current?: string; view?: 'places' | 'systems' }
 export interface AppShellProps {
   header: AppHeaderProps; band?: React.ReactNode; rail: PlaceRailProps; scope?: string;
-  /** A tab of the current workspace (operator-workspace.md, "Section tabs"). */
-  section?: WorkspaceSection;
-  /** The workspace shown; the header's switch lists those the role can use. */
-  workspace?: WorkspaceKey;
+  /** The open page of the mode (operator-workspace.md, "Where each page lives"). */
+  page?: WorkspacePage;
+  /** The mode shown; the header's switch lists those the person can use. */
+  mode?: Mode;
   /** AI on for this site: adds Agents and the Stop agents switch. Proposals is there with AI on or off. */
   ai?: boolean; panel?: React.ReactNode; panelTitle?: string; onClosePanel?: () => void;
   /** Text for the dashed “Early prototype” strip. */
@@ -325,17 +330,23 @@ export declare function LiveAnnouncer(props: { message?: string }): React.ReactE
    ReportView column type 'point' */
 
 // ---- remaining review parts and workspaces ----
-export type WorkspaceKey = 'operations' | 'engineering' | 'administration' | 'summary';
-export type WorkspaceSection =
-  | 'Now' | 'Attention' | 'Cases' | 'Overrides' | 'Schedules' | 'Trends' | 'Reports' | 'Proposals' | 'Agents'
-  | 'Readiness' | 'Drivers' | 'Model' | 'Drafts' | 'Diagnostics' | 'Sequences' | 'Tests' | 'Handover'
-  | 'People and roles' | 'Settings' | 'Node' | 'Sessions and access windows' | 'Security' | 'Audit' | 'Updates and backups' | 'Certificates' | 'Stop switches'
-  | 'Summary' | 'Energy';
+/** The two modes of the workspace (operator-workspace.md, "The shell"). An address never names the mode. */
+export type Mode = 'building' | 'engineering';
+export type BuildingPage =
+  | 'Now' | 'Attention' | 'Cases' | 'Occupants' | 'Overrides' | 'Schedules' | 'My visit'
+  | 'Trends' | 'Site summary' | 'Energy' | 'Reports' | 'Proposals' | 'Agents';
+export type EngineeringPage =
+  | 'Open work' | 'Readiness' | 'Tests' | 'Handover' | 'Model'
+  | 'Node' | 'Settings' | 'Diagnostics' | 'Stop switches' | 'Security' | 'Updates and backups' | 'Certificates'
+  | 'People and roles' | 'Sessions and access windows' | 'Drafts' | 'Audit' | 'Drivers' | 'Sequences';
+export type WorkspacePage = BuildingPage | EngineeringPage;
+/** How Engineering's one tree is arranged. */
+export type TreeArrangement = 'building' | 'network' | 'logic';
 export type BuiltInRole = 'Viewer' | 'Analyst' | 'Owner' | 'Operator' | 'Technician' | 'Engineer' | 'Administrator' | 'Auditor' | 'Security administrator';
-/** Where a person lands: their own landing choice (a personal preference), then the first tab of `landingByRole` for their role, then `landing`, then the first tab in order; each only once it has arrived and the person can use it. `landingByRole` is for a person whose only role, beside Viewer, is that one. */
-export declare const WORKSPACES: Record<WorkspaceKey, { label: string; sections: WorkspaceSection[]; landing: WorkspaceSection; landingByRole?: Partial<Record<BuiltInRole, WorkspaceSection[]>> }>;
-/** The workspace a role signs in to once it has arrived, where the person has made no landing choice and holds no other role beside Viewer; everyone else signs in to Operations. The form that gives the Analyst role for energy sets the person's landing choice to Energy in `summary` (v0.12). */
-export declare const SIGN_IN_WORKSPACE: Partial<Record<BuiltInRole, WorkspaceKey>>;
+/** The pages of each mode in the order of the rail, or of the views of the site in Engineering, in named groups. */
+export declare const MODES: Record<Mode, { label: string; groups: { label: string; pages: WorkspacePage[] }[]; landing: WorkspacePage[] }>;
+/** The first pages of a role, in order, for a person whose only role beside Viewer is that one and who has made no landing choice. A page is skipped until it has arrived and while the person may not use it; then the `landing` of the mode applies. Everyone else signs in to Now. The form that gives the Analyst role for energy sets the person's own choice to Energy. */
+export declare const FIRST_PAGES: Partial<Record<BuiltInRole, WorkspacePage[]>>;
 export declare const CASE_STATES: string[];
 export declare function RuleAnswer(props: { answer?: 'fault' | 'clear' | 'not-evaluated'; reason?: string; rule?: string; at?: string }): React.ReactElement;
 export declare function CoverageTag(props: { state?: 'does-not-apply' | 'cannot-bind' | 'bound-no-gate' | 'ready' | 'in-trial' | 'live' | 'paused'; detail?: string }): React.ReactElement;
@@ -358,7 +369,7 @@ export declare function TestRun(props: { name: string; steps: { kind: 'set' | 'r
 export declare function ImportPreview(props: { file: string; rows: { id: number; point: string; change: string; meaning?: string | null; decision?: 'accept' | 'reject' }[] }): React.ReactElement;
 export declare function AgentCard(props: { name: string; sponsor?: string; issuedBy?: string; role?: string; levels?: { kind: string; level: 0 | 1 | 2 | 3 | 4 }[]; budgets?: { label: string; used: number; of: number }[]; dropped?: string; recordExpires?: string; claims?: { point: string; value: string; left: string }[]; refusals?: { code: string; text: string; at: string }[]; acts?: { text: string; at: string; undo?: boolean }[]; creatorDisabled?: boolean }): React.ReactElement;
 export declare function AlarmActionDialog(props: { kind?: 'acknowledge' | 'shelve' | 'out-of-service'; subject?: string; count?: number; noteRequired?: boolean; onConfirm?: () => void }): React.ReactElement;
-/* Also: ViewSwitch workspaceDefault, page, onMakeDefault, onReset · AppShell workspace, workspaceView, rail null · AppHeader canStopAgents, canStopAutomation, attention
+/* Also: ViewSwitch workspaceDefault, page, onMakeDefault, onReset · AppShell workspaceView, rail null · AppHeader canStopAgents, canStopAutomation, attention
    ProposalDiff expiresIn, rejectReason, decidedBy · GraphBlock live, port quality (boundary inputs only) · CaseStateTag until, review states */
 // ---- third pass and owner decisions of 19 December ----
 export declare const BREAKPOINTS: { narrow: number; compact: number; search: number; wide: number };

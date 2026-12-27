@@ -90,7 +90,7 @@ These match the workspace's page templates, so a canvas reads like the rest of t
 | Text view, findings, vectors and diff | Edit, Diff | Program revisions | Engineering › Sequences | AIO-882, v0.10.1 Engineer |
 | Replay, sandbox forcing, shadow values on wires | Replay | History through `oce-replay` | Engineering › Sequences, the case page | AIO-883, v0.10.1 Engineer |
 | Forms as blocks | Live | Programs the share-a-value and event action forms generate | The form's result page | AIO-884, v0.10.1 Engineer |
-| Equipment relations, alarm routes, site automation map | Read-only | Site model, alarm routes, writers by equipment | Model, Administration | AIO-885, after the first release |
+| Equipment relations, alarm routes, site automation map | Read-only | Site model, alarm routes, writers by equipment | Model, Settings | AIO-885, after the first release |
 
 The read-only half ships first, at v0.7 Diagnose, and the editor follows (owner, 2026-12-21, question 1),
 at v0.10.1 Engineer (owner, 2026-12-22; first planned for v0.10). Fault rules are live from v0.5.1
