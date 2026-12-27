@@ -6,14 +6,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kelva_base::supervision::faults::FROM_OUTSIDE;
+use kelva_node::node::Part;
 use rusqlite::Connection;
 use rustix::process::Signal;
 
 use crate::recording::{NEVER, NO_LONGER, ask, journal, kill};
 use crate::site::{LONG, Node, PAUSE, Site};
-
-/// The heartbeat of the scan thread, by the order in which the node makes them.
-const SCAN: u8 = 9;
 
 const FELL_BEHIND: &str =
     "WARN a scan thread fell behind thread=\"kelva-scan-0\" run=\"ended\" frames=1 ";
@@ -29,7 +27,7 @@ const WITHOUT_NOTICE: &str = r#"2 node.process.started {"ended":"without_notice"
 async fn site() -> Site {
     let mut site = Site::new().await;
     let file = site.folder.join("hold");
-    site.fault = Some(format!("{SCAN} hold {}", file.display()));
+    site.fault = Some(format!("{} hold {}", Part::Scan.code(), file.display()));
     site
 }
 
@@ -49,7 +47,7 @@ fn until(what: &str, mut is_so: impl FnMut() -> bool) {
 }
 
 /// Waits for the next frame of the rule, and gives when it was. There is one every five seconds.
-fn a_frame(node: &Node) -> Instant {
+pub fn a_frame(node: &Node) -> Instant {
     let read_at = || node.get("/api/v0/events").1["rules"][0]["now"]["read_at"].clone();
     let last = read_at();
     until("a frame", || read_at() != last);

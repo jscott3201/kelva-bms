@@ -30,6 +30,19 @@ left a value on the device the last time, it may [release that value now](#after
 
 The device need not be there when the node starts. The node asks for it again until it answers.
 
+### Why the node does not command a real device
+
+This version reads a device on a real network, and writes nothing to it. A command to a point there is
+[refused](/api/command-a-point/#if-a-command-is-refused) with `not_on_loopback`, and no setting changes that. There are two
+reasons:
+
+- There is no sign-in yet, so the node cannot know who sends a command.
+- Commands are not finished for equipment that somebody depends on. If the node crashes right after somebody released a
+  value, its disk may not have the release yet. The next start then does not know of it, and keeps the value if the device
+  still has it.
+
+Commands do work on a [simulated device](/develop/run-the-node-against-the-simulated-device/) on the same machine.
+
 ### Under systemd
 
 The node tells systemd how it does, if its unit has `Type=notify` or `WatchdogSec`. You set nothing for that in the node:
@@ -385,6 +398,10 @@ number of changes that were held back. When an hour has passed without another o
 up in the last hour.
 
 A start whose entry cannot be stored does not run.
+
+This version does not check its store by itself. It finds damage only when it reads the damaged place, which can be long
+after the damage was done. So keep [copies of the store](#put-back-a-copy-of-the-store) that were made while the node was
+stopped, and more than the newest one.
 
 A stop also stores the last state of each fault rule, such as how long a delay has run. It replaces what the stop before
 it stored. The node looks at its clock right before that, and stores no state when it finds that time was lost, for example

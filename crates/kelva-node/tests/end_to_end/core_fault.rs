@@ -5,6 +5,7 @@ use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kelva_node::node::Part;
 use rustix::process::Signal;
 
 use crate::recording::journal;
@@ -13,26 +14,14 @@ use crate::site::{LONG, Node, PAUSE, Site};
 /// What the node says when it ends itself for a part.
 const ENDS_NOW: &str = "the node cannot go on without a part that failed";
 
-/// Two parts. The fault finds them by the order in which the node starts its parts.
-const COMMANDS: Fails = Fails(5, "command authority");
-const COLLECTION: Fails = Fails(6, "collection");
+const COMMANDS: Part = Part::Commands;
+const COLLECTION: Part = Part::Collection;
 
-/// The number of the heartbeat of a part, and the name of that part in the log.
-#[derive(Clone, Copy)]
-struct Fails(u8, &'static str);
-
-impl Fails {
-    /// A site whose nodes have the fault in this part, once [`now`] says so.
-    async fn at_a_site(self, fault: &str) -> Site {
-        a_site_that(self.0, fault).await
-    }
-}
-
-/// A site whose nodes have the fault at the heartbeat with this number, once [`now`] says so.
-pub async fn a_site_that(heartbeat: u8, fault: &str) -> Site {
+/// A site whose nodes have the fault in the part with this code, each time that [`now`] says so.
+pub async fn a_site_whose(part: &str, fault: &str) -> Site {
     let mut site = Site::new().await;
     let file = site.folder.join("fail");
-    site.fault = Some(format!("{heartbeat} {fault} {}", file.display()));
+    site.fault = Some(format!("{part} {fault} {}", file.display()));
     site
 }
 
@@ -51,7 +40,7 @@ pub fn now(site: &Site) {
 }
 
 /// The node has ended itself, and says why in one line. Gives that line.
-fn ended_itself<'a>(node: &'a Node, part: &str) -> &'a str {
+fn ended_itself(node: &Node, part: Part) -> &str {
     let told = node.lines_with(ENDS_NOW);
     let [line] = *told else {
         panic!("{:#?}", node.log);
@@ -90,7 +79,7 @@ async fn the_next_start_has_the_claim(site: &Site, claim: &str) {
 /// It is silent for ten seconds first, and the last lines have one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_authority_that_hangs_ends_the_node_with_3_and_the_next_start_has_its_claims() {
-    let site = COMMANDS.at_a_site("block").await;
+    let site = a_site_whose(COMMANDS.code(), "block").await;
     let mut node = site.start();
     let claim = node.turn_on_the_fan();
     now(&site);
@@ -98,7 +87,7 @@ async fn a_command_authority_that_hangs_ends_the_node_with_3_and_the_next_start_
     assert_eq!(node.end_within(LONG), Some(3), "{:#?}", node.log);
     let took = began.elapsed().as_secs();
     assert!((8..=15).contains(&took), "{took}");
-    let line = ended_itself(&node, COMMANDS.1);
+    let line = ended_itself(&node, COMMANDS);
     assert!(line.contains("cause=\"silent\""), "{line}");
     the_next_start_has_the_claim(&site, &claim).await;
 }
@@ -109,7 +98,7 @@ async fn a_command_authority_that_hangs_ends_the_node_with_3_and_the_next_start_
 async fn a_core_runtime_that_freezes_ends_the_node_with_3_and_the_line_says_that_it_was_the_runtime()
  {
     for part in [COMMANDS, COLLECTION] {
-        let site = part.at_a_site("freeze").await;
+        let site = a_site_whose(part.code(), "freeze").await;
         let mut node = site.start();
         let claim = node.turn_on_the_fan();
         // The part is silent before the last worker is blocked, and marks at least every two seconds before that.
@@ -134,7 +123,7 @@ async fn a_core_runtime_that_freezes_ends_the_node_with_3_and_the_line_says_that
 #[tokio::test(flavor = "multi_thread")]
 async fn a_part_that_panics_ends_the_node_with_3_at_once_and_the_next_start_has_its_claims() {
     for part in [COMMANDS, COLLECTION] {
-        let site = part.at_a_site("panic").await;
+        let site = a_site_whose(part.code(), "panic").await;
         let mut node = site.start();
         let claim = node.turn_on_the_fan();
         now(&site);
@@ -142,7 +131,7 @@ async fn a_part_that_panics_ends_the_node_with_3_at_once_and_the_next_start_has_
         assert_eq!(node.end_within(LONG), Some(3), "{:#?}", node.log);
         // Ten seconds would be a silence.
         assert!(began.elapsed() < Duration::from_secs(8));
-        ended_itself(&node, part.1);
+        ended_itself(&node, part);
         the_next_start_has_the_claim(&site, &claim).await;
     }
 }
@@ -150,17 +139,17 @@ async fn a_part_that_panics_ends_the_node_with_3_at_once_and_the_next_start_has_
 /// The part fails at its first mark, before the node runs.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_part_that_panics_during_the_start_ends_the_node_with_3() {
-    let site = COMMANDS.at_a_site("panic").await;
+    let site = a_site_whose(COMMANDS.code(), "panic").await;
     fs::write(site.folder.join("fail"), "").unwrap();
     let mut node = site.launch();
     assert_eq!(node.end_within(LONG), Some(3), "{:#?}", node.log);
-    ended_itself(&node, COMMANDS.1);
+    ended_itself(&node, COMMANDS);
 }
 
 /// Nobody reads the log, and the node ends all the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_part_that_hangs_ends_the_node_with_3_while_the_log_takes_no_line() {
-    let site = COLLECTION.at_a_site("block").await;
+    let site = a_site_whose(COLLECTION.code(), "block").await;
     let (mut node, stuck) = site.launch_with_a_log_that_gets_stuck();
     node.turn_on_the_fan();
     now(&site);
@@ -172,7 +161,7 @@ async fn a_part_that_hangs_ends_the_node_with_3_while_the_log_takes_no_line() {
 /// The stop goes on without the part, and releases what the node holds.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_signal_before_the_hang_shows_stops_the_node_with_1_and_releases_its_claims() {
-    let site = COLLECTION.at_a_site("block").await;
+    let site = a_site_whose(COLLECTION.code(), "block").await;
     let mut node = site.start();
     node.turn_on_the_fan();
     now(&site);
@@ -192,7 +181,7 @@ async fn a_signal_before_the_hang_shows_stops_the_node_with_1_and_releases_its_c
 /// The stop waits for the releases, and nobody makes them. That may take three minutes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_signal_ends_a_node_at_once_whose_stop_hangs() {
-    let site = COMMANDS.at_a_site("block").await;
+    let site = a_site_whose(COMMANDS.code(), "block").await;
     let mut node = site.start();
     let claim = node.turn_on_the_fan();
     now(&site);

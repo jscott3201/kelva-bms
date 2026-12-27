@@ -91,6 +91,13 @@ A start can still fail for a reason that the check does not see:
   used](/configure/run-and-stop-the-node/#when-the-store-cannot-be-used) says what to do then.
 - **The machine,** such as a full disk or a port that another program has.
 
+### Undo a change
+
+Keep the file of before each change, because the node gives you no file back. To undo a change after a start has published
+it, start the node with the old file. [What a start does with a changed
+file](/configure/run-and-stop-the-node/#what-a-start-does-with-a-changed-file) has the steps, and says what to do about the
+time zone.
+
 ### When the store is empty or gone and its log is not
 
 The check does not open the store then, and leaves both files as they are.

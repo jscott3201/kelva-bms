@@ -63,9 +63,24 @@ hide: timing, ordering or a shared resource is wrong.
   whoever holds its `Pulse` puts a `Fault` in (`kelva_base::supervision::faults`), and the part takes it
   where it marks its heartbeat next. It goes on when the test lets go, and at the end of the test. The type
   needs the feature `fault-injection`, in `[dev-dependencies]` only as well.
-  A node that a test runs as a process of its own gets its fault by the environment (`FROM_OUTSIDE` there).
+  A test of a whole node has no `Pulse`. It names the part by its code in the journal (`put_into` there), and
+  the next mark of that part takes the fault, also when the part was started again meanwhile. There can be several at once.
+  The list of them is one for the process, so two tests of one process that name the same part get in each other's way.
+  A node that a test runs as a process of its own gets its faults by the environment, by the same names
+  (`FROM_OUTSIDE` there).
   A disk that holds up a service, or a commit of it that hangs, is put into the store with the same feature
   (`kelva_base::store::faults`).
+- **How long a test may take.** At most 60 s on CI, on x86_64 and on ARM64. A test that takes longer is cut in two;
+  neither this figure nor the limit of nextest ("nextest profiles" above) is raised for it. What costs time in a test of a
+  whole node on the simulated clock is the frames of its rules, up to a second each, because a scan thread looks at the
+  clock once a second. So count the frames that a story needs before it is written. On 27 December 2026 the longest
+  part of the story below took 32.2 s on ARM64 and 34.3 s on x86_64, and the one with the real binary (`three_starts.rs`)
+  15.3 s and 13.1 s.
+- **The story of the core.** `crates/kelva-node/tests/end_to_end/core_story.rs` walks what the core claims through a whole
+  node, and compares the whole journal with the text in the test. A release that adds to these claims adds a part to it, or a
+  test on the same harness, and no harness of its own. Each part ends with the store read from outside
+  (`outside_checker.rs`). That runs SQLite's own check of the file on a connection that may write and is held by
+  `query_only`: on one that can only read, the check passes over a row that breaks a `CHECK`.
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
   `fixed-resource` group, so two such tests never race for the port.
@@ -224,9 +239,9 @@ To read the table:
   `tests/`, `examples/` or `benches/`, and files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Hygiene holds
   such a file to two of these places ("Keeping tests fast and independent" above).
 - **Two kinds of test code do count:** a test module inside a source file, and a file that a feature can turn
-  on for a build too. `kelva-base` has seven of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
+  on for a build too. `kelva-base` has eight of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
   and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, `src/store/faults.rs`,
-  `src/supervision/faults.rs` and `src/supervision/faults/from_outside.rs` are under `feature = "fault-injection"`, and
+  `src/supervision/faults.rs` and the two files in `src/supervision/faults/` are under `feature = "fault-injection"`, and
   `src/journal/schemas.rs` is under `any(test, feature = "journal-schemas")`.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was

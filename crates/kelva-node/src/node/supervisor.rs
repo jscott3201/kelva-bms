@@ -732,7 +732,7 @@ impl Children {
     }
 
     fn heartbeat(&mut self, part: Part) -> Heartbeat {
-        let heartbeat = Heartbeat::default();
+        let heartbeat = Heartbeat::of(part.code());
         if let Some(child) = self.child_mut(part) {
             child.pulses.push(heartbeat.pulse());
         }

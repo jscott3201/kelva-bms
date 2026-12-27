@@ -11,8 +11,8 @@ use tracing_subscriber::fmt::time::{FormatTime, SystemTime};
 
 use crate::site::{LONG, Site};
 
-const READY: &str = "READY=1";
-const PING: &str = "WATCHDOG=1";
+pub const READY: &str = "READY=1";
+pub const PING: &str = "WATCHDOG=1";
 const STOPPING: &str = "STOPPING=1\nEXTEND_TIMEOUT_USEC=20000000\nWATCHDOG=1";
 const PING_OF_A_STOP: &str = "EXTEND_TIMEOUT_USEC=20000000\nWATCHDOG=1";
 
@@ -24,7 +24,7 @@ fn now() -> String {
 }
 
 /// Listens, and gives when each message came.
-fn listen(socket: UnixDatagram) -> Receiver<(String, String)> {
+pub fn listen(socket: UnixDatagram) -> Receiver<(String, String)> {
     let (tell, told) = channel();
     thread::spawn(move || {
         let mut text = [0; 256];

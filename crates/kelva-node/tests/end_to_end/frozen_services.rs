@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 use rustix::process::Signal;
 use tokio::time::sleep;
 
-use crate::core_fault::{a_site_that, now};
+use crate::core_fault::{a_site_whose, now};
 use crate::recording::ask;
 use crate::site::{LONG, Node, PAUSE, Site};
 
-/// The heartbeat of their runtime, by the order in which the node makes them.
-const SERVICES: u8 = 2;
+/// Their runtime.
+const SERVICES: &str = "service_runtime";
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -71,7 +71,7 @@ fn it_stops_and_leaves_nothing(node: &mut Node) {
 async fn a_node_whose_services_are_frozen_ends_its_claim_on_time_and_says_once_that_a_restart_helps()
  {
     const LEASE: Duration = Duration::from_secs(20);
-    let site = a_site_that(SERVICES, "freeze").await;
+    let site = a_site_whose(SERVICES, "freeze").await;
     let mut node = site.start();
     node.turn_on_the_fan_for(LEASE);
     let began = Instant::now();
@@ -104,7 +104,7 @@ async fn a_node_whose_services_are_frozen_ends_its_claim_on_time_and_says_once_t
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_signal_stops_a_node_whose_services_are_frozen_and_its_claim_is_released() {
-    let site = a_site_that(SERVICES, "freeze").await;
+    let site = a_site_whose(SERVICES, "freeze").await;
     let mut node = site.start();
     node.turn_on_the_fan();
     freeze_the_services(&site, &node);
