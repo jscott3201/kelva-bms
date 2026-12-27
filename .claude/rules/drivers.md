@@ -52,13 +52,14 @@ wins: tell the lead so this file is corrected.
   The link is opened again only when the last request to every device went unanswered. Until AIO-768 a moved device
   reads as offline or replaced; then the driver searches for it on its own network, follows after two looks that agree,
   tells a person, and automation writes wait until the address is published. It goes back after two looks that agree, and
-  automation still waits. A release that finds the slot empty at a followed address does not end the claim.
+  automation still waits. Nothing found or released at a followed address ends a claim written at the configured one.
 - On each network behind a router one confirmed request is out at a time, for all devices there. Offline after 9 s and
   "asked again within the longest wait" hold on the node's own network only, and when few fall silent at once. One order
   and one search at a time for each remote network; the driver adds no confirmed request of its own to a device there
   that is known to be silent, but for the search once another address has answered. A release that is due is an order
   and is still tried.
-- In the hub's answer the state comes before the reason: an unreachable point is "no answer", also with "lease lapsed".
+- An unreachable point means that its device does not answer, whatever reason it keeps, but for "not for this point",
+  "no way known", and a failed renewal, which leaves the device as it was until a poll goes unanswered.
 - A crash, a failed link or an ended receive side marks the points down, `DriverFailed`; only a hang leaves them to go stale.
 - A replaced or changed device suspends its bindings and automation writes until a person confirms. When the known
   device is back, its bindings act again by themselves and automation writes still wait for a person (owner, 2026-12-27);
