@@ -324,8 +324,8 @@ services; the core keeps that rule. A child is declared once, when the node is w
   in all, which begins anew only when no end is due any more. **Every call counts towards it, the quick ones too.** After it their changes are still
   handed to the store, one call at a time, and no release waits for the answer. So the disk costs a group just under 2 s once, however large the
   group is, and the records follow as fast as the disk takes them. On a healthy disk, with calls of a few milliseconds, the ends of a small group are stored before
-  their releases are sent. In a group of a hundred or more the later ones may be sent first, and their records follow within milliseconds. A crash in between leaves no value without a claim on the disk (tried by the build lead's reviewer in a model of two claims). But
-  the next start can write back a value that was just released, which AIO-1280 settles too (command authority, "When a standing claim finds its slot changed"). A lease renewal never touches the store: it is an update in memory, with no
+  their releases are sent. In a group of a hundred or more the later ones may be sent first, and their records follow within milliseconds. A crash in between leaves no value without a claim on the disk (tried by the build lead's reviewer in a model of two claims). What
+  the next start does with a claim whose release was through is in command authority, "What a start does with each claim" (AIO-1284). A lease renewal never touches the store: it is an update in memory, with no
   database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. The residual path, stated plainly: a
   service statement that SQLite cannot interrupt in time, or a commit that a slow disk holds up, still keeps the lock
   from core writes, and a raising write is then refused as busy at its limit. So does a change of a service that holds
@@ -537,7 +537,7 @@ A core fault ends the process with an exit code of its own and a crash record in
 the last progress of each core child. The journal's stop entry is in the same change
 ([`data-and-service-patterns.md`](data-and-service-patterns.md), "One journal envelope"). **The claims are kept** (owner, 2026-12-20, question 1): the process exits without
 releasing, and the next start checks each claim as after a planned restart (command authority, "Leases across a
-restart"), with the start-up grace for sequence claims. A self-restart takes seconds; releasing first would drop every
+restart" and "What a start does with each claim"), with the start-up grace for the claims of automation. A self-restart takes seconds; releasing first would drop every
 override in the building and rewrite it on each core defect. A driver that panics during a write leaves an unconfirmed
 write, as command authority defines it, and the start-up check treats it so.
 
@@ -703,6 +703,10 @@ rules hold for it:
 - **It is the sweep of the restricted start:** one network at a time, a hosted BACnet/SC hub brought up for its own network, and
   the same marks for a claim whose release panicked and for a network that hung. What a device did not take, the next start
   tries again.
+- **It waits for the look that counts, and for the minimum interval** of each binary or multistate virtual point that it has to
+  release (AIO-1284). That interval counts from each start, so a start that ended sooner would never release such a point, however
+  often it is tried again. It says what it waits for and asks systemd for the time. A claim that was not sent yet ends, and nothing of
+  it is sent.
 - **It needs neither the file nor the head.** What the driver needs to reach the device stands in the store with each open claim, as it
   was at the last write: the network with its settings, the address and the place on the device. When the file cannot even say where
   the store is, a start by the service unit takes the store that the lock of the box names (“One node for a box”), and the place that the unit gives for this one case, `/var/lib/kelva/store/`, only when there is no name. It never makes a
@@ -969,6 +973,7 @@ A core part that ends or hangs ends the process with its claims kept (AIO-758).
 | AIO-1274 | One lock for the whole box, and the name in it | v0.6 Command |
 | AIO-1279 | No release waits for somebody who reads the claims | v0.6 Command |
 | AIO-1280 | Many ends wait for a slow disk no longer than one | v0.6 Command |
+| AIO-1284 | A start after a crash writes no released value back | v0.6 Command |
 | AIO-1281 | Many claims that end together are released in time at slow devices too, and what a stop allows for that | v0.6 Command |
 | AIO-1273 | A start of the node that goes on when its API cannot open | v0.6 Command |
 | AIO-547 | The node heartbeat object | v0.6 Command |
