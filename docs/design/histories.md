@@ -75,7 +75,7 @@ A reader must be able to tell “the value did not change” from “the node di
 
 1. **Status marks.** When a point’s quality leaves ok, the recorder writes a sample with the new status and no value. The stretch until the next ok sample is a known gap with a reason.
 2. **Heartbeat.** A series recorded on change still writes its current value at least once per heartbeat period (default 15 minutes). A reader may hold a value forward for at most one heartbeat plus a margin. Beyond that the value is unknown.
-3. **Node marks.** At start, the recorder writes a gap mark on every series from the last committed time to the start time. Where the start time is the earlier of the two, as after a reboot with a clock chip that fell behind, the mark stands at the last committed time and says that its length is unknown; it never runs backwards. If the recorder itself drops samples under load, it writes an overflow mark on the affected series with a count.
+3. **Node marks.** At start, the recorder writes a gap mark on every series from the last committed time to the start time. Where the start time is the earlier of the two, as after a reboot with a clock chip that fell behind, the mark stands at the last committed time and says that its length is unknown; it never runs backwards. If the recorder itself drops samples under load, it writes an overflow mark with a count on every series that it records, because it is not told whose samples are gone.
 
 Nothing is interpolated or filled in storage. Filling is a choice a reader makes at read time, and the read says so in its result.
 
@@ -108,7 +108,7 @@ A point bound as an input to any deployment, shadow or active, is recorded with 
 4. The writer commits a batch to the hot store every 10 seconds on the edge and industrial PC classes and every 2 seconds on a server, or sooner when the batch is full ([performance budget](performance-budget.md), finding 2).
 5. When the batch is stored, its samples join the copy in memory that reads use. So a read never shows a sample that a power cut could take back.
 
-The queue never blocks the driver. If it fills, the recorder drops the oldest waiting samples, counts them and writes an overflow mark on each affected series. A power cut loses at most the uncommitted batch, and the start-up gap mark covers it. That holds only because every commit is synced (`synchronous = FULL`): with `NORMAL`, SQLite may roll back batches it has already committed.
+The queue never blocks the driver. If it fills, the oldest waiting samples are lost, and the recorder is told how many and not whose. It writes an overflow mark on every series that it records and takes the state of the points whose last change was lost from the latest-value table ([driver-binding.md](driver-binding.md), “The path of a sample”). A power cut loses at most the uncommitted batch, and the start-up gap mark covers it. That holds only because every commit is synced (`synchronous = FULL`): with `NORMAL`, SQLite may roll back batches it has already committed.
 
 ### Clocks
 

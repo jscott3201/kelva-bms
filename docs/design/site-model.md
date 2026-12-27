@@ -138,7 +138,7 @@ A number that a program needs and that differs from unit to unit, such as a box�
 
 Some inputs are not a sensor. The library’s dictionaries hold 185 point rows, and 51 of them use an `oco:` class. Most of those are derived values such as `oco:Max_Zone_Damper_Position`: the highest damper position across every zone an air handler serves. The ontology describes the calculation. The host has to perform it.
 
-The model stores a `derivation` for each one: the output point, the function, the population it runs over, the source point per member, and the fallback rule when feedback is missing. The output is a published point (AIO-194) with a stable id and no device. The point layer computes it when a source changes, and marks it bad when any member is missing or stale, because dropping a zone could hide the most open damper. The first release supports only the functions the ontology names. A person builds a derivation from a form, not from an expression language.
+The model stores a `derivation` for each one: the output point, the function, the population it runs over, the source point per member, and the fallback rule when feedback is missing. The output is a published point (AIO-194) with a stable id and no device. The point layer computes it when a source changes and at least every third of the age that it declares ([driver-binding.md](driver-binding.md), “Published points”), because a source that only grows stale is no change. It marks it bad when any member is missing or stale, because dropping a zone could hide the most open damper. The first release supports only the functions the ontology names. A person builds a derivation from a form, not from an expression language.
 
 ### Lifecycle of an entity
 

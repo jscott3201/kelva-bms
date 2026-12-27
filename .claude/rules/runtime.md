@@ -42,9 +42,10 @@ that the table at the end names before you build a part of it.
   turned into it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
 - Journal each reported break once, with cause and time, each fresh start and restore.
   A fault rule's first event after a start says which.
-- An input whose limit (stale-after or a shorter `max_age`) is above the period, at this frame or the last
-  accepted one, has a gap check; from AIO-1145 on the point table's silences decide it. After lost
-  time or a lapse each input concerned holds the frame until a new one. Order: `panicked`, `clock_step`, `input_gap`.
+- An input whose limit (stale-after or a shorter `max_age`) is above the period, now or at the last
+  accepted frame, has a gap check: from AIO-1145 on by the table's silences, and by its readings for a
+  `max_age` above the period. After lost time or a lapse each input concerned holds the frame until a
+  new one. Order: `panicked`, `clock_step`, `input_gap`.
 - A sighting of an input carries its reading's arrival, or the time of the first frame that reads it
   when that is earlier. A new run takes nothing from the old trackers: its first frame's reading is the
   first sighting. Only one that arrived after the last report of lost time, or a lapse of its point,
@@ -104,7 +105,7 @@ that the table at the end names before you build a part of it.
   or burners writes only after a person confirms the device's own minimum on and off times (AIO-257);
   the node works out from the site model which sequences these are.
 - Snapshots: every instance whose run would go on, at an orderly stop, to flash; sequences also to memory when a hold
-  has lasted as long as the lease and, for one that becomes active, at promotion and rollback;
+  has lasted the lease and, for one that becomes active, at promotion and rollback;
   active ones also to memory on a timer and to flash inside their share of the daily write budget.
   They restore to the engine's exact bytes. A fault rule's serves only the next start.
 - Memory budget: measure an instance's footprint per program revision and engine version; a pin
@@ -114,7 +115,7 @@ that the table at the end names before you build a part of it.
   after a hypervisor pause: each tracker is told, the next frame is not continuous, and a last
   good value from before the loss ends. Engine time does not jump.
 - Shedding (v0.5.1): a rule that overloads by itself, shadows, fault rules, never an active
-  sequence; by processor time over five minutes.
+  sequence; by processor time over 5 min.
 
 ## Supervision
 
@@ -127,12 +128,11 @@ that the table at the end names before you build a part of it.
 
 - A fault rule never writes. Each frame answers fault, clear or not evaluated, with one reason from
   a closed ordered list, stored as intervals.
-- A library advance adds revisions. It never removes or stops an admitted revision or a running
-  deployment.
+- A library advance adds revisions and never removes or stops an admitted one or a running deployment.
 - A library rule's card and vectors are stored beside its revision, each file by its digest; the node gets
   no mutants and no authoring source. A case names its card by digest: read starting severity, timers and
-  playbook from that card.
-- Rule logic, thresholds and vectors are library content: Kelva never edits them.
+  playbook there.
+- Rule logic, thresholds and vectors are library content, never edited here.
 
 ## Later releases, in their notes
 
