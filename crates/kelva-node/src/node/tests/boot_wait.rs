@@ -136,12 +136,19 @@ impl Building {
         assert_eq!((self.slot(FAN).await, self.writes()), (Some(ON), 1));
     }
 
-    /// The value is gone from the fan after one request, and the ledger has this of its claim. That stays so.
+    /// Waits for the request that empties the slot, and the clock of the node stands still. So a release that comes later
+    /// than now by that clock is never seen here.
     ///
-    /// The request comes at the very time that the clock of the node has now, because no release waits until the store has
-    /// its end. The store can get that later.
-    async fn is_released_once(&self, row: &str) {
+    /// The release gives a slow disk a moment of real time first, and then it goes also when the store does not have the end
+    /// of the claim. The store can get that later.
+    async fn until_the_release(&self) {
         until("the value is released", || self.writes() > 1).await;
+    }
+
+    /// The value is gone from the fan after one request, which comes [now](Self::until_the_release), and the ledger has this
+    /// of its claim. That stays so.
+    async fn is_released_once(&self, row: &str) {
+        self.until_the_release().await;
         let has_the_end = until("the claim is over", || self.ledger() == [row]);
         self.while_time_goes_on(has_the_end).await;
         self.pass(3 * MINUTE).await;
@@ -203,7 +210,7 @@ async fn a_store_that_is_busy_when_the_wait_ends_keeps_no_value_on_the_equipment
     let other = rusqlite::Connection::open(building.store()).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     building.pass(SECOND).await;
-    until("the value is released", || building.writes() > 1).await;
+    building.until_the_release().await;
     assert_eq!(building.ledger(), [IN_FORCE]);
     drop(other);
     building.is_released_once(RESTARTED).await;
@@ -239,7 +246,13 @@ async fn an_orderly_stop_during_the_wait_releases_the_value_once_and_leaves_noth
     building.pass(20 * SECOND).await;
     building.is_looked_at().await;
     building.is_undecided(&node, &claim).await;
-    let stopped = building.while_time_goes_on(node.node.stop()).await;
+    // The clock stands still until the release. Only then may the stop wait for the store.
+    let mut stop = pin!(node.node.stop());
+    let stopped = select! {
+        biased;
+        stopped = &mut stop => stopped,
+        () = building.until_the_release() => building.while_time_goes_on(stop).await,
+    };
     assert!(stopped.is_in_order(), "{:?}", stopped.claims);
     assert_eq!(building.ledger(), ["over released kelva-node released"]);
     assert_eq!((building.slot(FAN).await, building.writes()), (None, 2));
