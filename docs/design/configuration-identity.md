@@ -927,7 +927,7 @@ The command authority note defines Read, Write with a level ceiling, and Invoke.
 | Manage secrets | Write a secret. No right reads one back |
 | Manage certificates | As the rights register defines it ([settings-and-rights.md](settings-and-rights.md)); never granted by name, never held by an agent |
 | Change settings, one per settings group | Change that group's settings toward the safer side, or a setting that is neutral. A looser change, which every change of a setting with the direction “none” is, and any change in a safety group, also needs Administer access, a fresh sign-in and a reason ([settings-and-rights.md](settings-and-rights.md)) |
-| Administer node | The Supervision and resources group's Change settings right, for its box settings, each change with a fresh sign-in; park, unpark and restart a part; restart the node (`node.restart`) with a fresh sign-in |
+| Administer node | The Supervision and resources group's Change settings right, for its box settings, each change also with Administer access, a fresh sign-in and a reason, because the group is a safety group; park, unpark and restart a part; restart the node (`node.restart`) with a fresh sign-in |
 
 Every right, including those other notes name, is declared once in the rights register of [settings-and-rights.md](settings-and-rights.md).
 
