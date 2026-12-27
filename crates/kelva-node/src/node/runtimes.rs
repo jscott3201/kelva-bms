@@ -54,16 +54,23 @@ impl ServiceRuntime {
 
 /// One of the two.
 pub(super) trait OneOfTheTwo {
+    /// Its one spelling, in the log and for the faults of a test.
+    const NAME: &'static str;
+
     fn handle(&self) -> &Handle;
 }
 
 impl OneOfTheTwo for CoreRuntime {
+    const NAME: &'static str = "core_runtime";
+
     fn handle(&self) -> &Handle {
         &self.0
     }
 }
 
 impl OneOfTheTwo for ServiceRuntime {
+    const NAME: &'static str = "service_runtime";
+
     fn handle(&self) -> &Handle {
         &self.0
     }

@@ -64,8 +64,12 @@ impl Beat {
         }
     }
 
-    fn start(runtime: &impl OneOfTheTwo, clock: Clock, tasks: &mut JoinSet<()>) -> Self {
-        let heartbeat = Heartbeat::default();
+    fn start<Runtime: OneOfTheTwo>(
+        runtime: &Runtime,
+        clock: Clock,
+        tasks: &mut JoinSet<()>,
+    ) -> Self {
+        let heartbeat = Heartbeat::of(Runtime::NAME);
         let beat = Self::of(&heartbeat);
         let writes = Arc::clone(&beat.late);
         let beats = async move {

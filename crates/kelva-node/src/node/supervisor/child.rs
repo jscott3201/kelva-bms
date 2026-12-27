@@ -111,7 +111,7 @@ impl Child {
             None if !served.is_due(&self.spec, now) => return None,
             None => {
                 // Each start has its own. What was given up may still mark the one before.
-                let heartbeat = Heartbeat::default();
+                let heartbeat = Heartbeat::of(part.code());
                 self.pulses = vec![heartbeat.pulse()];
                 match served.start(&self.spec, heartbeat, now) {
                     Ok(()) => return Some(self.go(ChildState::Starting, Cause::BackOffOver)),

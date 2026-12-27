@@ -37,8 +37,8 @@
 //! # Parts that a test makes fail
 //!
 //! The module `faults` is there with the feature `fault-injection`, which a crate of the node enables in its
-//! `[dev-dependencies]` only. With it a test makes a part panic, stall or block where it marks. The gate refuses the
-//! feature anywhere else, and in the build of each binary that a site runs.
+//! `[dev-dependencies]` only. With it a test makes a part panic, stall or block where it marks. It finds the part by its
+//! [name](Heartbeat::of), also when that is started again. The gate refuses the feature anywhere else, and in the build of each binary that a site runs.
 //!
 //! # The figures of a service
 //!
@@ -276,7 +276,8 @@ impl fmt::Display for ChildState {
 /// Where a part marks that it goes on. Each part has one of its own and takes it when it is made. One with several threads
 /// takes one for each, because a thread that hangs does not show in a heartbeat that another one marks as well.
 ///
-/// One that nobody holds the [`Pulse`] of is as good as any other to the part, such as in a test.
+/// One that nobody holds the [`Pulse`] of is as good as any other to the part, such as in a test. The supervisor makes each one
+/// [for its part](Self::of), and one without a name is for tests.
 #[derive(Debug, Default)]
 pub struct Heartbeat(Arc<Marks>);
 
@@ -293,6 +294,19 @@ struct Marks {
 const _: () = assert!(size_of::<Marks>() == size_of::<AtomicU64>());
 
 impl Heartbeat {
+    /// One for the part with this code, which is its spelling in the journal.
+    ///
+    /// Only the faults of a test ask for the name. A build without the feature `fault-injection` does not keep it.
+    #[must_use]
+    pub fn of(part: &'static str) -> Self {
+        let _ = part;
+        Self(Arc::new(Marks {
+            count: AtomicU64::new(0),
+            #[cfg(feature = "fault-injection")]
+            faults: faults::Faults::of(part),
+        }))
+    }
+
     /// Marks that a piece of work is done or that an idle wait has come round.
     ///
     /// It is one count in memory. It reads no clock, takes no lock and never waits.

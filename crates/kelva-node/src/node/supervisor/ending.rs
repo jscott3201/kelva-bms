@@ -7,12 +7,10 @@ use std::time::Duration;
 
 use tracing::error;
 
+use super::super::runtimes::{CoreRuntime, OneOfTheTwo};
 use super::super::start::LONGEST_STEP;
 use super::super::{Part, specs};
 use super::judged::Seen;
-
-/// What the line of a core fault calls the runtime of the core parts.
-const CORE_RUNTIME: &str = "core_runtime";
 
 /// Why the process ends at once. Every claim stays in the ledger and on the equipment, and the next start goes on with
 /// them.
@@ -43,13 +41,13 @@ impl CoreFault {
         } = seen;
         // Not beside itself.
         let is_named = core_is_silent && self != Self::CoreRuntime;
-        let also_silent = is_named.then_some(CORE_RUNTIME);
+        let also_silent = is_named.then_some(CoreRuntime::NAME);
         match self {
             Self::Silent(_) | Self::Ended(_) | Self::CoreRuntime => {
                 let (part, cause) = match self {
                     Self::Silent(part) => (part.to_string(), super::Cause::Silent),
                     Self::Ended(part) => (part.to_string(), super::Cause::EndedUnasked),
-                    _ => (CORE_RUNTIME.to_owned(), super::Cause::Silent),
+                    _ => (CoreRuntime::NAME.to_owned(), super::Cause::Silent),
                 };
                 let cause = cause.code();
                 error!(
