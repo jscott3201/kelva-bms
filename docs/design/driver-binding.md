@@ -221,7 +221,7 @@ The semantic model (AIO-9) is an overlay on this table. Equipment has points by 
 
 The points that the driver watches and those in the latest-value table change together, all or none (design lead, 2026-12-27, AIO-711; AIO-1317 connects it to a publish). The order matters, because the device can speak, fall silent or come back between any two steps:
 
-1. The driver lets go of the points that are gone, disabled or read in another way, which means another object, property, kind, unit, scale or device. Nothing more comes for them, also not what was on its way.
+1. The driver lets go of the points that are gone, disabled or read in another way, which means another object, property, kind, unit, scale or device, or a person's statement about the unit that is added or taken away. Nothing more comes for them, also not what was on its way.
 2. The time is taken. Then the driver watches the points that are new, enabled or read in another way. When it refuses one, it watches the old ones again, and the table was not touched. If it cannot do that either, the points that it lost read down, and the driver part ends and is built again from the set that the table has.
 3. The table's set is replaced whole, under the lock of its writer. A new point counts from the time of step 2 and not from that of the change. The driver says that a device is lost at the moment when it begins to watch, so a table that begins later would take that word for an old one, and the point would read “never read” while its device is down.
 4. The stream of step 2 is read.
@@ -230,13 +230,13 @@ The points that the driver watches and those in the latest-value table change to
 | --- | --- |
 | Nothing, or only the name | It stays, and no read is missed |
 | The range | It is judged again: outside the new range it is bad at once. A bad one stays bad until the next reading |
-| The poll class or the stale-after | It stays, and no read is missed: the driver takes the new class over in step 2 without letting go of the point. How long the value still counts as good is judged once at the change (AIO-713). One that is stale stays stale until the next reading |
-| Object, property, kind, unit, scale or device | Never read, or down when the device is lost, until the next reading |
+| The poll class or the stale-after | It stays, and no read is missed: the driver takes the new class over in step 2 without letting go of the point. Each poll class has a hub of its own, so the new hub watches it before the old one lets go. How long the value still counts as good is judged once at the change (AIO-713). One that is stale stays stale until the next reading |
+| Object, property, kind, unit, scale or device, or a person's statement about the unit (`stated_unit`, AIO-633) that is added or taken away | Never read, or down when the device is lost, until the next reading |
 | The point is disabled | It is gone. The word that the device is lost is kept |
 | The point is enabled again, or new | Never read, or down |
 | The point is retired | The table no longer knows it, and a rule that reads it holds with “no such point” |
 
-**Claims on a point that the change takes away** (design lead, 2026-12-27; AIO-1317, v0.4). A claim is at a place: a device, an object and a level. Once step 3 is done, and never before, because a set that the driver refuses changes nothing, the node ends every claim whose place no enabled point has any more: the point was disabled or retired, or has another object or device. The release goes to the old place, which the claim holds itself, and needs no watch there. Until it has ended, a new command to that point or to that place is refused with a typed error that names the claim. An allow list entry cannot name a point that is not enabled, so a publish that disables one takes its entry out as well or is refused.
+**Claims on a point that the change takes away** (design lead, 2026-12-27; AIO-1317, v0.4). A claim is at a place: a device, an object and a level. The node ends every claim whose own point is no longer enabled at that place, also when another point has the place now: the point was disabled or retired, or has another object or device. A start does the same, so a crash between the publish and the release leaves no claim behind. A claim on a point that leaves the allow list is released at once, also when the driver refuses the set. Every other one ends once step 3 is done, because a set that the driver refuses leaves the point where it is. A claim on a device that the site no longer has stays open until the site has the device again, because the node has no way to it (AIO-589). The release goes to the old place, which the claim holds itself, and needs no watch there. Until it has ended, a new command to that point or to that place is refused with a typed error that names the claim. An allow list entry cannot name a point that is not enabled, so a publish that disables one takes its entry out as well or is refused.
 
 A device or a network that is added, moved or taken away needs a start of the node until AIO-1318 (v0.5.1). A publish that changes one while the node runs is refused with that reason.
 

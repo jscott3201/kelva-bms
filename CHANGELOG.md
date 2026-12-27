@@ -58,16 +58,18 @@ What comes next is in the [roadmap](README.md#roadmap), and how it is to work is
   a crash, start v0.1 once more and stop it. If there is still none, look at every point in the `allow_list`. Then
   move the store file away, with its `-wal` and `-shm` files, before the first start of this version. Its claims
   with their history and its fault events go with it, so keep it to look back. The node never releases a value that
-  is still in a slot then: the log names it in the line `a slot of the node holds a value without a claim`, and you
-  release it on the device yourself. Follow the same steps with a store of a `development` build that this version
-  refuses or cannot read (AIO-457) (AIO-462) (AIO-607) (AIO-621) (AIO-663).
+  is still in a slot then: the log names it in the line `a slot of the node holds a value without a claim`, but only
+  on a point of the `allow_list` whose device answers. You release it on the device yourself. Follow the same steps
+  with a store of a `development` build that this version refuses or cannot read (AIO-457) (AIO-462) (AIO-607)
+  (AIO-621) (AIO-663).
 - Never start v0.1 on a store that this version has made. v0.1 refuses it, but leaves an empty table in it, and then
   this version refuses it too. If that has happened, move this store away as well and start with a new one: the log
   names a value that is still in a slot, as above.
 - To go back to v0.1, stop this version and look for `claims_left=0`, as above. After a crash start this version once
   more first, and stop it. Then move its store away, with its `-wal` and `-shm` files. Only then put the old store
   back, with its own `-wal` and `-shm` files if it has them, and the node file that v0.1 ran with. Never put the old
-  store file beside a `-wal` file of this version: it can overwrite the old store, and v0.1 cannot start on it then.
+  store file beside the `-wal` file of any other store, such as that of this version: it can overwrite the old store,
+  and v0.1 cannot start on it then.
   Keep a copy of the old node file: v0.1 starts only with its old `program_key`. It does not name a value on a point
   that only the newer file allowed (AIO-1285).
 - Run `kelva-node --check` of this version on your node file before the first start. It refuses the old `program_key`

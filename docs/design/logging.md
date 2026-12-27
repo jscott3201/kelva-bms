@@ -78,7 +78,7 @@ Only the node log is tuned freely.
 | Field | Meaning |
 | --- | --- |
 | Time, observed time | UTC with microseconds: when it happened (the source's time where there is one) and when the node saw it; a flag says whether the clock was trusted (AIO-83) |
-| Epoch, sequence | The epoch goes up by one at every start of the log store; the sequence goes up within an epoch. The pair is the cursor of every reader and destination, so a number is never reused for other content |
+| Epoch, sequence | The epoch goes up by one at every start of the log store; the sequence goes up within an epoch. The pair is the cursor of every reader and destination, so a number is never reused for other content, unless the folder was emptied (“What the writer meets”, below) |
 | Severity | Trace, debug, info, warn, error, fatal, with the OpenTelemetry severity numbers 1, 5, 9, 13, 17 and 21 |
 | Category | A dotted path from a closed list, at most 32 printable ASCII characters: `drivers.bacnet.cov`, `api.http`, `auth.signin`, `runtime.frames`, `store`, `updater` |
 | Event name | A stable name from the register, at most 32 printable ASCII characters (`driver.device.lost`) |
