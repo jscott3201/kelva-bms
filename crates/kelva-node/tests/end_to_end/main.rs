@@ -3,8 +3,9 @@
 //! - As a process of its own, on loopback UDP, in real time: the signals, the exit codes, the log on stderr, and what
 //!   one process leaves for the next ([`site`]). [`slice`] walks the thin slice from the device to the API and back,
 //!   in [`core_fault`] a part fails without which the node cannot go on, in [`restarted_api`] the API comes back, in
-//!   [`going_on`] the rule goes on in the next process, in [`overrunning`] a scan thread loses frames, and in
-//!   [`service_manager`] somebody listens to what the node says of itself.
+//!   [`going_on`] the rule goes on in the next process, in [`overrunning`] a scan thread loses frames, in
+//!   [`service_manager`] somebody listens to what the node says of itself, and [`three_starts`] follows one store from a
+//!   first start over a stop and a kill to its last.
 //! - In this process, on a simulated clock and a link in memory ([`building`]): [`story`] tells the whole story of
 //!   one fan, the same way every time. [`core_story`] walks what the core claims: its parts die, the clock is set back, and
 //!   the next node goes on. It reads the log of all threads ([`whole_log`]).
@@ -48,4 +49,5 @@ mod service_manager;
 mod site;
 mod slice;
 mod story;
+mod three_starts;
 mod whole_log;

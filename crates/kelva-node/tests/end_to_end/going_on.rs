@@ -18,7 +18,7 @@ const TRIES: usize = 5;
 
 /// Waits until the program of the rule has run in this session, and gives what became of the state from before. Only a rule
 /// that went on from that says so of why its run began.
-fn until_the_rule_has_run(node: &Node, session: usize) -> String {
+pub fn until_the_rule_has_run(node: &Node, session: usize) -> String {
     let end = Instant::now() + LONG;
     loop {
         let (status, page) = node.get("/api/v0/events?limit=100");
@@ -40,7 +40,7 @@ fn until_the_rule_has_run(node: &Node, session: usize) -> String {
     }
 }
 
-fn stop(mut node: Node) {
+pub fn stop(mut node: Node) {
     node.signal(Signal::TERM);
     assert_eq!(node.end_within(LONG), Some(0), "{:#?}", node.log);
 }
