@@ -142,7 +142,7 @@ The model stores a `derivation` for each one: the output point, the function, th
 
 ### Lifecycle of an entity
 
-Equipment and point meanings move through draft, accepted and retired. Nothing is deleted. A retired row keeps its id and its history, and anything that referred to it is listed for review.
+Buildings, spaces, equipment, groups and point meanings have the four states of a fact: proposed, accepted, rejected and retired (“What becomes of a fact”). Nothing is deleted. A retired row keeps its id and its history, and anything that referred to it is listed for review.
 
 ## Identity
 
@@ -156,7 +156,7 @@ Every entity gets an id once, when it is first accepted or first seen, and keeps
 
 Some building management systems (BMS) identify a point by its path, so a rename can break a link. Here the path is a label and the id is the reference.
 
-A replaced controller keeps its points’ ids once a person confirms the replacement (AIO-8). A point that truly is a different measurement gets a new id, and the old one is retired. A point’s pt\_ id is minted by the point layer at import, before it is enabled, so a proposed fact can name an imported point that is not collected (AIO-8). The id register (AIO-109) also carries kinds for claims, alarms, alarm rules and classes, fault cases, work items, proposals (`pr_`, the API record that wraps a validated plan for another person to approve, AIO-18), proposed facts (`pf_`, a fact in a draft waiting for a person to accept it; an accepted fact keeps its `pf_` id as provenance) and demand events; a history series is the point id plus its epoch number and has no prefix of its own.
+A replaced controller keeps its points’ ids once a person confirms the replacement (AIO-8). A point that truly is a different measurement gets a new id, and the old one is retired. A point’s pt\_ id is minted by the point layer at import, before it is enabled, so a proposed fact can name an imported point that is not collected (AIO-8). The id register (AIO-109) also carries kinds for claims, alarms, alarm rules and classes, fault cases, work items, proposals (`pr_`, the API record that wraps a validated plan for another person to approve, AIO-18), facts (`pf_`, one row that says a class, an owner or a relation; it keeps its id from the proposal on, whatever is decided) and demand events; a history series is the point id plus its epoch number and has no prefix of its own.
 
 ## Classifying imported points
 
@@ -164,7 +164,7 @@ A scan gives thousands of points named like `AHU3.SaTmp` and little else. Classi
 
 ### Proposed and accepted
 
-A **proposed fact** is a class, owner or relation row in a draft that waits for a person to accept or reject it. Its id is `pf_`, and an accepted fact keeps that id as its provenance. A person reviews proposed facts in the workspace's classification review (AIO-249), one at a time or in bulk by template. A proposed fact is not a proposal in the API's sense. A `pr_` proposal (AIO-18) wraps a validated plan of any change for another person to approve. The bind request's `proposals` field and its "one proposal per input" are the engine's words for candidate points, and they are not proposed facts either.
+A **proposed fact** is a class, owner or relation row that waits for a person to accept or reject it. It is a row of the site configuration like any other, so it comes in a draft and stays in the published revisions for as long as nobody has decided. Its id is `pf_`, and an accepted fact keeps that id as its provenance. (Corrected on 2026-12-27; the text said that a proposed fact lives in a draft only.) A person reviews proposed facts in the workspace's classification review (AIO-249), one at a time or in bulk by template. A proposed fact is not a proposal in the API's sense. A `pr_` proposal (AIO-18) wraps a validated plan of any change for another person to approve. The bind request's `proposals` field and its "one proposal per input" are the engine's words for candidate points, and they are not proposed facts either.
 
 Every class, owner and relation row carries a status and a source.
 
@@ -176,6 +176,20 @@ Every class, owner and relation row carries a status and a source.
 | Who and when | The person who accepted or rejected it, with the time |
 
 A proposed fact is shown in the workspace, marked as proposed. It is never sent to the binder, never written to the published graph and never used to choose a command target. Only acceptance changes that.
+
+**What becomes of a fact** (design lead, 2026-12-27, AIO-709). Each act is a change in a draft and takes effect with its publish.
+
+| The fact is | Accept | Reject | Retire |
+| --- | --- | --- | --- |
+| Proposed | Accepted | Rejected, with a reason | Refused: reject it |
+| Accepted | Nothing changes | Refused: retire it | Retired, with a reason |
+| Rejected | Accepted: a person may change their mind | Nothing changes | Refused: it never counted |
+| Retired | Refused: propose it anew | Refused: propose it anew | Nothing changes |
+
+- **Proposing** the same again from the same source with the same basis changes nothing while the fact is proposed, accepted or rejected, so a source does not bring back what a person has rejected. From another source, or with another basis, it is a fact of its own. Of facts that say the same only one can be accepted, and a point has one accepted meaning and one accepted owner at most. After a retirement it is a new fact with a new id.
+- **What a fact with a `pf_` id says never changes.** Another class, owner or meaning is another fact, and the old one is retired in the same draft. The same holds for the source and the basis. A draft can be older than a rollback, so a plan compares the row with the head as well.
+- **Who decided and when** stand in the row, because the history of a large model reaches only some twenty revisions back in one read. Only a person with an id decides. The plan looks at who changed the row in the draft, and at who made the draft when it is a rollback.
+- **A building, a space, a unit and a group** are found by their own id and go through the same states. The parent, or the space of a unit, is a field of the row and is decided with it. Once the row is accepted, only a person changes such a field. A retired one comes back only under its old id (“Identity”).
 
 A proposed fact carries its reason in words, such as “object name matches rule 14, unit is degrees Celsius”. It carries no confidence percentage. A reviewer can check a reason; a score only invites a threshold.
 
@@ -314,7 +328,7 @@ The model changes in drafts and takes effect in published revisions.
 | Draft | An open set of changes with an author and a title. Several drafts may be open at once |
 | Revision | A published draft: a number in the node’s one site revision stream that only goes up, a time, the publisher, a summary, the vocabulary pack it was checked against, and the digest of the model section |
 
-Publishing checks the whole model, not only the changes: every classified point has an accepted owner, no class is missing from the pack, no population has a retired member, no device is placed in a retired space. Two open drafts may touch the same row: the plan names it and blocks nothing. A plan that was made before the other draft was published is refused at its publish and made again; one that is made afterwards goes through. A failed check blocks the publish and lists the rows; the one exception, a finding that the head has already on a row that carries how people reach the node, is in [configuration-identity.md](configuration-identity.md), “The confirm window”, and none of the checks named here falls under it. The owner check applies to a classified point, one with an accepted class: it must have an accepted owner or the publish is blocked. An enabled point with neither an accepted class nor an accepted owner never blocks a publish; it stays on its device page and in Drivers › Unplaced ([device-onboarding.md](device-onboarding.md)).
+Publishing checks the whole model, not only the changes: every classified point has an accepted owner, no class is missing from the pack, an accepted fact names only things that are accepted, no population has a retired member, no unit, space or group is inside itself, no device is placed in a retired space. Each draft can be right alone and break one of these together with another, so the plan and the publish look at the site as it would be. Two open drafts may touch the same row: the plan names it and blocks nothing. A plan that was made before the other draft was published is refused at its publish and made again; one that is made afterwards goes through. A failed check blocks the publish and lists the rows; the one exception, a finding that the head has already on a row that carries how people reach the node, is in [configuration-identity.md](configuration-identity.md), “The confirm window”, and none of the checks named here falls under it. The owner check applies to a classified point, one with an accepted class: it must have an accepted owner or the publish is blocked. An enabled point with neither an accepted class nor an accepted owner never blocks a publish; it stays on its device page and in Drivers › Unplaced ([device-onboarding.md](device-onboarding.md)).
 
 A revision is immutable. The node keeps every revision’s change list, and stores the model section in parts of canonical JSON, with the section's digest over the list of parts ([configuration-identity.md](configuration-identity.md), “Site revisions”). Two nodes holding the same digest hold the same model. Those records are the content of the export and the backup, and what a later portfolio service would collect. A section is read part by part or record by record, because a large one is far bigger than any one document that the node reads.
 
@@ -328,7 +342,7 @@ Everything goes through a draft, so there is one history. Edits that change no m
 
 Before a publish goes through, the node works out what it touches:
 
-- **Bindings.** Each binding records the model facts it relied on, in a `binding_basis` table: the points, their classes and owners, the part and feeds edges, the pairings, populations and derivations. If the revision changes or retires any of them, the binding is listed. The basis cites the site revision number and the model section digest it was built from.
+- **Bindings.** Each binding records what it relied on, in a `binding_basis` table: the points and their devices, their meanings, classes and owners, the part and feeds edges, the pairings, populations and derivations, each with a digest of what the row said. If the revision undercuts a binding (“When a binding needs rebinding”), it is listed. The basis cites the site revision number and the model section digest it was built from. The plan’s token carries a digest of this list. A publish works the list out again and is refused when it is another one, so nobody publishes over a binding that they were not shown.
 - **Derived points.** A changed population or source changes what a derived point computes.
 - **Applicability.** Rules that could bind before and cannot now, and the reverse.
 - **Saved views, alarm rules and schedules** that name a retired entity, or whose scope or target a type or a tag change moves. For alarm rules the plan also names each active Critical alarm the publish would end, and the publish is refused unless the person holds the Shelve Critical right (AIO-986, v0.5; [alarms-events.md](alarms-events.md)). `kelva-model` does not depend on the alarm service: it declares the small interface it asks, the alarm service answers it, the schedules service answers the same way for its targets, and `kelva-node` wires them. If the answer does not come, the publish is refused, never let through unasked.
@@ -341,11 +355,38 @@ The list is shown to the publisher. Nothing in it is fixed up automatically.
 
 A publish never reaches into a running engine instance. A deployment runs on its own immutable binding revision (AIO-31), which names point ids, not classes. So renaming, re-homing or relabelling cannot change what a running sequence reads.
 
-When a publish does undercut a binding, for example a point reclassified from supply to return air temperature, the binding is marked “needs rebinding”. Rebinding makes a new binding revision, which goes through the normal path: shadow first for a sequence. A fault rule starts fresh with it when its point or the point’s device is bound to another thing than when the run began, because the mark goes away and the state would still rest on readings of the old one (design lead, 2026-12-25, AIO-731).
+When a publish does undercut a binding, for example a point reclassified from supply to return air temperature, the binding is marked “needs rebinding” (next section). Rebinding makes a new binding revision, which goes through the normal path: shadow first for a sequence. A fault rule starts fresh with it when its point or the point’s device is bound to another thing than when the run began, because the mark goes away and the state would still rest on readings of the old one (design lead, 2026-12-25, AIO-731).
 
 What the affected deployment does in the meantime was decided by the owner on 2026-12-19: fault rules and shadow sequences keep running with their results flagged; for each active sequence the publisher must choose, at publish time, between holding it and letting it run until it is rebound. There is no silent default for a sequence that is commanding equipment.
 
 The engine’s own rule points the same way. Its binder documentation says a host must suspend use of a plan when site facts change, and decide and prepare again.
+
+### When a binding needs rebinding
+
+(Design lead, 2026-12-27, AIO-203, AIO-730, AIO-731. Tried with a small program from many states, two open drafts and restarts among them.)
+
+| What changes | The binding |
+| --- | --- |
+| The point is another object or property, or is on another device; the device is another one | Undercut |
+| A fact it rests on is retired or replaced: the meaning, class or owner of the point, a relation | Undercut |
+| The point’s unit, range or refresh, so that the check of the binding does not pass any more | Undercut. The input takes no value with the wrong unit, so the rule does not decide |
+| A meaning is accepted later, and it does not fit the input | Undercut |
+| A fact is accepted later, and it fits | Not undercut |
+| A name, an address, or a range that still fits | Not undercut |
+| The point is taken away | Not possible: the publish is refused while an input names it |
+
+The mark is operating state of the node. It names the revision and the reason, and is in no revision itself. A publish writes it in its own transaction.
+
+| The binding is | What happens | Then it is |
+| --- | --- | --- |
+| Not marked | A publish undercuts it | Marked |
+| Marked | It is undercut again, or a publish or a rollback puts right what undercut it | Marked as the first time, because somebody has to look at it |
+| Marked | The node restarts | Marked |
+| Marked | A person makes a new binding revision | The new one is not marked |
+| Marked for the point or its device | The node file names another point, object or device, and a start takes it | The new one is not marked, because the file said it |
+| Marked for a fact of the model | The node file gives the same point another object or device | The new one is marked too. The file says nothing about facts |
+
+At each start the node compares every binding in force with the head and marks one that is undercut and has no mark. The model never keeps a node from starting: a binding of the node file whose point has a meaning that does not fit is marked and not refused.
 
 ## The generated graph and the vocabulary pin
 
@@ -440,8 +481,10 @@ When the binder refuses an input, a person may pick the point (owner decision, 2
 
 - The binder report that refused, kept with the request bytes, so the refusal reason stays on record.
 - The person, the time and their stated reason.
-- The checks that still ran and passed: kind, unit, range, and that the point is accepted and owned by the unit, one of its parts or a declared server.
+- The checks that still ran and passed: kind, unit, range and refresh; that the point has an accepted meaning whose quantity is that of the unit, and no class that cannot be true beside the one the input asks for; and that it is owned by the unit, one of its parts or a declared server. An input that names no unit takes the one that the person states.
 - The same `binding_basis` rows as a binder-made binding, so a later model change marks it for rebinding in the same way.
+
+Until v0.5.1 the node file binds, and it cannot state a meaning. Its bindings read “meaning not confirmed” for as long as the point has no accepted meaning. That is worked out from the head and stored nowhere.
 
 A hand binding is offered for review again whenever the library pin moves, because the binder may now be able to decide it. Outputs are bound by hand in the first release; the binder decides inputs only.
 
@@ -593,7 +636,7 @@ Made on 2026-12-19, in place in the text above, by owner decision (fold the revi
 
 Made on 2026-12-19 from the engine, library and ontology status of 17:45 UTC, checked against Brick 1.5.0 at the ontology’s pin and engine pull request #1265. No owner decision changes.
 
-- **More than one class per entity.** `equipment.class` and `point_meaning.class` become a small class table: entity, class, proposed or accepted, source. An entity may hold more than one accepted class. The binder needs this: it refuses a cooling valve typed only `Chilled_Water_Valve` (`wrong-equipment`), and Brick 1.5.0 makes neither that class nor `Cooling_Valve` a subclass of the other. Publish refuses two accepted classes on one entity that share no Brick ancestor of its kind. The Brick class is still the only stored meaning; there are now one or more of them (AIO-201). Equipment may carry a second class where a rule needs both, as with the cooling valve. A second class is added to a point only when both classes truthfully describe it. Each extra class makes the point a candidate for more inputs, and two candidates for one input are ambiguous, so the review screen shows which inputs a second class adds (agreed with the library side, 18:05 UTC).
+- **More than one class per entity.** `equipment.class` and `point_meaning.class` become a small class table: entity, class, proposed or accepted, source. An entity may hold more than one accepted class. The binder needs this: it refuses a cooling valve typed only `Chilled_Water_Valve` (`wrong-equipment`), and Brick 1.5.0 makes neither that class nor `Cooling_Valve` a subclass of the other. Publish refuses two accepted classes on one entity that share no ancestor which says what the thing is. Each class counts as its own ancestor. Classes that only gather others do not count: `Class`, `Entity`, `Equipment`, `HVAC_Equipment`, `Electrical_Equipment`, `Point`, `Collection` and RealEstateCore’s `Asset`, `Collection`, `Space` and `Architecture`; the pinned list marks them. The six classes right below `Point` do count. (Design lead, 2026-12-27, AIO-710: before, any ancestor was enough, and since every class of equipment has `Equipment` above it, that refused nothing. A valve that is a fan too would have passed.) The Brick class is still the only stored meaning; there are now one or more of them (AIO-201). Equipment may carry a second class where a rule needs both, as with the cooling valve. A second class is added to a point only when both classes truthfully describe it. Each extra class makes the point a candidate for more inputs, and two candidates for one input are ambiguous, so the review screen shows which inputs a second class adds (agreed with the library side, 18:05 UTC).
 - **Templates propose what the binder checks.** A template proposes the most specific class its dictionary row names, an owner (`hasPoint`) for every point, and every class a row needs. A parent class alone, such as `Air_Temperature_Sensor`, gives the binder “not found”; a point with no owner gives `missing-ownership`. Only rows with an explicit `provisional: false` are confirmed; the 14 rows with no flag are treated as provisional (AIO-206).
 - **Binder reasons shown.** The applicability table and the coverage report show the binder’s reason for each refused input: not found, `wrong-class`, `missing-ownership`, `wrong-equipment`, or ambiguous until a person proposes one (AIO-204, AIO-208).
 - **Bind request contract.** The request is drafted against the `oce/bind/v1` JSON Schema and fixtures in engine pull request #1265. One proposal per input. An input selected by role always carries a `role` constraint and a matching pairing, even when it is the only input. A source is a digest and a path; the request carries no commit. The program revision record keeps the library commit for the node’s own use (AIO-204).

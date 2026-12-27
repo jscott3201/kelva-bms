@@ -25,9 +25,9 @@ wins: tell the lead so this file is corrected.
   in `configuration-identity.md`, "Sections of the site configuration". Every subsystem is built from the rows of the
   head, never from the file's copy of them. Only the node settings come from the file and, until each has its place
   in a revision, the allow list, the level table and the commands per minute (AIO-1029).
-- Every class, owner and relation row is proposed or accepted, with its source and basis in words
-  and no confidence score. Only people accept (in bulk by template). Only accepted facts reach the
-  binder, the graph or automation. Device profile and naming rule proposers and review by equipment
+- Every class, owner and relation row is proposed, accepted, rejected or retired, in revisions too, with source and basis
+  in words and no confidence score. What it says never changes. Only people decide (in bulk by template). Only
+  accepted facts reach the binder, the graph or automation. Device profile and naming rule proposers and review by equipment
   arrive in v0.5.1, templates and bulk accept in v0.7.1; agents get vocabulary lookup, a proposal check
   (acceptance checks and SHACL as a dry run), a rule trial, a template fit and draft writes, all on
   the pinned pack (`device-onboarding.md`). The proposal check runs the acceptance checks, which decide,
@@ -37,7 +37,7 @@ wins: tell the lead so this file is corrected.
   class needs an accepted owner to publish; a point with neither never blocks. A device's place is the model relation `device_place`.
 - Edits happen in drafts; a publish makes a numbered revision with a digest, computes its impact,
   and never touches a running instance. A binding that a publish undercuts is marked as needing
-  rebinding. The impact names the alarm rules a publish would orphan (AIO-986), through an interface
+  rebinding; only a new binding revision ends that (note, "When a binding needs rebinding"). The impact names the alarm rules a publish would orphan (AIO-986), through an interface
   this crate declares, `kelva-alarms` answers and `kelva-node` wires; a publish with no answer is
   refused. Bulk edit refuses alarm rule fields.
 - A plan carries a digest of the draft's changes; a publish with another digest is refused. It does its work from one read
