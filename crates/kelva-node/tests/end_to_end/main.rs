@@ -6,7 +6,9 @@
 //!   [`going_on`] the rule goes on in the next process, in [`overrunning`] a scan thread loses frames, and in
 //!   [`service_manager`] somebody listens to what the node says of itself.
 //! - In this process, on a simulated clock and a link in memory ([`building`]): [`story`] tells the whole story of
-//!   one fan, the same way every time.
+//!   one fan, the same way every time. [`core_story`] walks what the core claims: its parts die, the clock is set back, and
+//!   the next node goes on. It reads the log of all threads ([`whole_log`]).
+//! - [`outside_checker`] reads the store of a node that has stopped, as a program does that knows nothing of the node.
 //! - Started as root, the node refuses ([`as_root`]). A test that runs as root starts every other node as another user
 //!   ([`node_user`]).
 //! - The simulated device's failure to start lasts longer than the delay of the rule that the node runs on it, and
@@ -25,6 +27,7 @@
 mod as_root;
 mod building;
 mod core_fault;
+mod core_story;
 mod ending;
 mod failure_outlasts_delay;
 mod frozen_services;
@@ -34,6 +37,7 @@ mod looking_ahead;
 mod made_up_zones;
 #[path = "../node_user/mod.rs"]
 mod node_user;
+mod outside_checker;
 mod overrunning;
 mod parked_loader;
 mod recording;
@@ -44,3 +48,4 @@ mod service_manager;
 mod site;
 mod slice;
 mod story;
+mod whole_log;
