@@ -69,7 +69,8 @@ branches in a checkout that others use:
    fragment.
 5. **Correct what the release makes untrue.** `README.md`, `SECURITY.md`, the guide's first page and the
    banner on every page of the guide (`guide/src/content.config.ts`) say that there is no release to
-   install yet, and what the node can do today. Correct what it can do at every release. The first
+   install yet, and what the node can do today. Correct what it can do at every release. Once the guide
+   is published, a link of `README.md` into `guide/src/` takes the page's published address. The first
    sentence goes with the first release that publishes a build, planned as v0.5.2: a package for a node
    that only reads. From then on the pages say that this one can be installed, that it only reads, and
    that v0.12 is the first release meant for everybody. The releases from v0.6 to v0.11.2 publish no

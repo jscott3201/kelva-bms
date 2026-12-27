@@ -83,7 +83,8 @@ is designed to write settings and modes wherever a controller offers them. Autom
 valve or a damper directly only where the controller can let go on its own, or where you marked the point as
 safe to hold. A person may command any point on the allow list, and that value can stay too.
 
-The design note on [command authority](docs/design/command-authority.md) has the rules in full.
+The guide page [What Kelva may write to equipment](guide/src/content/docs/product/what-kelva-may-write.md) has the rules
+that hold today, and those that are planned.
 
 ## Try what runs today
 
@@ -139,9 +140,8 @@ The guide takes it from there, step by step:
 | v0.16 Tenants | Occupant requests, after-hours use and tenant records |
 | v0.17 Integrate | Company sign-in, BACnet Secure Connect, a read-only Haystack and Brick view, and packs that carry one site's standards to the next |
 
-Each version is to be proven against [simulated equipment](docs/design/simulation-bench.md), not in a real
-building. Before v0.12 goes out, it has to pass two runs with a
-[simulated building](docs/design/building-simulator.md): a whole simulated year, run faster than real time, and
+Each version is to be proven against [simulated equipment](bench/), not in a real building. Before v0.12 goes
+out, it has to pass two runs with a simulated building: a whole simulated year, run faster than real time, and
 30 days in real time on both Arm and x86-64 computers. Its release notes will say that no real building has run it.
 
 ## Built on open projects
@@ -159,7 +159,8 @@ Bug reports, ideas and patches are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md)
 things are in this repository. Report a security vulnerability in private, as
 [`SECURITY.md`](SECURITY.md) describes.
 
-How Kelva works inside, and why, is in the [design notes](docs/design/README.md).
+[How Kelva works](guide/src/content/docs/product/how-kelva-works.md) is a short page on what the node does with a
+reading, a fault rule and a command.
 
 ## Licence
 
