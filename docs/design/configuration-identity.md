@@ -193,7 +193,7 @@ Devices, points, bindings and the rule leave the file at v0.5.1 Faults, when the
 - The site's time zone has the key `site.time_zone`. Its row has site scope; narrower scopes come with AIO-552.
 - A row has one spelling for each value. An address is written as the node prints it, and another spelling is a finding.
 - Every subsystem is built from the rows of the head, read back and checked as a whole, and never from the file’s copy of them. The file adds the node settings, and until each has its place in a revision the allow list, the level table and the limit of commands per minute.
-- An issue that adds a key for a network, device, point, rule, input or setting to the file adds its field and class to this table, as AIO-1030 does for `enabled`.
+- An issue that adds a key for a network, device, point, rule, input or setting to the file adds its field and class to this table, as AIO-1321 does for `enabled`.
 
 ### Configured or operated
 

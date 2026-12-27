@@ -178,7 +178,7 @@ depends on whether the site already has the point:
   its history, which shows the gap. With `"enabled": false` it is left out like any point that the head does
   not have, so the point stays retired until it is enabled. An id that belonged to one point is never given
   to another; a different point gets a new id.
-- **When it comes.** The key `enabled` arrives with the scan command (AIO-1030), after the point tables that
+- **When it comes.** The key `enabled` (AIO-1321) arrives before the scan command (AIO-1030), after the point tables that
   hold the flag (AIO-706). Until then the file does not know the key.
 
 ### The guided flow

@@ -69,7 +69,7 @@ A driver never decides whether a write is allowed, never retries a write that ti
 
 | Driver | Library, as read | What the driver adds |
 | --- | --- | --- |
-| BACnet | `bacnet-ops` 0.16.0: Who-Is by scope, router discovery, `Device::inventory`, the watch hub, request limits, `write`, `relinquish`, `priority_array`, `preview_write` | Mapping to point ids, poll classes, the check read, health roll-up |
+| BACnet | `bacnet-ops`, at the commit that the root `Cargo.toml` names: Who-Is by scope, router discovery, reads for an inventory, the watch hub with its check read, a record for every request, request limits, and the requests of an order as one unit | Mapping to point ids, poll classes, who gets a subscription, the write gate, the state of a device across its hubs, health |
 | Haystack | `rusty-haystack-core` and `rusty-haystack-client` 0.10.1: reads, watches, a `pointWrite` that sets one level, SCRAM, HTTP Basic and mTLS. Its watch calls need the changes asked for below before the driver can use them | Reconnect, watch renewal and retry, which the client leaves to its caller |
 | Modbus | The types, codec, client core and registers crates of rusty-modbus, none of which does I/O, from release 0.3.0 or a later one (AIO-862). Read and tried at `dev` 28d8ce3. Its client and pool are Tokio crates; the driver uses neither | Register maps, poll grouping, the connection through the shared base. The stack decodes, scales and groups; what is still asked of it is in “What Kelva needs from rusty-modbus” |
 
@@ -140,7 +140,7 @@ Import has four steps, and each one leaves a record. Nothing is read on a cycle 
 
 ### What a BACnet inventory brings
 
-`Device::inventory` returns one record per object: name, description, units, state texts, number of states, whether it takes commands, relinquish default, COV increment, minimum and maximum present value, polarity, status flags, reliability, event state and the priority in control. A value of the wrong type is kept as a problem on its row and stays out of the record. One read of the whole object list ends after the longest time of one call, because an order may stand behind it. So a list that takes longer is read in pieces, several elements in one request, and one by one only from a device that refuses that. A read without an answer is repeated twice at most. An inventory that ends early leaves no rows, and says how many objects it had read of how many and why it ended (design lead, 2026-12-23, AIO-646). The node copies these into the point row as device facts, each marked with the scan that read it.
+`Device::inventory` returns one record per object: name, description, units, state texts, number of states, whether it takes commands, relinquish default, COV increment, minimum and maximum present value, polarity, status flags, reliability, event state and the priority in control. A value of the wrong type is kept as a problem on its row and stays out of the record. One read of the whole object list ends after the longest time of one call, because an order may stand behind it. So a list that takes longer is read in pieces, several elements in one request, and one by one only from a device that refuses that. A read without an answer is repeated twice at most. An inventory that ends early gives no rows, and says how many objects it had read of how many and why it ended (design lead, 2026-12-23, AIO-646). It reads vendor, model and database revision again at its end, and gives no rows either when another device answered or the revision is new, because its rows would come from two states of the device or from two devices. A device with more objects than the limit is refused after the first question (design lead, 2026-12-27). The node copies these into the point row as device facts, each marked with the scan that read it.
 
 ### Device profiles
 
@@ -150,7 +150,7 @@ Profiles are data in the site’s configuration, shareable between sites. A prof
 
 **One profile, one file** (owner, 2026-12-23, AIO-864). From v0.11.1 a person exports a profile as one file and imports it at another site, without waiting for the file packs of v0.17 (AIO-260). The file is the profile’s own text under the head that every exchange file has, its layout number and the node version ([configuration-identity.md](configuration-identity.md)). It holds no address, no site name and no credential. The import reads it as hostile input under the profile limits, in the parser child ([supervision-recovery.md](supervision-recovery.md), “Untrusted heavy work”), checks it against the schema, shows its digest, which covers the profile and not the head of the file, and puts it in a draft. Export needs the Export site configuration right and import the Edit drafts right ([settings-and-rights.md](settings-and-rights.md)). A profile of the same name with other content is shown as a difference and replaces nothing until a person accepts it. It creates no point. It carries no signature, so the screen shows who imported it and claims nothing about who wrote it. A pack carries the same file unchanged, so there is one format and one reader. The repository’s public folder of profiles, from v0.5.1, holds the same text (owner, 2026-12-23, AIO-1107; [driver-plugins.md](driver-plugins.md), “Upstream first”).
 
-**How a profile enters a site before v0.11.1** (design lead, 2026-12-23). From v0.5.1 a profile enters a site as a naming rule does: as text on the Drivers pages (AIO-232), or through the operation behind them (AIO-887), into a `drivers` draft. That text is read in the parser child too (AIO-544). Until then the node file is the only way in (AIO-452).
+**How a profile enters a site before v0.11.1** (design lead, 2026-12-23). From v0.5.1 a profile enters a site as a naming rule does: as text on the Drivers pages (AIO-232), or through the operation behind them (AIO-887), into a `drivers` draft. That text is read in the parser child too (AIO-544). Until then the node file is the only way in (AIO-1330).
 
 **What a profile can set, and what it cannot** (design lead, 2026-12-23). The schema is a closed list, and a file with any other field is refused whole.
 
@@ -244,18 +244,38 @@ The fastest refresh the node offers is 1 s, which is the floor in `bacnet-ops` a
 
 The driver uses the `bacnet-ops` watch hub, which already does most of the work:
 
-- Each point is read once, then subscribed for a finite lifetime (default 5 minutes, at most 8 hours) and renewed before it lapses. Subscriptions that never lapse are not used.
+- Each point is read once when it is added. One that asks for change of value is then subscribed for a finite lifetime (default 5 minutes, at most 8 hours) and renewed before it lapses. Subscriptions that never lapse are not used.
 - A device that refuses COV is remembered and polled. A full subscription table is not a refusal: the point is polled and asked again after a backoff.
 - Polled points of one device are read together in batched ReadPropertyMultiple requests, falling back to ReadProperty.
-- A subscription a device lost in a restart is made again at the next renewal, or sooner when the device announces itself.
+- A subscription that a device lost in a restart is made again as soon as the hub sees the restart, by the device’s restart time, and otherwise when the check read finds it silent.
+- One object that never answers, or a request too large for the device, does not stop the other points: the hub finds the silent one, says so, and goes on reading the rest.
 - One hub runs per settings group, so each poll class is one hub. A watch holds at most 4,096 points, so a large site uses several.
+- A slower class has a request budget of its own inside the network’s, so a burst of its reads never makes a faster class late (AIO-189).
 
 The node adds two rules on top:
 
-- **The check read.** Every subscribed point is also read on the slow cycle. A device can stop sending notifications without refusing anything, and silence then looks the same as a steady value. The check read turns that into a detected fault within one slow cycle.
-- **A subscription budget per device.** Field controllers have small subscription tables, and a BMS may already hold most of the slots. The node takes at most a configured number of subscriptions per device and polls the rest. The candidate default leaves the table half empty when its size is known and is 16 when it is not.
+- **The check read.** Every subscribed point is also read, every 5 minutes by default. A device can stop sending notifications without refusing anything, and silence then looks the same as a steady value. A value that a check read finds changed is taken at once. The point is told as silent, and polled for 5 minutes, only when the next read disagrees as well: a notification may cross one read (AIO-455).
+- **A subscription budget per device.** Field controllers have small subscription tables, and a BMS may already hold most of the slots. The node takes at most a configured number of subscriptions per device, 16 by default, and polls the rest at their class. The hub’s own cap counts for one hub, and the points of a device sit in several, so the driver picks who gets a slot: the points that ask, by the shortest refresh a consumer needs and then by their id. A slot that is given up is free one lifetime later, because the device may hold the old subscription until then (design lead, 2026-12-27, AIO-455).
 
 The node does not write COV\_Increment on a device it does not own. Where a finer increment is needed it uses SubscribeCOVProperty with its own increment if the device supports it, and polls otherwise.
+
+### What the watch hub tells
+
+The hub gives a state and a reason for each point. The driver makes of them what a point, its device and its network say (design lead, 2026-12-27, AIO-767). A state or reason that this version does not know never reads as good.
+
+| What the hub says | The point | The device |
+| --- | --- | --- |
+| The first read is under way | Never read | As it was |
+| A value, by read, poll, check read or notification | A sample, with the time at which its answer arrived | Online |
+| The device answers and this object does not | Down alone, “no answer” | Online |
+| The device refuses this point | Down alone, with the device’s error | Online |
+| The device does not answer | Down with its device | Offline |
+| No router for its network | Down, “no route” | No route |
+| Another device answers at the address | Down, “replaced”, and no write goes there | Replaced |
+| The device neither proves nor denies its instance | No value. Down, “cannot be read”, after as many polls in a row as make a device offline | As it was |
+| The node’s own link failed or its receive side ended | Down, “driver failed” | Stays as it was last known |
+
+Every point names an address and an instance, and the stack gives a value only when the same request proved that this instance answered. So the hub never says of such a point that it is gone or has moved: a device at another address is silent at its old one. Finding it is the driver’s own search (“Replaced and moved devices”).
 
 ### Many devices on one BACnet network
 
@@ -263,12 +283,14 @@ The v0.1 driver reads one device on its own network. From v0.3 Collect one netwo
 
 - **On the network, a device is its configured address.** In the site configuration it is its id, so an edit of the address makes no other device ([configuration-identity.md](configuration-identity.md), “Sections of the site configuration”). A device on the node's own network is its B/IP address and port. A device behind a router, such as an MS/TP station, is a network number and its MAC on that network. The stack's address rules hold: no broadcast or group form, no network 0 or 65535 for a routed device. The driver watches a device's points on a handle pinned to that address, never on one that follows an instance. An instance alone never chooses a device. Until following a move is built (AIO-768), an I-Am never moves a device to a new address.
 - **What happens to one device changes no other.** The hub runs one scheduler per device address, so each device has its own reads, misses, backoff and replaced state, and its own health: online, slow, offline, replaced, changed, moved, no route or disabled. Network health rolls up from them. The devices share only the network's request budget. A lost device spends its probes in that budget and nothing more, so the other devices read on time and their writes go out. Every sample carries its device, and a value from one device is never published for a point of another.
-- **One device state across hubs.** One hub runs per settings group, so a device whose points sit in several poll classes has a scheduler in each hub, and the hubs can disagree for a while. A device that is disabled is disabled whatever the hubs say. Otherwise its state is the worst of them, in the order replaced, moved, no route, offline, changed, slow, online: one hub that finds another device at the address puts every point of the device down and refuses every write to it, whichever hub its points are in.
+- **One device state across hubs.** One hub runs per settings group, so a device whose points sit in several poll classes has a scheduler in each hub, and the hubs can disagree for a while. The hubs know online, offline, no route and replaced; slow, changed and moved are the driver’s own findings. A device that is disabled is disabled whatever the hubs say. Otherwise its state is the worst of them, in the order replaced, moved, no route, offline, changed, slow, online: one hub that finds another device at the address puts every point of the device down and refuses every write to it, whichever hub its points are in.
+- **A silent link is opened again only when nobody answers.** A link can go deaf without an error. The driver closes and opens it when the last request to every device went unanswered, at most once in each longest wait between two looks and with no call under way. When every device that it asked within that wait is silent, it asks the others once each before it decides. What counts is that something answered, not a device’s state: a replaced device answers. With one device this is the rule of v0.2; judged by the states alone, one device that is off would restart the link of all the others, and a deaf link could stay unseen for hours (design lead, 2026-12-27, AIO-587).
+- **Orders wait their turn.** An order is given up when its write would come later than half a request timeout after its read. So at most the request rate times the timeout, divided by four, begin at once on one network: 7 with the defaults, and at least one (AIO-587).
 - **Routes, and whose table.** The driver's client learns which router serves a network only from the field port: the Who-Is-Router-To-Network it sends, which the gate lets out, and the I-Am-Router-To-Network answers it receives there. It does not share a table with the node's own router for routing sessions and tunnels, whose field port is a B/IP port of its own (remote-administration.md), so nothing that arrives from a service or tunnel port can teach the driver a route. On a hosted BACnet/SC network the driver takes a route only from the VMAC of the enrolment that lists that network, and alarms on any other (amended 2026-12-20, [sc-integration-hub.md](sc-integration-hub.md)). When no router is known (the hub's `Missing`), or a router answers with Reject-Message-To-Network for that network with reason 1 (no route to the network) or 2 (router busy), the device's points are down with `NoRoute`, never `NoAnswer`. Any other reason (message too long, unknown message type) is the failure of that one request. When the route returns, every point is read once before it is current again, as for a device that returns.
 - **The write gate checks where a frame goes.** With one device on the link, the gate did not need to. With several, it holds at most one opening per device, and one device's opening never delays another's: an opening for a device that does not answer holds up only that device. An opening names the order's device and the port the frame must leave by, the field port. For a local device: its MAC on the link, and a network header with no destination network, so a frame for a station behind a local controller that is also a router never passes as one for the controller. For a routed device: the network number and MAC in the frame's network header, and the router MAC the driver's client held for that network when the gate opened. A write frame goes out only when all of these match. A broadcast write never goes out. A routed write is not sent when no router is known as the gate opens, or when the route changed between the opening and the frame; the next order asks again.
 - **The node file lists the devices.** Each device has its id, its instance and either an address or a network number and MAC. Every point names its device. Two devices with one instance or one address are refused, and so are a point whose device is not in the file and two points on one property of one object of one device. Every local address is on loopback, or none is; a routed device counts with the network's own address for that rule. A file with any refusal is refused whole. Stored configuration replaces the file later. In v0.3 the file can also give a network or a device its own limits (AIO-550); until the operations for drafts arrive at v0.5.1 the file stays the author of devices and enabled points ([device-onboarding.md](device-onboarding.md), “Before the pages”).
 
-A device that the hub reports moved is down with the cause “moved” until following a move is built, under “Replaced and moved devices” (AIO-768).
+Until the search for a moved device is built (AIO-768), a device that has moved reads as offline, or as replaced when another device answers at its old address.
 
 ### Haystack and Modbus
 
@@ -281,6 +303,8 @@ Every point has a stale-after time, derived from how it is really collected: thr
 ### Request budgets
 
 Every request is paced. The BACnet driver uses the limits `bacnet-ops` has: a global request rate, one outstanding confirmed request per device, and optional rates per network. A site sets the budget on the network row. The publish plan shows each changed network's request rate against its budget: it warns from 85 % and the publish is refused above 100 %, with no override ([driver-model.md](driver-model.md), “The node owns the budget”; owner, 2026-12-21, AIO-869). Slowing the lowest class first is only for load the plan could not foresee, such as a slow device, and it is reported with the numbers. The node never silently falls behind.
+
+After a start the driver adds the points that a consumer needs first, and the others when each of those is read, down or bad, after 60 s in any case. The first reads of the hub do the rest, inside the same budget, so there is no start-up read of its own kind. In a model of 100 devices with 5,000 points and 10 requests a second, the last input was read after 33 s, and after 100 s when all points were added at once (design lead, 2026-12-27, AIO-397).
 
 ## How values reach the runtime host and the site model
 
@@ -425,33 +449,42 @@ Health is kept at three levels, and the lower levels roll up. A lost device show
 ### When a device stops answering
 
 1. Its points keep their last value and become stale when their stale-after passes. The value is never cleared and never refreshed by guesswork.
-2. After a configured number of missed requests the device is offline and every point on it is down, with the reason.
-3. The driver backs off. `bacnet-ops` grows its retry wait up to one minute and asks where the device’s instance went, at most one Who-Is per quiet period.
+2. When a poll goes unanswered, the stack asks the device a small question, twice by default. When these go unanswered as well, the device is offline and every point on it is down, with the reason: 9 seconds with a request timeout of 3 s, however many points it has. A point that alone has no answer is down alone, and its device stays online.
+3. The driver backs off, up to its longest wait between two looks (one minute by default). Once in each such wait it also looks where the device’s instance went (AIO-768).
 4. One event goes to the alarm service for the device, not one per point. Flapping is damped there (AIO-10).
 5. Command authority is told. Claims on that device are marked unconfirmed; what the outputs do is each point’s behaviour on loss, set in the command authority note.
 
 ### When it comes back
 
-The driver reads each point once before calling it ok, renews subscriptions at the limits’ pace, and reports the device online. Command authority then checks every claim on that device against what the device holds, as it does at node start. A restart seen through the device’s restart time counts as a return even if no request was missed.
+The driver reads each point once before calling it ok, renews subscriptions at the limits’ pace, and reports the device online. Command authority then checks every claim on that device against what the device holds, as it does at node start. A restart seen through the device’s restart time counts as a return even if no request was missed: any other time than the one known is a restart, earlier or later, and the command path looks at the claims on that device at once. An announcement of the device alone is only a hint, and starts a check (design lead, 2026-12-27, AIO-445).
 
 ### Replaced and moved devices
 
-`bacnet-ops` tells a moved device from a replaced one. The node keeps four cases apart and visible.
+The node keeps four cases apart and visible. It keeps one row for each device with the identity it knows (instance, vendor, model), what it found instead, and the last database revision and restart time. One check reads them: when the device is first read after a start, when it comes back or restarts, after an announcement, and once an hour. A property that a device gave before and does not give now decides nothing (AIO-445).
 
-- **Moved.** The same device instance answers at a new address. Once following a move is built (AIO-768), reads follow it and the device row records the move. Until then the device is down with the cause “moved”.
+- **Moved.** The same device instance answers at a new address. Until AIO-768 the device reads as offline, or as replaced. From then the driver looks for a device that is offline or replaced, once in each longest wait, with one Who-Is for its instance and an identity read of each address that answered. It follows when the configured address does not answer as the device, and in two looks in a row exactly one other address does, with the same vendor and model. With two or more it follows none and tells a person. The configured address changes only by a publish.
 - **Replaced: another device answers at the known address.** Every point of the device goes down with the cause “replaced”, until the right device answers again or a person confirms the new one (decided by the owner, 2026-12-19). A value from another device is not a reading of this one. Every write to the device is refused, a person’s included, because it would land on the wrong device. One alarm for the device, “another device answers at this address”, names both identities.
 - **Changed: the same instance answers with a different vendor or model.** Reads continue with the points flagged “device changed”, so a firmware update that renames the model does not blank them (owner, 2026-12-19, confirmed 2026-12-22, AIO-445).
-- **Objects changed: the device’s database revision is new, and vendor and model are the same.** The node reads the point set again. The device is not replaced and nothing is suspended for it; a point whose kind or unit changed follows its own rule above.
+- **Objects changed: the device’s database revision is new, and vendor and model are the same.** The node reads every watched point of the device again at once. The device is not replaced and nothing is suspended for it; a point whose kind or unit changed follows its own rule above.
 
-For a replaced and for a changed device, bindings and automation writes are suspended until a person confirms the device. Confirming the device also asks for a new on-site test write of its commandable points (owner decision 4) and closes them to agents until an Administrator opens them again ([command-authority.md](command-authority.md), “Points that agents keep off”).
+For a replaced and for a changed device, bindings and automation writes are suspended until a person confirms the device, or the known one answers again. The mark on the device’s row is the one place that says so, and it outlives a start, a silence and any other device (design lead, 2026-12-27, AIO-454):
+
+| The device | Its points | A binding fed by it | A person’s write | An automation write |
+| --- | --- | --- | --- | --- |
+| Changed | Read on, flagged | Held, “device changed” | Goes out | Refused; an open claim is not renewed and may be released |
+| Replaced | Down | Held | Refused | Refused; an open claim is unconfirmed, and nothing is sent |
+
+A changed device is confirmed by a person’s call, which reads the device once itself and refuses when it is no longer what the person looked at. A replaced one is confirmed by the publish of the instance that answers now, because the node reads only the instance that it is configured to read. An agent confirms neither.
+
+Confirming the device also asks for a new on-site test write of its commandable points (owner decision 4) and closes them to agents until an Administrator opens them again ([command-authority.md](command-authority.md), “Points that agents keep off”).
 
 ### The node’s own failures
 
-- **Driver task crash.** The supervisor restarts it. Its points become stale by time, not by a signal the crash might fail to send.
-- **The link stops receiving.** When the BACnet stack says its receive side ended and nobody asked for it (the link failed, or the client's own task ended; RB-3147), the supervisor rebuilds the network's client with the same backoff as a crash. Open requests fail at once instead of waiting out their timeouts, and the points go stale by time. An end the node asked for is not a failure: stopping or disabling a network, or closing a router or link the node owns, starts no rebuild.
+- **Driver task crash.** The supervisor restarts it and marks its points down, “driver failed”. A driver that hangs and says nothing leaves them to go stale by time.
+- **The link stops receiving.** When the BACnet stack says its receive side ended and nobody asked for it (the link failed, or the client's own task ended; RB-3147), the supervisor rebuilds the network's client with the same backoff as a crash. Open requests fail at once instead of waiting out their timeouts, and the points are down, “driver failed”, until each is read again. An end the node asked for is not a failure: stopping or disabling a network, or closing a router or link the node owns, starts no rebuild.
 - **Node restart.** Every point starts as never read. Nothing is restored from disk as a current value. A point whose device does not answer goes from never read to down, with the reason and no value.
 - **Clock change.** Ages use the monotonic clock, so stepping the wall clock never makes a value look fresh. A forward jump beyond the lost time limit (a site setting, 2 seconds by default) that the monotonic clock did not see is possible lost time, as after a hypervisor pause: every age is then unknown, and every point is stale until it is read again, by a read made after the loss was reported (AIO-405; the runtime host note, “Late and missed frames”).
-- **Overload.** When the request budget cannot carry the plan, the slow class is stretched first and the network reads degraded, with the shortfall in numbers.
+- **Overload.** When the request budget cannot carry the plan, the slow class is stretched first. The network reads degraded once a class is later than one and a half of its period, and says which and how late. A device is slow only when its own regular reads took longer than their period three times in a row, without the time that they waited for the budget (AIO-190).
 
 ### What a person sees
 
