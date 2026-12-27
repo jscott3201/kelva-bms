@@ -4,8 +4,8 @@ A release takes `development` as it stands into `main` (v0.12 will not, see "Can
 a patch of v0.5.2, see "A patch of v0.5.2"), with its changelog section assembled from the
 fragments, and the lead tags the commit that the merge leaves on `main`. Afterwards `main` goes back
 into `development`, so that the next release can merge. The release workflow that builds, signs and
-publishes from a tag is designed in [`releases-and-channels.md`](design/releases-and-channels.md) and
-not built yet: until it is, a release is its tag and its section in [`CHANGELOG.md`](../CHANGELOG.md). v0.5.2
+publishes from a tag is designed in the note `releases-and-channels.md`
+and not built yet: until it is, a release is its tag and its section in [`CHANGELOG.md`](../CHANGELOG.md). v0.5.2
 adds one Debian package for each architecture with its published SHA-256, and no signature. Who builds and
 publishes them, and at which step, is not written yet: AIO-1162 writes it here before that tag.
 
@@ -64,9 +64,9 @@ branches in a checkout that others use:
 4. **Write the highlights.** A short paragraph right under the new heading, before its first `###`, says
    what the release is for and who it is for. A short summary follows: what the node can do now, and
    what it can't do yet, above all to which equipment it writes (owner, 2026-12-27). The lead checks
-   each sentence of it against the code. One line points to the roadmap and to the design notes. Apart
-   from a late change's bullet (below), it is the only text written by hand: every entry comes from a
-   fragment.
+   each sentence of it against the code. One line points to the roadmap and to the
+   guide's page "How Kelva works". Apart from a late change's bullet (below), it is the only text written by
+   hand: every entry comes from a fragment.
 5. **Correct what the release makes untrue.** `README.md`, `SECURITY.md`, the guide's first page and
    the banner on every page of the guide (`guide/src/content.config.ts`) say that there is no
    release to install yet, and what the node can do today. Correct what it can do at every release,
@@ -82,7 +82,7 @@ branches in a checkout that others use:
    which takes over everything it has. Until v0.5.2 the banner names the version that the guide
    describes. For v0.12, `README.md`, `SECURITY.md`, the guide's first page and its install page,
    and the release notes say that no real building has run the version, whether an outside
-   penetration test was made, which rows of [the performance budget](design/performance-budget.md)
+   penetration test was made, which rows of the performance budget (`docs/design/performance-budget.md`)
    are still open, and what the 30 day run left out. Whether "Kelva is not ready for a building"
    stays in `README.md` and `SECURITY.md` then is the owner's decision.
 6. **Open the pull request.** Commit those files, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the
@@ -231,5 +231,5 @@ section takes in the sections of its candidates, is not settled (AIO-1014). The 
 which releases have candidates ("Channels and the release index"). For v0.12 the release must equal the
 candidate that passed its run but for version and changelog. So from the first candidate it is taken from a
 branch of its own, not from `development` as it stands
-([`performance-budget.md`](design/performance-budget.md), "The run of the first release"). The steps for
+(`performance-budget.md`, "The run of the first release"). The steps for
 that join this document with the same issue. The script already takes the form `X.Y.Z-rc.N`, orders a candidate before its release and `rc.10` after `rc.9`.

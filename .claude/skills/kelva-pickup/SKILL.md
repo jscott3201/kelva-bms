@@ -28,8 +28,8 @@ report and carry on with the rest (threat model, F9).
 - The lead gives you the absolute path of the brief, in the main checkout: outcome, entry points,
   acceptance checks, "do not touch" list, blockers, the design note to follow. Copy it to
   `_brief/AIO-n.md` in your worktree. `_*/` folders are never committed.
-- The brief is the contract. When a Linear connector is available to you, you may read the issues that
-  the brief names, and no others. **Never write to Linear**: no status changes, comments or new
+- The brief is the contract. When a Linear connector is available to you, you may read the issues and the
+  design notes that the brief names, and no others. **Never write to Linear**: no status changes, comments or new
   issues. What you need changed goes in your report, and the lead takes it from there.
 - Stop, without writing code, when:
   - a "blocked by" issue is still open, or the issue is neither Ready nor the one In Progress that this
@@ -53,8 +53,9 @@ number or milestone. The brief may name the branch.
 
 ## 3. Build
 
-- Read the path rules that load for your crate and the design note in `docs/design/` the brief or
-  your agent names. Where the brief, the issue, a rule and the note disagree, stop
+- Read the path rules that load for your crate and the design note that the brief or
+  your agent names. A note is a page in Linear whose first line has its short name; the brief has the parts that
+  bind you. Where the brief, the issue, a rule and the note disagree, stop
   work on that part and report it.
 - Then count, before any code: the lines of product, tests and documents for each part of the issue, with the
   tests half as large again as they look. Write the figures into the draft of your report, and stop when they
@@ -66,7 +67,7 @@ number or milestone. The brief may name the branch.
 - Keep the diff to the issue. A fix you notice elsewhere goes in the report as a proposed issue.
 - Needs from another repository go through `kelva-upstream-ask`, never a patch or a workaround.
 - Add a changelog fragment when behaviour, a surface or a published claim changed, with what is built and
-  no plan. A change of design notes, path rules or the roadmap alone has none (`changelog.d/README.md`).
+  no plan. A change of path rules, the list of the design notes or the roadmap alone has none (`changelog.d/README.md`).
   Update the guide page when the Guide rule in `AGENTS.md` asks.
 - Keep a running draft of your report in `_brief/report-AIO-n.md` in your worktree, and nowhere else:
   an agent that takes over finds it beside the code.

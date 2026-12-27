@@ -26,7 +26,7 @@ Five sections, one per surface. A section appears in the sidebar when its first 
 | Develop | Contributor | Build from source, run the bench, project layout, write a driver, contribute. |
 | API | Developer and agent | Sign-in and permissions, the operations reference, the event stream, the MCP route. |
 
-Design rationale, research and decision history stay in Linear and `docs/design/`. The guide says
+Design rationale, research and decision history stay in Linear, the design notes among them. The guide says
 what Kelva does now, not why it was designed that way.
 
 ## Writing rules

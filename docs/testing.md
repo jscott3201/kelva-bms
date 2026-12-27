@@ -261,7 +261,7 @@ To read the table:
 ## Design loads
 
 `kelva-bench-load` serves the simulated devices for the runs that measure the node: the 100, 500 or 2,000 of a
-design load in [`performance-budget.md`](design/performance-budget.md). A number that is measured against a load
+design load in `performance-budget.md`. A number that is measured against a load
 is worth only what the load is, so the program can check itself:
 
 ```bash
@@ -452,7 +452,7 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   [`scripts/check-journal-kinds.py`](../scripts/check-journal-kinds.py): nothing would hold its schema.
 - **Settings.** A test of `kelva-base` holds `settings-register.json` in that crate to the settings register, for whatever
   does not read Rust. [`scripts/check-settings-reference.py`](../scripts/check-settings-reference.py) holds the table in the
-  guide to that file, and refuses a setting whose owning note is no file. Hygiene runs it after its own cases, so a
+  guide to that file, and refuses a setting whose owning note is not in the list of the design notes. Hygiene runs it after its own cases, so a
   change of the page alone or of a note alone is checked too. [`guide/README.md`](../guide/README.md), "The list of the
   settings", has the two commands that write both anew.
 - **Raw values.** A secret and a personal value, such as the name of a person, are in the two types of
@@ -460,11 +460,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   files that may make the call for the value itself, each with its reason. Hygiene refuses the call in any other file
   of `crates/`, and a file on the list that has none. Tests may make it. The script's header says what it does not see.
 - **Design index.** [`scripts/check-design-index.py`](../scripts/check-design-index.py) refuses a
-  note in `docs/design/` that [the index](design/README.md) does not link, and a relative link in
-  the index, a note or a path rule in `.claude/rules/` that leads to no file. It also refuses a
-  path rule over 12 KiB, two cases of the [threat model](design/threat-model.md) with one number,
-  and a note or a path rule that cites a case the threat model does not have. Its header says what
-  counts as a case and as a citation, and what it does not see. Hygiene runs it after its own cases.
+  mention of a design note, in any tracked file, that [the list](design/README.md) does not have, a name
+  that stands in the list twice, a note that is a file beside the list, a relative link in the list or in a
+  path rule in `.claude/rules/` that leads to no file, and a path rule over 12 KiB. The notes are pages in
+  Linear, so it does not see their text. Hygiene runs it after its own cases.
 - **Profiles.** [`scripts/check-profiles.py`](../scripts/check-profiles.py) reads the root
   `Cargo.toml` and refuses build profiles that would ship a build the tests do not stand for, one
   rule per function; its header lists them. Hygiene runs it after its own cases.

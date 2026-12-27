@@ -5,8 +5,8 @@ paths:
 
 # Every node crate: records, ids and the node store
 
-Source: [`docs/design/data-and-service-patterns.md`](../../docs/design/data-and-service-patterns.md)
-and [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17). If a rule
+Source: `data-and-service-patterns.md`
+and `configuration-identity.md` (AIO-17). If a rule
 here disagrees with a note or a later decision, the note wins: tell the lead so this file is
 corrected.
 

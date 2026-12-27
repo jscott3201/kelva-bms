@@ -5,9 +5,9 @@ paths:
 
 # kelva-model: the site model
 
-Source: [`docs/design/site-model.md`](../../docs/design/site-model.md) (AIO-9),
-[`file-store.md`](../../docs/design/file-store.md) (AIO-979),
-[`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17) and the owner
+Source: `site-model.md` (AIO-9),
+`file-store.md` (AIO-979),
+`configuration-identity.md` (AIO-17) and the owner
 decisions recorded on them. If a rule here disagrees with a note or a later decision, the note
 wins: tell the lead so this file is corrected.
 
@@ -40,7 +40,7 @@ wins: tell the lead so this file is corrected.
   reason, until a new one is made ("When a binding needs rebinding"). The plan's token has a digest of them. The impact names alarm rules left without a point (AIO-986), through an interface
   this crate declares, `kelva-alarms` answers and `kelva-node` wires; a publish with no answer is
   refused. Bulk edit refuses alarm rule fields.
-- A plan carries a digest of the draft's changes; a publish with another digest is refused. It does its work from one read
+- A plan carries a digest of the draft's changes; a publish with another digest is refused. It reads in steps of 50 ms (AIO-1314)
   before its turn to write, then only compares head, draft and newest binding, and writes. One plan or publish at a time in a node, 250 MB;
   publishes go before plans, and one that waits 8 s is refused as busy. Prepare asks all subsystems at once, 5 s in all; no
   answer is a refusal, a yes holds for one head only, and a second round asks again. Head and changes together have a

@@ -45,7 +45,7 @@ Some work belongs elsewhere. Fault rules and sequences live in the
 | [`bench/`](bench/) | The simulated controllers, for tests only |
 | [`web/`](web/) | The web workspace, in React and TypeScript |
 | [`guide/`](guide/) | The user guide. Each page arrives with the feature it describes |
-| [`docs/design/`](docs/design/README.md) | The design notes: what was decided, and why |
+| [`docs/design/`](docs/design/README.md) | The list of the design notes, which the maintainers keep elsewhere. It says where to read them as of v0.2.0 |
 
 ## Build and test
 

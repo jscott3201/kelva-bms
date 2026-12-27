@@ -6,7 +6,8 @@ command goes through `<the machine's wrapper>`.
 
 - **Issue:** <n> in the AIO team, "<title>". Its text is below, and it is the contract.
 - **Branch:** `<area>/<what-it-does>`, from `origin/development` at <commit>.
-- **Note:** `docs/design/<note>.md`, "<section>".
+- **Note:** `<short name>`, "<section>", in Linear at <address>. The parts that bind this piece, word for word:
+  <text>
 - **Size:** counted at <raw> lines of product, tests and documents, <corrected> with the tests half as large
   again. Count again at your base before the first line of code, and stop when you come out over <limit>.
 - **Stage 1 ends with a report.** Build, prove, commit, report and stop. Do not push. The pull request

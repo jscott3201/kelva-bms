@@ -20,10 +20,10 @@ Read in this order before the first change, as the lead session or as a speciali
 1. This file.
 2. The issue you are assigned, with its comments, blockers and linked design note. Issues live in
    Linear, team `AIO`.
-3. The design notes. Know what each note under "Start here" in [the index](docs/design/README.md)
-   settles, since they hold for every crate, and read the sections your issue touches. Then read
-   the note behind the crate you touch: its `//!` header names it, and the index lists the notes by
-   layer with the path rule that restates them.
+3. The design notes, which are pages in Linear and not files here. Know what each note under "Start
+   here" in [the list of them](docs/design/README.md) settles, since they hold for every crate, and
+   read the sections your issue touches. Then read the note behind the crate you touch: its `//!`
+   header names it, and the list has the notes by layer with the path rule that restates them.
 
 A decision is settled when it stands in the issue text, which says what a piece delivers, or in the
 design note, which says how it works and why. The lead puts every decision there before it writes a
@@ -52,7 +52,7 @@ a pull request.
 | `ENGINE_PIN` | The one engine commit this repository builds against. |
 | `.agents/gate.sh` | The gate. |
 | `changelog.d/` | Changelog fragments. |
-| `docs/design/` | One-page design notes written before a thinly specified work item. |
+| `docs/design/` | The list of the design notes, which are pages in Linear: a mention of `docs/design/<name>.md` in a crate, a rule or an issue means the page whose short name is `<name>`. Also the suggested gates of the fault rules and the files of the workspace theme. |
 
 Dependencies point downward only: `kelva-node` → `kelva-api` → services → core (`kelva-model`,
 `kelva-points`, `kelva-runtime`) → `kelva-drivers` → `kelva-base`. A crate never depends on one
@@ -87,8 +87,8 @@ consumes them at a pinned commit and never copies their code.
 **Pick up.** Work only from an issue in status **Ready**. It names its entry points, acceptance
 checks and a "do not touch" list: those are the contract. A blocked issue waits. If the issue is
 thin, the specialist stops and says what is missing. The lead then asks the design lead, who
-completes the issue or opens a pull request with the design note it needs. That merges before
-anything is built.
+completes the issue or writes the design note it needs, in Linear. That stands before anything is
+built.
 
 **Branch.** From `development`: `<area>/<what-it-does>` (`points/latest-value-table`,
 `ci/cache-web-build`). Never an issue number or a milestone as the name.
@@ -116,18 +116,19 @@ acts on a bare id, and has moved an issue that nobody was working on. The lead m
 Tracked files, changelog fragments among them, keep `AIO-n`.
 
 **Changelog.** Every change to behaviour, a surface or a published claim adds a fragment in
-`changelog.d/` in the same pull request. A plan is no such change: a pull request that only changes design
-notes, path rules or the roadmap adds none. See [the fragment rules](changelog.d/README.md). The gate
-checks the fragments that exist; the reviewer checks that none is missing and that none tells a plan.
+`changelog.d/` in the same pull request. A plan is no such change: a pull request that only changes path
+rules, the list of the design notes or the roadmap adds none. See
+[the fragment rules](changelog.d/README.md). The gate checks the fragments that exist; the reviewer
+checks that none is missing and that none tells a plan.
 
 **Guide.** A change that adds or changes something a person does or calls (an operator or
 integrator task, a setting, a CLI flag, an API operation) updates its page in `guide/` in the same
 pull request, following [the guide's writing rules](guide/README.md). The guide covers product,
-use, configuration, development and the API; design rationale stays in Linear and `docs/design/`.
+use, configuration, development and the API; design rationale stays in the design notes.
 
 **README.** `README.md` is the front page of a public repository, for people who run, integrate or choose
 a building automation system: what Kelva is for, what runs today, what comes next, and the way into the
-guide. How it works inside belongs in `docs/design/`, and how to work on it in `CONTRIBUTING.md`. The lead
+guide. How it works inside belongs in the design notes, and how to work on it in `CONTRIBUTING.md`. The lead
 reads the whole page again after every fifth merge at the latest and brings it up to date (owner,
 2026-12-23). A change that makes a sentence there untrue corrects that sentence in the same pull request.
 
@@ -169,7 +170,7 @@ and kept fast, and how CI uses lanes and caches, is in [`docs/testing.md`](docs/
 One Claude Code session in the main checkout, the **lead**, orchestrates the build: it writes the
 briefs, starts the specialists, has each branch reviewed, merges, and brings decisions to the owner.
 It does not build issues itself and writes no product code; the `.claude/` kits and the documents
-other than design notes and path rules it may change directly, through the same gate, review and pull
+here, but for the path rules, it may change directly, through the same gate, review and pull
 request. Its procedure is the `kelva-lead` skill. Up to three **specialists** build at once, each for
 one part of the stack, and always as the lead's subagents: the Agent tool with a `kelva-<lane>`
 profile and a worktree of its own, never a session started by hand.
@@ -181,7 +182,8 @@ The roster, the paths each specialist owns, the stages from brief to merge, whic
 each milestone and the rules for running three at once are in
 [`docs/agents/README.md`](docs/agents/README.md). The kits live in `.claude/`: agent definitions,
 shared skills, and path rules that load for whoever touches a crate. A path rule restates its
-design note; where they disagree, the note wins and the rule is corrected.
+design note; where they disagree, the note wins and the rule is corrected. A design change that needs
+another rule changes it in the pull request that builds the thing, not in one of its own.
 
 ## Standing rules
 

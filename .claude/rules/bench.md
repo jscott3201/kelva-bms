@@ -5,11 +5,11 @@ paths:
 
 # The simulation bench
 
-Source: [`docs/design/simulation-bench.md`](../../docs/design/simulation-bench.md) (AIO-212, with
+Source: `simulation-bench.md` (AIO-212, with
 the gate plant's physics and the v0.5.1 fault set),
-[`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393),
-[`building-simulator.md`](../../docs/design/building-simulator.md) (AIO-1137) and
-[`haxall-bench.md`](../../docs/design/haxall-bench.md) (the Haystack lane). If a rule here
+`performance-budget.md` (AIO-393),
+`building-simulator.md` (AIO-1137) and
+`haxall-bench.md` (the Haystack lane). If a rule here
 disagrees with the note, the note
 wins: tell the lead so this file is corrected.
 

@@ -8,17 +8,17 @@ paths:
 
 # kelva-base, and what kelva-node and kelva-cli share with it
 
-Source: [`configuration-identity.md`](../../docs/design/configuration-identity.md) (AIO-17),
-[`settings-and-rights.md`](../../docs/design/settings-and-rights.md) (AIO-548),
-[`data-and-service-patterns.md`](../../docs/design/data-and-service-patterns.md) (AIO-446),
-[`supervision-recovery.md`](../../docs/design/supervision-recovery.md) (AIO-537),
-[`logging.md`](../../docs/design/logging.md) (AIO-796) and the owner decisions recorded on them. If
+Source: `configuration-identity.md` (AIO-17),
+`settings-and-rights.md` (AIO-548),
+`data-and-service-patterns.md` (AIO-446),
+`supervision-recovery.md` (AIO-537),
+`logging.md` (AIO-796) and the owner decisions recorded on them. If
 a rule here disagrees with a note or a later decision, the note wins: tell the lead so this file is
 corrected.
 
 A rule here binds code that exists, or code that the next releases add. The detail of a later release
-waits in its note, in the table at the end: read that note before you build a part of it. The design
-lead moves the rules in when the release opens.
+waits in its note, in the table at the end: read that note before you build a part of it. The words
+move in here with the code of that release.
 
 ## The bottom crate
 
@@ -103,7 +103,7 @@ lead moves the rules in when the release opens.
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.4 Serve | After damage to one row the node starts and stores: the end of the journal is read on a second connection, and is the highest number that counts of the table and its index by kind (AIO-1057). No reader goes past entries that the disk cannot read before the node has stored their range (AIO-1058) | [`data-and-service-patterns.md`](../../docs/design/data-and-service-patterns.md) |
-| v0.4 Serve | The log level settings, timed raises and reading the log | [`logging.md`](../../docs/design/logging.md) |
-| v0.9 Notify | Log destinations, which push from a cursor through the egress guard | [`logging.md`](../../docs/design/logging.md) |
-| v0.12 First release | The one release verifier, a module of `kelva-base` behind the feature `release-verify` | [`releases-and-channels.md`](../../docs/design/releases-and-channels.md) |
+| v0.4 Serve | After damage to one row the node starts and stores: the end of the journal is read on a second connection, and is the highest number that counts of the table and its index by kind (AIO-1057). No reader goes past entries that the disk cannot read before the node has stored their range (AIO-1058) | `data-and-service-patterns.md` |
+| v0.4 Serve | The log level settings, timed raises and reading the log | `logging.md` |
+| v0.9 Notify | Log destinations, which push from a cursor through the egress guard | `logging.md` |
+| v0.12 First release | The one release verifier, a module of `kelva-base` behind the feature `release-verify` | `releases-and-channels.md` |

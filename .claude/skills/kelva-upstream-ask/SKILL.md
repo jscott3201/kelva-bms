@@ -13,8 +13,8 @@ offer:
    reaching into a private module.
 2. **Check it is not already there or asked for.** Read the pinned version's docs and tests, and
    search that repository's open issues (`gh api -X GET search/issues -f q='repo:<owner>/<repo> <terms>'`).
-   For rusty-modbus, read "What Kelva needs from rusty-modbus" in `docs/design/driver-binding.md`
-   first: it is the one list, and the design lead adds a new need to it.
+   For rusty-modbus, read "What Kelva needs from rusty-modbus" in the design note
+   `driver-binding` first: it is the one list, and the design lead adds a new need to it.
 3. **Write the ask** in your report to the lead, in this shape:
    - **Repository** and the crate or file it concerns.
    - **What**: the smallest change that would serve Kelva, as a behaviour or an interface.

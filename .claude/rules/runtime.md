@@ -7,10 +7,10 @@ paths:
 
 # kelva-runtime and kelva-faults: hosting the engine
 
-Source: [`runtime-host.md`](../../docs/design/runtime-host.md) (AIO-7),
-[`fault-detection.md`](../../docs/design/fault-detection.md) (AIO-16),
-[`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31), the memory and
-snapshot budgets in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and
+Source: `runtime-host.md` (AIO-7),
+`fault-detection.md` (AIO-16),
+`sequence-deployment.md` (AIO-31), the memory and
+snapshot budgets in `performance-budget.md` (AIO-393) and
 the engine facts recorded on them. Where a rule here disagrees with a note, the note wins: tell the lead.
 
 A rule here binds code that exists or that the next releases add. For a later release, read the note
@@ -121,7 +121,7 @@ that the table at the end names before you build a part of it.
 
 - The scan threads are core children of the node's supervisor; the loader and the state writer
   are services, restarted in place, so slow flash never restarts the node
-  ([`supervision-recovery.md`](../../docs/design/supervision-recovery.md), AIO-537). The runtime's
+  (`supervision-recovery.md`, AIO-537). The runtime's
   watchdog reports each scan thread's progress to it; the supervisor alone talks to systemd.
 
 ## Fault rules
@@ -138,12 +138,12 @@ that the table at the end names before you build a part of it.
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.5.1 Faults | Trials, gates, suppressors and making a rule live; a set started in trial | [`fault-detection.md`](../../docs/design/fault-detection.md) |
-| v0.5.1 Faults | Cases: one per rule and subject, their evidence, re-test and close; replaced rules | [`fault-detection.md`](../../docs/design/fault-detection.md) |
-| v0.7 Diagnose | Live logic values and the case snapshot | [`graph-views.md`](../../docs/design/graph-views.md), [`runtime-host.md`](../../docs/design/runtime-host.md) |
-| v0.8.1 Operate | The findings report | [`fault-detection.md`](../../docs/design/fault-detection.md) |
-| v0.10 Sequences | Replay: `kelva-runtime` owns the run and defines the frame source as a port; first thing shed | [`graph-views.md`](../../docs/design/graph-views.md), [`runtime-host.md`](../../docs/design/runtime-host.md) |
-| v0.10 Sequences | A unit value as an input: bound by name, constant within a site revision, never missing; a missing one stops that deployment's start only | [`engineering-workflows.md`](../../docs/design/engineering-workflows.md) |
-| v0.10 Sequences | Promotion: the closed-loop receipt, the waiver and who sees them; tuned values | [`sequence-deployment.md`](../../docs/design/sequence-deployment.md), [`fault-detection.md`](../../docs/design/fault-detection.md) |
-| v0.10.1 Engineer | Replay on the canvas, comparing two revisions, checks on a drawing, test attempts, kept tests; the roll out: its states, the proving time, what trouble is, a start of the node stops it, going back goes on past a failure, a unit that a person stopped by hand is left alone | [`engineering-workflows.md`](../../docs/design/engineering-workflows.md) |
-| v0.17 Integrate | Fault rule choices in a file pack | [`fault-detection.md`](../../docs/design/fault-detection.md), [`engineering-commissioning.md`](../../docs/design/engineering-commissioning.md) |
+| v0.5.1 Faults | Trials, gates, suppressors and making a rule live; a set started in trial | `fault-detection.md` |
+| v0.5.1 Faults | Cases: one per rule and subject, their evidence, re-test and close; replaced rules | `fault-detection.md` |
+| v0.7 Diagnose | Live logic values and the case snapshot | `graph-views.md`, `runtime-host.md` |
+| v0.8.1 Operate | The findings report | `fault-detection.md` |
+| v0.10 Sequences | Replay: `kelva-runtime` owns the run and defines the frame source as a port; first thing shed | `graph-views.md`, `runtime-host.md` |
+| v0.10 Sequences | A unit value as an input: bound by name, constant within a site revision, never missing; a missing one stops that deployment's start only | `engineering-workflows.md` |
+| v0.10 Sequences | Promotion: the closed-loop receipt, the waiver and who sees them; tuned values | `sequence-deployment.md`, `fault-detection.md` |
+| v0.10.1 Engineer | Replay on the canvas, comparing two revisions, checks on a drawing, test attempts, kept tests; the roll out: its states, the proving time, what trouble is, a start of the node stops it, going back goes on past a failure, a unit that a person stopped by hand is left alone | `engineering-workflows.md` |
+| v0.17 Integrate | Fault rule choices in a file pack | `fault-detection.md`, `engineering-commissioning.md` |

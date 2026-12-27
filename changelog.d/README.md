@@ -5,9 +5,10 @@ published claim adds one file here in the same pull request, instead of editing 
 Skip internal refactors and test-only changes.
 
 An entry says what holds from this version on, never what is planned. So a pull request that only
-changes design notes, path rules or the roadmap adds none: what they settle gets its entry when it is
-built. Where a change builds something and also plans more, the entry says only what is built. The
-highlights of a release end with one line that points to the roadmap and to the design notes.
+changes path rules, the list of the design notes or the roadmap adds none:
+what they settle gets its entry when it is built. Where a change builds something and also plans more, the entry says only what is built. The
+highlights of a release end with one line that points to the roadmap and to the guide's page
+"How Kelva works".
 
 Name it `AIO-<n>-<short-slug>.md` after the Linear issue it closes, or `<short-slug>.md` when
 there is no issue. Lowercase letters, digits and hyphens.
