@@ -59,9 +59,10 @@ two at most (owner, 2026-12-22). No release starts straight after the one before
 deep review of what was built and a check of the plan ahead, and then the owner's go (owner, 2026-12-25).
 Until that go no issue of the next release is made Ready, also when it carries `Shaped`. After it, the build
 lead makes the issues of v0.3 and v0.3.1 Ready itself, each once it carries `Shaped` and has been counted from
-the files (owner, 2026-12-27). A release holds at most about 120,000 counted lines, tests included (design lead,
-2026-12-27): the issues of v0.2 came out at about twice their estimates, mostly because tests and failure paths
-had not been counted.
+the files (owner, 2026-12-27). The go for v0.3 is given: it starts when the fixes that it needs from the
+BACnet stack are merged and tested (owner, 2026-12-27, AIO-1260). A release holds at most about 120,000
+counted lines, tests included (design lead, 2026-12-27): the issues of v0.2 came out at about twice their
+estimates, mostly because tests and failure paths had not been counted.
 A slot switches specialist when its lane runs dry; the lead keeps the queue. Where a lane that owns
 several crates carries most of a milestone, two slots hold the same specialist on issues in different
 crates.
@@ -71,8 +72,8 @@ crates.
 | v0.1 Thin slice | `kelva-field` | `kelva-platform`, then `kelva-command` | `kelva-control` | done on 2026-12-20; it ended with `kelva-api` and `kelva-platform` |
 | v0.1.1 Corrections | `kelva-platform` | `kelva-command`, then `kelva-control`, `kelva-api` | `kelva-field`, then `kelva-web` | platform 11, command 3, control 2, field 1, API 1, web 1 |
 | v0.2 Core | `kelva-platform` | `kelva-control` | `kelva-platform` on another crate, or `kelva-services` | platform 25, control 13, services 5, command 1 |
-| v0.3 Collect | `kelva-field` | `kelva-platform` | `kelva-command`, then `kelva-control` | platform 24, field 20, command 8, control 3 |
-| v0.3.1 Model | `kelva-model` | `kelva-field` | `kelva-platform`, then `kelva-command` | platform 10, model 9, field 8, command 3 |
+| v0.3 Collect | `kelva-field` | `kelva-platform` | `kelva-command`, then `kelva-control` | platform 32, field 28, command 8, control 3 |
+| v0.3.1 Model | `kelva-model` | `kelva-field` | `kelva-platform`, then `kelva-command` | platform 16, model 9, field 9, command 4 |
 | v0.4 Serve | `kelva-api` | `kelva-platform` | `kelva-platform` on another crate than slot 2 | API 29, platform 29, web 5 |
 | v0.5 Watch | `kelva-web` | `kelva-services` | `kelva-services` on another crate than slot 2 | web 26, services 26, platform 1 |
 | v0.5.1 Faults | `kelva-services` | `kelva-web` | `kelva-field`, then `kelva-control`, `kelva-api` | services 18, web 12, field 6, control 4, API 4, platform 3, model 2 |
