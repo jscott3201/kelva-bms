@@ -198,7 +198,7 @@ A proposed fact is shown in the workspace, marked as proposed. It is never sent 
 | --- | --- |
 | Reading | The fact counts for nothing: it is not in the read of accepted facts, in the graph or in a request to the binder. Neither is a fact that names such a fact, such as a derivation over such a population |
 | Starting and publishing | It is no finding, and no start is refused for it. The plan and the log of the start name it |
-| Accepting or proposing | Refused, because nobody can look at the point |
+| Accepting or proposing | Refused, because nobody can look at the point. An apply from text leaves out such a row that the head does not have, and names it |
 | Rejecting or retiring | As in the table above |
 | The rules of a publish over facts, such as one accepted owner at most | They hold as if the point were there. Without that, its owner could be retired alone, and the start that brings the point back would find a meaning without an owner |
 | The point comes back under its id | The fact counts again |
@@ -342,7 +342,7 @@ The model changes in drafts and takes effect in published revisions.
 | Draft | An open set of changes with an author and a title. Several drafts may be open at once |
 | Revision | A published draft: a number in the node’s one site revision stream that only goes up, a time, the publisher, a summary, the vocabulary pack it was checked against, and the digest of the model section |
 
-Publishing checks the whole model, not only the changes: every classified point has an accepted owner, a point has one accepted meaning and one accepted owner at most, two accepted classes of one thing can both be true, no class that the draft states is missing from the pack, an accepted fact names only things that are accepted, no population has a retired member, no unit, space or group is inside itself, no device is placed in a retired space. A point that is not there any more counts here as if it were (“What becomes of a fact”). Each draft can be right alone and break one of these together with another, so the plan and the publish look at the site as it would be. Two open drafts may touch the same row: the plan names it and blocks nothing. A plan that was made before the other draft was published is refused at its publish and made again; one that is made afterwards goes through. A failed check blocks the publish and lists the rows; the one exception, a finding that the head has already on a row that carries how people reach the node, is in [configuration-identity.md](configuration-identity.md), “The confirm window”, and none of the checks named here falls under it. The owner check applies to a classified point, one with an accepted class: it must have an accepted owner or the publish is blocked. An enabled point with neither an accepted class nor an accepted owner never blocks a publish; it stays on its device page and in Drivers › Unplaced ([device-onboarding.md](device-onboarding.md)).
+Publishing checks the whole model, not only the changes: every classified point has an accepted owner, a point has one accepted meaning and one accepted owner at most, two accepted classes of one thing can both be true, no class that the draft proposes or accepts is missing from the pack, an accepted fact names only things that are accepted, no population has a retired member, no unit, space or group is inside itself, no device is placed in a retired space. A point that is not there any more counts here as if it were (“What becomes of a fact”). Each draft can be right alone and break one of these together with another, so the plan and the publish look at the site as it would be. Two open drafts may touch the same row: the plan names it and blocks nothing. A plan that was made before the other draft was published is refused at its publish and made again; one that is made afterwards goes through. A failed check blocks the publish and lists the rows; the one exception, a finding that the head has already on a row that carries how people reach the node, is in [configuration-identity.md](configuration-identity.md), “The confirm window”, and none of the checks named here falls under it. A start is not refused for a finding on a fact that the head has already, as after an update with a new check (“A start and the facts of the model”, in the same section). The owner check applies to a classified point, one with an accepted class: it must have an accepted owner or the publish is blocked. An enabled point with neither an accepted class nor an accepted owner never blocks a publish; it stays on its device page and in Drivers › Unplaced ([device-onboarding.md](device-onboarding.md)).
 
 A revision is immutable. The node keeps every revision’s change list, and stores the model section in parts of canonical JSON, with the section's digest over the list of parts ([configuration-identity.md](configuration-identity.md), “Site revisions”). Two nodes holding the same digest hold the same model. Those records are the content of the export and the backup, and what a later portfolio service would collect. A section is read part by part or record by record, because a large one is far bigger than any one document that the node reads.
 
@@ -377,23 +377,24 @@ The engine’s own rule points the same way. Its binder documentation says a hos
 
 ### When a binding needs rebinding
 
-(Design lead, 2026-12-27, AIO-203, AIO-730, AIO-731. Tried with two small programs from many states, with two open drafts, starts that were cut off and bindings saved during a publish.)
+(Design lead, 2026-12-27, AIO-203, AIO-730, AIO-731. Tried with small programs from many states, with two open drafts, starts that were cut off and bindings saved during a publish.)
 
 A binding is undercut for one of two reasons: something that it rests on is another thing now, or its check does not pass any more.
 
 - **What it rests on, its basis,** is for each input: the point and its device, by the fields whose class is binding basis ([configuration-identity.md](configuration-identity.md), “Sections of the site configuration”), and the meaning, class and owner of the point that were accepted at the time, each by its `pf_` id. A name is not in it, because it is a label. An address is in it only where the driver has nothing else to hold the device to. A binding that the binder decided (v0.10) also rests on the edges, pairings, populations and derivations that the decision used.
-- **The check** is the one that a binding has to pass when it is made (“Binding by hand”), asked again on the head as it would be: kind, unit, range, refresh, the quantity, the class, and that the owner is the unit, one of its parts or an equipment that feeds it. It looks at the facts that count now, also at one that was accepted after the binding.
+- **The check** is the one that a binding has to pass when it is made (“Binding by hand”), asked again on the head as it would be: kind, unit, range, refresh, the quantity, the class, that the owner is the unit, one of its parts or an equipment from which an accepted `feeds` leads to it, and that the unit itself is not retired or rejected. It looks at every fact that counts now, also at one that was accepted after the binding, and each has to fit. A meaning, class or owner that is missing does not fail it when it is asked again: the node file cannot state one, and one that was there when the binding was made is in the basis.
 
 | What changes | The binding |
 | --- | --- |
 | The point is another object or property, or is on another device; the device is another one | Undercut |
 | The address of a device that the driver holds to its identity, as on BACnet | Not undercut |
 | The address of a device whose driver has nothing to hold it to, as on Modbus | Undercut |
-| The meaning, class or owner that it rests on is retired or replaced | Undercut |
+| The meaning, class or owner that it rests on is retired, replaced or counts for nothing, as a class that a new Brick version has no successor for | Undercut |
 | The point’s unit, range or refresh, so that the check does not pass any more | Undercut. The input takes no value with the wrong unit, so the rule does not decide |
 | A meaning, a class or an owner is accepted later, and the check does not pass with it, as for a point that turns out to be another unit’s | Undercut |
 | The parent of a unit or a `feeds` changes, and the owner of the point is not the unit’s any more | Undercut |
-| Any of these three, and the check still passes | Not undercut |
+| Any of the last two, and the check still passes | Not undercut |
+| The unit that the program is for is retired | Undercut, every input of it. A unit that is in no model yet, or only proposed, is no reason |
 | A name, the space of a unit, or a range that still fits | Not undercut |
 | The point is taken away | Not possible: the publish is refused while an input names it |
 
@@ -405,17 +406,21 @@ The mark is operating state of the node, and is in no revision itself. It holds 
 | Marked | Another publish undercuts it for another reason | That reason is added, and the first ones stay |
 | Marked | A publish or a rollback puts right what undercut it | The mark stays, because somebody has to look at it |
 | Marked | The node restarts | The mark stays |
-| Marked | A person makes a new binding revision | The new one takes over no reason |
+| Marked | A person makes a new binding revision, also one with the same point | The new one takes over no reason, and a later start with the same file keeps it |
 | Marked | The node file names another point for the input, and a start takes it | The new one takes over no reason |
+| Marked | The node file names another unit for the program with the same points, and a start takes it | The new one takes over the reasons about the meaning and the class, and none about the owner or the unit |
 | Marked | The node file gives the same point another object or device, and a start takes it | The new one takes over the reasons about facts of the model and no others. The file says nothing about facts, so nobody has looked at them |
+| Marked for something about the point or its device, and made by the node file | The file has the point again as the binding has it, and a start takes it | A new one all the same, which takes over the reasons about facts of the model and no others. Whoever wrote the file has looked at the point |
 
 Every new binding is compared with the head when it is saved, and is marked at once for what is found. So it makes no difference which reason came first.
 
-**When a start makes a new binding.** It compares what the file says with the newest binding and with its basis, not with the start before. So a point under the same id that is another object makes a new binding, and a start that died between its publish and the new binding is put right by the next one. v0.2 saves nothing while program, equipment and points are the same, so this is new work (AIO-203).
+A mark for a fact on a binding of the node file cannot come about before somebody can end it: accepting a fact and binding by hand both get their operations with v0.5.1.
+
+**When a start makes a new binding.** It compares what the file says with the newest binding and with its basis, not with the start before. So a point under the same id that is another object makes a new binding, and a start that died between its publish and the new binding is put right by the next one. That holds too when the edit was taken back in between: a binding of the file that is marked for something about its point or its device is made anew, although its basis is right again. A binding that has no basis at all, because v0.3 or an older build wrote it, counts as different. So the first start of v0.3.1 makes a new one with a basis, and no rule is flagged for the update. A basis that is there and cannot be read is a reason for a mark. v0.2 saves nothing while program, equipment and points are the same, so this is new work (AIO-203).
 
 **A publish and a binding at the same time.** A publish reads, works and then writes, and so does the call that saves a binding. The transaction of a publish compares the number of the newest binding revision with the one that its list was made from. The one that saves a binding compares the number of the head with the one that the check was made on. When it is another one, nothing is written and the work is done once more, and a second time it is refused as busy. A publish whose list has become another one is refused and planned again.
 
-At each start the node compares every binding in force with the head and adds each reason that its mark does not have. No fact of the model keeps a node from starting: a binding of the node file whose point has a meaning that does not fit is marked and not refused, and a fact about a point that the file has dropped is listed.
+At each start the node compares every binding in force with the head and adds each reason that its mark does not have. No fact of the model keeps a node from starting: a binding of the node file whose point has a meaning that does not fit is marked and not refused, and a fact about a point that the file has dropped and a finding on a fact that the head has already are named in the log.
 
 ## The generated graph and the vocabulary pin
 
@@ -456,7 +461,7 @@ The node does not choose these versions freely. The binder inside the pinned eng
 A new pack arrives only with a node release that also moves the engine and library pins. On update:
 
 1. Every class in the model is looked up in the new pack. A renamed or replaced class follows a migration table shipped with the pack: its rows get the new name and keep their id, who decided them and when. This is the one case in which a fact says another word than when it was decided, and only the update makes it.
-2. A row whose class has no successor stays as it is and counts for nothing, like a fact whose point is gone (“What becomes of a fact”), because the update decides nothing for a person. A person then accepts another class and retires the old one. A site type under such a class counts for nothing either, until it has another parent. All of them show up on the review list, with the units that have the type.
+2. A row whose class has no successor stays as it is and counts for nothing, like a fact whose point is gone (“What becomes of a fact”), because the update decides nothing for a person. A binding that rests on it is marked. A person then accepts another class and retires the old one. A site type under such a class counts for nothing either, until it has another parent. All of them show up on the review list, with the units that have the type.
 3. The result is published as a new revision that records the new pack.
 4. Every binding is decided again, as part of the requalification pass a node update already runs (AIO-64).
 
@@ -510,7 +515,7 @@ When the binder refuses an input, a person may pick the point (owner decision, 2
 
 - The binder report that refused, kept with the request bytes, so the refusal reason stays on record.
 - The person, the time and their stated reason.
-- The checks that still ran and passed: kind, unit, range and refresh; that the point’s network stays within its request budget (driver binding, “Request budgets”); that the point has an accepted meaning whose quantity is that of the unit, and no class that cannot be true beside the one the input asks for; and that it is owned by the unit, one of its parts or a declared server. An input that names no unit takes the one that the person states.
+- The checks that still ran and passed: kind, unit, range and refresh; that the point’s network stays within its request budget (driver binding, “Request budgets”); that the point has an accepted meaning whose quantity is that of the unit, and no class that cannot be true beside the one the input asks for; that it is owned by the unit, one of its parts or an equipment from which an accepted `feeds` leads to the unit; and that the unit is not retired. An input that names no unit takes the one that the person states.
 - The same `binding_basis` rows as a binder-made binding, so a later model change marks it for rebinding in the same way.
 
 Until v0.5.1 the node file binds, and it cannot state a meaning. Its bindings read “meaning not confirmed” for as long as the point has no accepted meaning. That is worked out from the head and stored nowhere.
