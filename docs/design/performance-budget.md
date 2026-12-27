@@ -89,7 +89,7 @@ The Basis column says where a figure comes from: **chosen** is a target set by t
 | A person’s command to device write sent, 95th percentile | 1 s | 1 s | 1 s | Chosen | v0.8.1 Operate (AIO-401) |
 | Stop switch to every automation output withheld | 1 s | 1 s | 1 s | Chosen | v0.8.1 Operate (AIO-401) |
 | Sample to alarm on the event stream, 95th percentile | 2 s | 2 s | 2 s | Chosen | v0.8.1 Operate (AIO-401) |
-| One transaction's hold of the node store's write lock, target | 50 ms | 50 ms | 50 ms | Chosen ([data-and-service-patterns.md](data-and-service-patterns.md), “One writer per crate, short transactions”) | v0.3 Collect for a publish (AIO-1035); v0.6 Command (AIO-400), which adds one publish and one rename to its load; on the edge reference box once the bench has it, which holds no tag (AIO-200) |
+| One transaction's hold of the node store's write lock, target | 50 ms | 50 ms | 50 ms | Chosen ([data-and-service-patterns.md](data-and-service-patterns.md), “One writer per crate, short transactions”) | v0.3 Collect for a publish (AIO-1314). The one turn of a checkpoint on a long log is not in it and has a value of its own (AIO-1095); v0.6 Command (AIO-400), which adds one publish and one rename to its load; on the edge reference box once the bench has it, which holds no tag (AIO-200) |
 | Point read in the workspace, 95th percentile | 100 ms | 50 ms | 50 ms | Chosen | v0.6 Command (AIO-400) |
 | One year of one point as a chart | 2 s | 1 s | 1 s | Chosen | v0.6 Command (AIO-400), on generated history |
 | 24 hours raw of 10 series | 1 s | 0.5 s | 0.5 s | Chosen | v0.6 Command (AIO-400) |
@@ -140,7 +140,7 @@ The parser child ([supervision-recovery.md](supervision-recovery.md), “Untrust
 - A head has a limit of its own, lower than the whole by at least what one full call of changes needs. So a site at its limit can still be changed, and made smaller. A publish that would make a head past it is refused, never the next plan.
 - The head and the changes together have the limit that keeps a plan inside 250 MB. A plan past it is refused and says by how much, and the draft is published in smaller pieces.
 - A publish on a head that has moved holds rows of both heads. Where that would pass the limit, it is refused and planned again, which needs the present head alone.
-- AIO-725 sets the numbers by measurement. Two drafts have to pass: 24,000 edited points on a head of 27,000, and 60,000 ordinary changes on a site without a revision. From AIO-1035 on a plan reads by part, or that issue sets another figure, since a site of 100,000 points does not fit this one.
+- AIO-725 sets the numbers by measurement. Two drafts have to pass: 24,000 edited points on a head of 27,000, and 60,000 ordinary changes on a site without a revision. A site above about 27,000 points does not fit this. A plan and a publish that read by part are what it needs, and AIO-1315 builds them; it has no release yet (design lead, 2026-12-27). Storing a section in parts (AIO-1035) does not change what a plan loads.
 
 The 8 GB floor holds this with room, and the sum would fit 4 GB. A 2 GB box (the size of that controller) would hold it only with the generated graph off, so 2 GB is not a supported class in the first release. On the server class the hot span in memory is about 1.4 GB (1,700 samples a second for 1.25 days), inside its 12 GB. At 300 to 350 GB a year, the server's 512 GB floor holds little more than a year of sealed history, so a server site that keeps more needs a larger disk or an archive target.
 

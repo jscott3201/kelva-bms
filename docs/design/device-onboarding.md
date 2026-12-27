@@ -172,8 +172,8 @@ depends on whether the site already has the point:
   that input gets another point, or the file names another rule. `--check` says so before the node is
   stopped.
 - **What the node still holds there.** The stop before the restart releases it. After a crash the next start
-  takes such a claim up, and it ends with its lease or by a person's release; from v0.6 the start itself
-  releases it ([command-authority.md](command-authority.md), “Leases across a restart”).
+  takes such a claim up, and it ends with its lease or by a person's release; from v0.4 the start itself
+  releases it (AIO-1317; [driver-binding.md](driver-binding.md), “How a changed set of points is taken live”).
 - **An entry that is put back** with the id that it had is the same point again: it leaves retirement with
   its history, which shows the gap. With `"enabled": false` it is left out like any point that the head does
   not have, so the point stays retired until it is enabled. An id that belonged to one point is never given
