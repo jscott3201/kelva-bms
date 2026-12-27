@@ -90,7 +90,7 @@ Values from devices and outside systems enter through one intake; services read 
 | BACnet serving | Minimal device in v1; Load Control objects and a read-only point mirror later | Field interface | v0.6; later | Designed (AIO-191, AIO-173, AIO-19) |
 | Haystack server | Read-only view generated from the site model, on the API listener; a writing server stays later | Pull | v0.17 | Designed (AIO-531; [api-agent-interface.md](api-agent-interface.md)) |
 | OpenADR reports | Event reports to the utility | Push, off by default | After v1 | Designed (AIO-58) |
-| Logs and node health | The node's log store, with warnings and worse in the system journal; health as published points | Read from the log store by cursor; point table; log destinations push as a scoped exception ([logging.md](logging.md)) | v0.3 store; v0.9 destinations | Designed (AIO-266, AIO-796) |
+| Logs and node health | The node's log store, with warnings and worse in the system journal; health as published points | Read from the log store by cursor; point table; log destinations push as a scoped exception ([logging.md](logging.md)) | v0.3.1 store; v0.9 destinations | Designed (AIO-266, AIO-796) |
 | Samples to another system | A live feed to an MQTT broker or a data platform | Pull: `kelva feed`, a process outside the node, reads the stream by cursor and publishes; a complete copy reads sealed history files | After the first release | Designed (AIO-320) |
 
 Nothing leaves the node unless a person configured it: no telemetry, and the update check is off by default (AIO-177).
@@ -428,9 +428,9 @@ These lines were proposed to the design lead; rows marked with a question wait f
 | Change | Project, milestone | Gaps |
 | --- | --- | --- |
 | Comment on AIO-68: write the trait as contract revision 1 with three halves, a manifest generated from types, and time from the clock port | Kelva drivers, v0.1 | 4, 10, 12 |
-| New: conformance kit (device double contract, the twelve scenarios, status and unit goldens, paused-clock runs) with the BACnet simulator of AIO-74 | Kelva drivers, v0.3 | 5, 9, 10 |
-| New: driver manifest and capability registry; workspace and import read schemas from it | Kelva drivers, v0.3 | 2, 4 |
-| Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.3 | 3 |
+| New: conformance kit (device double contract, the twelve scenarios, status and unit goldens, paused-clock runs) with the BACnet simulator of AIO-74 | Kelva drivers, v0.3.1 | 5, 9, 10 |
+| New: driver manifest and capability registry; workspace and import read schemas from it | Kelva drivers, v0.3 (manifest), v0.3.1 (registry) | 2, 4 |
+| Diagnostics seam part 1 (collection state reasons, exchange log, passive evidence, request cause and accounts): taken from the toolbox note’s Linear lines, hooks on AIO-68 from v0.1; not repeated here | Kelva drivers, v0.3 (state reasons, request cause), v0.3.1 (exchange log, passive evidence) | 3 |
 | Diagnostics seam part 2 (frame tap, tool declarations generating catalog operations, jobs): taken from the toolbox note’s Linear lines; not repeated here | Kelva drivers, v0.7 | 3 |
 | Comments on AIO-84, AIO-92, AIO-133, AIO-134, AIO-192 and AIO-173: build as declared capabilities | As they are | 2 |
 | New: one outbox for push deliveries, before AIO-153 and AIO-98; comments on AIO-153, AIO-98, AIO-135 | Site services, v0.9 | 7 |

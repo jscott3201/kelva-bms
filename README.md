@@ -116,7 +116,8 @@ The guide takes it from there, step by step:
 | --- | --- |
 | v0.1 Thin slice | One simulated controller, read and written from end to end: one fault rule, one recorded fault, one command |
 | v0.2 Core | The base for everything after it: records that survive a power cut, every change to the site's device, points and fault rule kept as a numbered revision, a clock that is checked before it is trusted, fault rules that go on after a short stop, and parts that are started again after a fault, or set aside when they keep failing |
-| v0.3 Collect | BACnet discovery, a model of the site, points and history recording: Kelva gathers and keeps the building's data |
+| v0.3 Collect | BACnet discovery and collection from every controller on the network, each value with its age and how far it can be trusted |
+| v0.3.1 Model | A model of the site that a person edits and publishes, fault rules bound to its points by hand, and an answer to why a value is old |
 | v0.4 Serve | First boot and sign-in, rights and roles, and the API on the management network |
 | v0.5 Watch | Alarms, history and trends, and the first web pages over the collected data |
 | v0.5.1 Faults | Fault rules and fault cases, a one-command demo, and a preview for developers |

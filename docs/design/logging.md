@@ -8,7 +8,7 @@ order; triggers inside the personal-data rule; a reserved lane and flood limits;
 destination as a looser change; gap stubs, fork markers and redaction on the journal copy; bounds on
 the destination client; certificate purposes for destinations; templates instead of interpolated
 device text; self-redacting field types; no sequence reuse after a crash; clock steps that neither
-delete logs nor stretch raises; a search budget; and the segment readers fuzzed from v0.3.
+delete logs nor stretch raises; a search budget; and the segment readers fuzzed from v0.3.1.
 
 Design only: nothing here is built or measured, and every size and timing is a starting value for the
 bench and the performance budget to confirm. It builds on the
@@ -466,8 +466,8 @@ recorder and the queues add 16 MB of memory on the edge class; each destination 
 
 | Issue | Milestone | What it builds |
 | --- | --- | --- |
-| AIO-798 | v0.3 Collect | The log event register, the record, templates, field classes and the five types of “Field types that redact themselves”, the two-lane queue and flood limits, the gate check |
-| AIO-799 | v0.3 Collect | The log store, epochs, cursors, limits, the daily share and ceiling, the system-journal threshold, the offline reader, the segment and index fuzz targets |
+| AIO-798 | v0.3.1 Model | The log event register, the record, templates, field classes and the five types of “Field types that redact themselves”, the two-lane queue and flood limits, the gate check |
+| AIO-799 | v0.3.1 Model | The log store, epochs, cursors, limits, the daily share and ceiling, the system-journal threshold, the offline reader, the segment and index fuzz targets |
 | AIO-800 | v0.4 Serve | Levels as operated site settings with their order, and timed raises |
 | AIO-801 | v0.4 Serve | `logs.read` with its search budget, `logs.tail`, the Read logs right, `kelva logs` |
 | AIO-802 | v0.6 Command | The flight recorder and triggers |

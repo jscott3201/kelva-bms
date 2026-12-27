@@ -57,7 +57,11 @@ owner set on 2026-12-22, listed under "Milestone names" in [the design index](..
 A release opens only when all its issues are shaped, and design works one release ahead of the build,
 two at most (owner, 2026-12-22). No release starts straight after the one before it: after the tag comes a
 deep review of what was built and a check of the plan ahead, and then the owner's go (owner, 2026-12-25).
-Until that go no issue of the next release is made Ready, also when it carries `Shaped`.
+Until that go no issue of the next release is made Ready, also when it carries `Shaped`. After it, the build
+lead makes the issues of v0.3 and v0.3.1 Ready itself, each once it carries `Shaped` and has been counted from
+the files (owner, 2026-12-27). A release holds at most about 120,000 counted lines, tests included (design lead,
+2026-12-27): the issues of v0.2 came out at about twice their estimates, mostly because tests and failure paths
+had not been counted.
 A slot switches specialist when its lane runs dry; the lead keeps the queue. Where a lane that owns
 several crates carries most of a milestone, two slots hold the same specialist on issues in different
 crates.
@@ -67,7 +71,8 @@ crates.
 | v0.1 Thin slice | `kelva-field` | `kelva-platform`, then `kelva-command` | `kelva-control` | done on 2026-12-20; it ended with `kelva-api` and `kelva-platform` |
 | v0.1.1 Corrections | `kelva-platform` | `kelva-command`, then `kelva-control`, `kelva-api` | `kelva-field`, then `kelva-web` | platform 11, command 3, control 2, field 1, API 1, web 1 |
 | v0.2 Core | `kelva-platform` | `kelva-control` | `kelva-platform` on another crate, or `kelva-services` | platform 25, control 13, services 5, command 1 |
-| v0.3 Collect | `kelva-field` | `kelva-command` | `kelva-model`, then `kelva-platform` | field 26, command 10, platform 10, model 9, control 1 |
+| v0.3 Collect | `kelva-field` | `kelva-platform` | `kelva-command`, then `kelva-control` | platform 24, field 20, command 8, control 3 |
+| v0.3.1 Model | `kelva-model` | `kelva-field` | `kelva-platform`, then `kelva-command` | platform 10, model 9, field 8, command 3 |
 | v0.4 Serve | `kelva-api` | `kelva-platform` | `kelva-platform` on another crate than slot 2 | API 29, platform 29, web 5 |
 | v0.5 Watch | `kelva-web` | `kelva-services` | `kelva-services` on another crate than slot 2 | web 26, services 26, platform 1 |
 | v0.5.1 Faults | `kelva-services` | `kelva-web` | `kelva-field`, then `kelva-control`, `kelva-api` | services 18, web 12, field 6, control 4, API 4, platform 3, model 2 |
@@ -90,7 +95,7 @@ crates.
 | v0.16 Tenants | `kelva-services` | `kelva-api` | `kelva-web`, then `kelva-command` | services 9, API 6, web 2, command 2, model 1 |
 | v0.17 Integrate | `kelva-platform` | `kelva-field` | `kelva-api` | platform 11, field 5, API 5, model 1, services 1 |
 
-The counts are the issues of each release on 2026-12-22, and of v0.5.2, v0.8.1, v0.11, v0.12, v0.13 and v0.15 on 2026-12-24, with
+The counts are the issues of each release on 2026-12-22, of v0.3 and v0.3.1 on 2026-12-27, and of v0.5.2, v0.8.1, v0.11, v0.12, v0.13 and v0.15 on 2026-12-24, with
 the four issues added to v0.7.1 and v0.10.1 for site types, tags and templates that day, without the
 simulation bench's, whose closing test each release has.
 
