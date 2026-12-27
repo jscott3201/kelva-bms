@@ -188,7 +188,7 @@ services; the core keeps that rule. A child is declared once, when the node is w
   the event stream misses the heartbeat, which comes every 15 s, and any other has its own time limit. The guide says to connect
   again (design lead, 2026-12-26, AIO-1165).
 - **No frozen service holds up the core.** What the core and a service share is locked only inside the crate that owns
-  it, for a copy in or out, never across an await and never while code of a service runs. So what was given up holds no
+  it, for a copy in or out (from v0.6 only for a pointer or a number, “What a reader must not hold up” below), never across an await and never while code of a service runs. So what was given up holds no
   lock that the core or a new service needs. A lock that hangs all the same is a core fault.
 - **The API is never parked** (design lead, 2026-12-23, AIO-1114). While it is down nobody can see a point, release an
   override or trip a stop switch over the network, and the console socket needs somebody at the box or on SSH. So it has
@@ -313,8 +313,19 @@ services; the core keeps that rule. A child is declared once, when the node is w
   second for them and goes on marking, so a disk that hangs does not end the node that way (AIO-540).
 - **A core write that has to wait.** Writers take turns in one queue inside the process, and the claim ledger's lane goes first ([data-and-service-patterns.md](data-and-service-patterns.md), "One writer per crate, short transactions"), so it waits for the change under way and not for a whole bulk job. A write that would raise authority (a new claim, a higher level)
   waits at most its own short limit, 800 ms for its turn and the lock together, and then fails with a typed busy error: the write is
-  not sent, and the caller sees why. The ledger starts no pause for it, because the disk did not fail. A release never waits on the store: it goes to the device from memory and is
-  recorded when its turn comes, as data patterns pattern 10 says. A lease renewal never touches the store: it is an update in memory, with no
+  not sent, and the caller sees why. The ledger starts no pause for it, because the disk did not fail. A release never depends on the store: it goes to the device from memory and is
+  recorded when its turn comes, as data patterns pattern 10 says. It does give the disk a moment first: 1 s at most for one
+  call, and once the ends that are due have waited 1 s together, the store rests for 1 s. So an end that is alone waits just under 2 s at most
+  on a slow disk. After the rest the store is asked again, and of many ends the last one waits longer: of 40 that were due together, at a
+  device that took 0.3 s for each, the last went out after 12.8 s with a healthy disk and after 52.8 s with calls of 1.2 s (measured by the
+  build lead's reviewer). An end that comes while a write is under way waits for the calls of that write as well, up to about 4 s. Calls of
+  0.1 s or less do not count towards the second, so the last of many ends goes after the changes of all of them (corrected 2026-12-26, AIO-667).
+  **From v0.6 many ends wait for a slow disk no longer than one** (design lead, 2026-12-26, AIO-1280). Ends that are due together have one second
+  in all, which begins anew only when no end is due any more. **Every call counts towards it, the quick ones too.** After it their changes are still
+  handed to the store, one call at a time, and no release waits for the answer. So the disk costs a group just under 2 s once, however large the
+  group is, and the records follow as fast as the disk takes them. On a healthy disk, with calls of a few milliseconds, the ends of a small group are stored before
+  their releases are sent. In a group of a hundred or more the later ones may be sent first, and their records follow within milliseconds. A crash in between leaves no value without a claim on the disk (tried by the build lead's reviewer in a model of two claims). But
+  the next start can write back a value that was just released, which AIO-1280 settles too (command authority, "When a standing claim finds its slot changed"). A lease renewal never touches the store: it is an update in memory, with no
   database write and no device traffic (command authority, "Standing claims from sequences"), so a held lock cannot make a lease lapse. The residual path, stated plainly: a
   service statement that SQLite cannot interrupt in time, or a commit that a slow disk holds up, still keeps the lock
   from core writes, and a raising write is then refused as busy at its limit. So does a change of a service that holds
@@ -380,6 +391,17 @@ services; the core keeps that rule. A child is declared once, when the node is w
   it too early and leave a value on the equipment (design lead, 2026-12-26, AIO-539). No answer in that time is never taken for
   "no device can answer": the stop goes on releasing.
   What a stop could not read in time is "not known" in its last line and in its journal entry.
+- **What a reader must not hold up** (design lead, 2026-12-26, AIO-1279, v0.6). A core part shares its state as a finished
+  copy. Whoever reads takes the pointer to it, and the lock is held for as long as a pointer or a number takes to change
+  hands. Nobody copies, allocates, frees, asks the disk or writes a line while holding a lock that a core part takes on the way of a
+  release: the old copy is dropped after the lock. A claim leaves the list only once its end is on the disk, so whoever looks in the list first
+  and on the disk after that finds it. **This holds for each lock on that way, the board and the line of the driver too,** and for everybody but the core parts:
+  a service, the API, and the stop. A core part may change under such a lock what it owns or shares with another core part, on the threads of the core, and make the copy there, as the
+  driver does. A release waits for those threads in any case. It asks no disk there, writes no line and awaits nothing. A stop still asks the driver
+  itself, but only whether a device can answer and whether the driver has ended. The driver answers that without a copy. The time limit of the core for the disk does not cover a wait for a lock, so a reader that is held up for memory or
+  for a processor would hold the release up with it. Until AIO-1279 the list of the open claims is still copied under its lock. A
+  reader that hangs with it for good ends the process, which keeps its claims. The core's own threads still wait when the
+  machine gives them no memory or no processor: this rule takes away only the wait for others.
 - **A stop that was asked for goes before the exit.** From then on a silent part does not end the process: the stop
   goes on, gives up at its limit what hangs, and releases every claim that it still can. The supervisor counts the whole
   stop, from the look that sees the request, also when the node is still starting. At its limit, which is the
@@ -643,7 +665,7 @@ A restricted start trips Stop all automation before anything that could act:
 4. From v0.6 compare the box and ask for a second node of the site first. While the store waits for a person, there is no sweep (AIO-1275).
    The sweep waits for a network to open for at most 30 seconds from the start: the claims on one that is not open then are listed as not released.
    Otherwise start the driver write half alone and run the release sweep of every automation claim, one network at a time, each
-   release recorded before and after. A release that panics is caught, the claim is marked in the store as failed to
+   release handed to the store before and after, with no longer wait for the disk than any end has. A release that panics is caught, the claim is marked in the store as failed to
    release and skipped by every later sweep until a person resolves it, and the sweep goes on. A network whose driver fails to start is marked down, and its
    claims are listed in the alarm as not released.
 5. Only then start collection, the scan threads and the services. The core reads, alarms and history run, the API and
@@ -945,6 +967,9 @@ A core part that ends or hangs ends the process with its claims kept (AIO-758).
 | AIO-541 | Crash records, the start log, the start order and restricted start | v0.6 Command |
 | AIO-1264 | The release of the claims from before when a start is refused | v0.6 Command |
 | AIO-1274 | One lock for the whole box, and the name in it | v0.6 Command |
+| AIO-1279 | No release waits for somebody who reads the claims | v0.6 Command |
+| AIO-1280 | Many ends wait for a slow disk no longer than one | v0.6 Command |
+| AIO-1281 | Many claims that end together are released in time at slow devices too, and what a stop allows for that | v0.6 Command |
 | AIO-1273 | A start of the node that goes on when its API cannot open | v0.6 Command |
 | AIO-547 | The node heartbeat object | v0.6 Command |
 | AIO-545 | The node page in the workspace | v0.8.1 Operate |
