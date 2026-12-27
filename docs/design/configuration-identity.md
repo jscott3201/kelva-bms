@@ -195,7 +195,7 @@ Devices, points, bindings and the rule leave the file at v0.5.1 Faults, when the
 - Every subsystem is built from the rows of the head, read back and checked as a whole, and never from the file’s copy of them. The file adds the node settings, and until each has its place in a revision the allow list, the level table and the limit of commands per minute.
 - An issue that adds a key for a network, device, point, rule, input or setting to the file adds its field and class to this table, as AIO-1030 does for `enabled`.
 
-**The rows of the model section** (design lead, 2026-12-27, AIO-708 and AIO-712). They are declared like the rows above, so drafts, plans, publishes and rollbacks take them as they are. Beside each record stands a typed table that the publish fills in its own transaction. The table says nothing that the section does not, and a start fills it again when it is not of the head.
+**The rows of the model section** (design lead, 2026-12-27, AIO-708 and AIO-712). They are declared like the rows above, so drafts, plans, publishes and rollbacks take them as they are. Beside each record stands a typed table that the publish fills in its own transaction. The table says nothing that the section does not. Every start compares its rows with the head and writes the difference, as for the point tables, and a row that the head does not have is deleted.
 
 | Record | Found by | What it says |
 | --- | --- | --- |
