@@ -84,7 +84,7 @@ Only the node log is tuned freely.
 | Event name | A stable name from the register, at most 32 printable ASCII characters (`driver.device.lost`) |
 | Template | The event's message text from a catalogue, with named holes for plain and site-detail fields only. Field text is never put into a message: it travels as a field |
 | Subjects | The ids the record is about: part, network, device, point, equipment, place, deployment, principal, request |
-| Fields | Typed values, each with a class from the register: plain; personal (a person's id, name or address); site detail (a device address, a network number); field text (from a device, untrusted); secret (never written) |
+| Fields | Typed values, each with a class from the register: plain; personal (a person's id, name or address); site detail (a device address, a network number); field text (from a device, untrusted). A secret has no class, so it cannot be a field |
 | Request id | The id of the API call or job that caused it, carried down the command path and into exchange records |
 | Resource | Site id, node id, node version and build: written once per segment, added to each record on export |
 
@@ -142,9 +142,9 @@ also go to the system journal.
 | Segments | A segment closes at 1 hour or 64 MB uncompressed, whichever is first |
 | Writes | Batched and flushed every 5 s; synced at segment close, every 30 s and at once for error and fatal (and the folder when a file is new), so live tail and destinations do not lag an error. Readers and destinations see only synced records, so nothing sent off the box can be lost by a power cut and reissued under the same number |
 | Cursors | Each destination's cursor, and the journal copy's cursor with the last exported entry's hash, the journal's id and the chain heads that it has sent, is kept in the log store directory, synced with the segments, never in the node store, so a node store restore or rollback does not rewind it. The journal copy goes on where the entry with its number still has the hash that it kept, whatever id the journal has now; “Journal copy” says what it does otherwise. A cursor ahead of the synced head resets to the head with a gap record |
-| Daily share | Counted in uncompressed bytes handed to the writer, over the last 24 hours in which the node ran, by the boot clock and never by the time of day. A start works out what is used from its segments, newest first, so a node that starts again and again has no new share each time: 100 MB on the edge class, 1 GB on the industrial PC, 5 GB on a server |
-| Limits, oldest segments first | Age (default 30 days), applied only while the clock is trusted: the longest row of segments from the old end goes whose latest trusted time is past the age and that ends with a trusted one. A time that is not trusted, or that lies ahead of now, says nothing. Where the time of day jumps ahead by more than a day beyond the running time, also over a start, nothing goes for its age before the node has run for 24 hours since. Total size (default 1 GB on the edge class, 5 GB on the industrial PC, 20 GB on a server; 1 GB is 10^9 bytes), kept before each flush. The store deletes its own oldest segments: command authority sets no order for logs |
-| Free-space floor | The store stops writing when free space on its file system falls under 5 % or 512 MB, whichever is larger, before history and the journal stop. It writes again at 1 % or 100 MB more than that |
+| Daily share | Counted in uncompressed bytes handed to the writer, over the last 24 hours in which the node ran, by the boot clock and never by the time of day. A start works out what is used from its segments, newest first, so a node that starts again and again has no new share each time. While the share is used up the writer still writes a small marker with the times every 10 minutes, and once an hour the count of what was dropped, so the running time goes on and the share comes back. Without the marker, a box that loses power every 3 hours wrote nothing for 30 days after one flood in a model. The share is 100 MB on the edge class, 1 GB on the industrial PC, 5 GB on a server |
+| Limits, oldest segments first | Age (default 30 days), applied only while the clock is trusted: the longest row of segments from the old end goes whose latest trusted time is past the age and that ends with a trusted one. A time that is not trusted, or that lies ahead of now, says nothing. Where the time of day jumps ahead by more than 7 days beyond the running time, also over a start, nothing goes for its age before the node has run for 24 hours since. So a clock that is wrong by up to 7 days can take records away that much too early, and a box that is regularly off for longer than 7 days keeps its records until the size limit (AIO-1334). Total size (default 1 GB on the edge class, 5 GB on the industrial PC, 20 GB on a server; 1 GB is 10^9 bytes), kept before each flush. The store deletes its own oldest segments: command authority sets no order for logs |
+| Free-space floor | The store stops writing when free space on its file system falls under 5 % or 512 MB, whichever is larger, before history and the journal stop. It writes again at 1 % or 100 MB more than that, whichever is larger |
 | System journal | Warn and worse (a setting, default warn, and info where standard error is a terminal), rate-limited to 100 lines in 10 s with a count of what was held back; everything before the log store opens; anything the store refused |
 | Reading | Every segment and index is hostile input: opened without following links; a line is at most 64 KiB, a frame decompresses to at most 8 MiB with a window of at most 8 MiB, an index is at most 1 MiB and is checked against its segment's head. Where something does not check out, the reader goes on at the next marker or index whose own checksum is right, and gives a gap; where there is none, the end is torn. Never a panic. Damage costs the flush that it hit and no other |
 | A format change | The format stays at revision 1 and changes in place, so a segment written by another node version is read as hostile input: every bound and check above holds, and a segment that fails them is skipped with a gap record. The log store is outside rule 10's store conversions: logs are not carried across a format change |
@@ -153,7 +153,8 @@ also go to the system journal.
 
 | State | What it does |
 | --- | --- |
-| No folder, an empty one, or one with files of other names only | Epoch 1. Files of other names stay |
+| No folder, an empty one, or one with files of other names only | Epoch 1. Files of other names stay. An epoch can come twice then, so a cursor also keeps the boot and the time of its segment's head: where they differ, the reader begins at the start of that segment and gives a gap |
+| A file name with the highest epoch that a name can have | System journal only, and the line says why. A person moves that file away. A name with more digits than an epoch has is none of the store's |
 | Segments of earlier starts, whole, torn or damaged | The highest epoch in the file names and one more. It never writes into an old segment |
 | The folder is a link, a file, or cannot be written | System journal only, with another try after 1 s, doubling to 60 s |
 | A write or a sync fails | The segment ends there. What was not synced is counted as lost, and the writer begins again with a new epoch, so no number has two contents |
@@ -298,7 +299,7 @@ categories fit RFC 5424's 32-character limit.
 through the node's own HTTP client, not an OpenTelemetry SDK exporter, because the egress guard must
 resolve and pin each address at connect. Segment compression uses a zstd crate; whether it is the C
 binding (`zstd`, MIT or Apache-2.0, which builds libzstd with the C compiler in the arm64 cross build) or
-the pure Rust `ruzstd` is AIO-799's choice, recorded with `cargo deny`.
+the pure Rust `ruzstd` is AIO-1333's choice, recorded with `cargo deny`.
 
 ### Delivery
 
@@ -446,7 +447,7 @@ cases 78 to 81 join the settings register.
 | --- | --- | --- | --- |
 | LG1 | A device floods a network and the driver logs thousands of events a second | Never block a writer; repeated events summarised; warn and worse kept through the reserved lane | AIO-1332 |
 | LG2 | A device name holds a line break, an RFC 5424 bracket, an escape, a C1 control or a bidirectional override | Keep it as a field, never in a message; cleaned at write and at every terminal; escaped in syslog; never a second record | AIO-798, AIO-806 |
-| LG3 | A secret reaches a log call, classed or misclassed: a URL with userinfo, a token in a query, a DeviceCommunicationControl password or, once the SNMP driver ships, a community string or v3 key in an exchange record, an OpenID Connect code, a header value, a destination's error body | Fail the build for class secret; the self-redacting types write none of them | AIO-798, AIO-800, AIO-805 |
+| LG3 | A secret reaches a log call, classed or misclassed: a URL with userinfo, a token in a query, a DeviceCommunicationControl password or, once the SNMP driver ships, a community string or v3 key in an exchange record, an OpenID Connect code, a header value, a destination's error body | Fail the build where a field takes the type of a secret, for it has no class (tests that must not compile); the self-redacting types write none of the others | AIO-798, AIO-800, AIO-805 |
 | LG4 | A 7-day raise is forgotten | End by itself; banner and health until then | AIO-800 |
 | LG5 | The disk fills | Stop the log store at its own floor, before history and the journal; warnings reach the system journal | AIO-1334 |
 | LG6 | A power cut mid-segment | Keep every synced record; skip the torn tail with a gap record; a new epoch | AIO-799 |

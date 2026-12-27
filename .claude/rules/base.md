@@ -47,8 +47,11 @@ lead moves the rules in when the release opens.
   parts have none. "Service" is the class of the part, not its crate: the runtime's state writer is one. A writer whose
   number the store does not take yet refuses its changes and reads and tries again, 1 s doubling to 60 s; that
   never counts toward parking (AIO-540).
-- From v0.3 the checkpointer takes one turn when the log still has 10,000 pages after a checkpoint. Its copying is
-  interrupted after 500 ms, but not from 100,000 pages on; the sync at its end cannot be interrupted. The
+- From v0.3 the checkpointer takes one turn when the log still has 10,000 pages after a checkpoint, and runs a
+  `RESTART` one in it, which it asks for again and again for at most 200 ms while readers are there. A read
+  transaction is open for at most 50 ms, and a job that reads more reads in such steps. The turn is
+  interrupted after 500 ms, but not from 100,000 pages on; the sync at its end cannot be interrupted. The next turn
+  comes no sooner than 10 s after an interrupted one, and 1 s after one that a reader held back. The
   length is the page count of the last commit, never the size of the file. One turn follows a checkpoint that a
   commit asked for, none follows the one in the turn, and none begins once a stop is asked for (AIO-1095).
 - Release builds unwind, so a panic is contained: change shared state only in steps that cannot panic

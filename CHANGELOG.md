@@ -63,8 +63,13 @@ What comes next is in the [roadmap](README.md#roadmap), and how it is to work is
   refuses or cannot read (AIO-457) (AIO-462) (AIO-607) (AIO-621) (AIO-663).
 - Never start v0.1 on a store that this version has made. v0.1 refuses it, but leaves an empty table in it, and then
   this version refuses it too. If that has happened, move this store away as well and start with a new one: the log
-  names a value that is still in a slot, as above. To go back to v0.1, first put its old store in place, and the node
-  file that it ran with. So keep a copy of that file: v0.1 starts only with its old `program_key` (AIO-1285).
+  names a value that is still in a slot, as above.
+- To go back to v0.1, stop this version and look for `claims_left=0`, as above. After a crash start this version once
+  more first, and stop it. Then move its store away, with its `-wal` and `-shm` files. Only then put the old store
+  back, with its own `-wal` and `-shm` files if it has them, and the node file that v0.1 ran with. Never put the old
+  store file beside a `-wal` file of this version: it can overwrite the old store, and v0.1 cannot start on it then.
+  Keep a copy of the old node file: v0.1 starts only with its old `program_key`. It does not name a value on a point
+  that only the newer file allowed (AIO-1285).
 - Run `kelva-node --check` of this version on your node file before the first start. It refuses the old `program_key`
   of AHU-0039 under `[rule]` and prints the one to put there. It refuses an end of a `range` below -9007199254740991
   or above 9007199254740991, such as `[-3.4e38, 3.4e38]`: write the lowest and the highest value that the point can
