@@ -445,7 +445,8 @@ for longer after the third, the console socket (from v0.4) is the only route.
    measures how late it is scheduled; that of the service runtime never stops the ping (“How each runtime is judged” below).
    A store write that hangs is no silence of command authority. The store's
    health condition tells it: it is raised when one change has held the lock for 10 s, of whatever crate, and stands
-   until a change is stored. It says that the node takes no new command and that a person has to look, because a restart
+   until a change is stored, and 10 minutes more ([`node-lifecycle-security.md`](node-lifecycle-security.md), “How a node
+   condition opens and clears”). It says that the node takes no new command and that a person has to look, because a restart
    helps against a defect and not against a dead disk. It names the holder. When that is the checkpoint, it says how long
    the log is and that the node goes on by itself; a restart only begins the copying again. Until that condition is built (AIO-1304) the log says it.
    A core stall found here ends the process within about 5 s, with a crash record that names the silent child. While a stop goes on, the ping goes on too, for as long as the stop is inside its four

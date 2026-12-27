@@ -179,7 +179,7 @@ Devices, points, bindings and the rule leave the file at v0.5.1 Faults, when the
 | --- | --- | --- |
 | `drivers`, `network` | its id | `broadcast`: read behaviour |
 | `drivers`, `device` | its id | `address`: read behaviour. `network`, `instance`: binding basis |
-| `drivers`, `point` | its id | `name`: label. `unit`, `scale`, `lowest`, `highest`, `stale_after_seconds`: read behaviour. `device`, `object_type`, `object_instance`, `property`, `kind`: binding basis |
+| `drivers`, `point` | its id | `name`: label. `unit`, `scale`, `lowest`, `highest`, `stale_after_seconds`: read behaviour. From v0.3 on also `stated_unit`, which stands in place of `unit`, and `stale_after_reason`: read behaviour, never a label (AIO-633, AIO-713). `device`, `object_type`, `object_instance`, `property`, `kind`: binding basis |
 | `control`, `fault_rule` | the library id of the rule | `program_key`, `equipment`: control |
 | `control`, `rule_input` | the library id, `/` and the input | `rule`, `input`, `point`, `device_fault`, `device_fault_reason`, `out_of_service`: control |
 | `settings`, `setting` | its key in the settings register | `value`: authority, until the register gives each setting its own class (AIO-552) |

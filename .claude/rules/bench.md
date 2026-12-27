@@ -22,8 +22,9 @@ wins: tell the lead so this file is corrected.
   The plant uses addition, subtraction, multiplication, division and square root only. The
   determinism test compares with a digest kept in the repository.
 - A fault comes from a fault script that names faults and simulated times, never a rule or an expected
-  result. On the gate plant it is applied through the override inputs, a sensor's too; only a wholly
-  silent device is the adapter's. On the fidelity plant a sensor fault is the adapter's.
+  result. On the gate plant it is applied through the override inputs, a sensor's too. A reading
+  that drops out is missing in the plant as well; only a wholly silent device is the
+  adapter's. On the fidelity plant a sensor fault is the adapter's.
 - The plant steps with the clock whatever its devices do. A device that comes back serves the current step.
 - What a run must open lives in the reviewed expected-results file, with the least share of
   frames each quiet rule must have evaluated with its gate open. A run that misses a case, opens

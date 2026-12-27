@@ -11,8 +11,7 @@ Source: [`runtime-host.md`](../../docs/design/runtime-host.md) (AIO-7),
 [`fault-detection.md`](../../docs/design/fault-detection.md) (AIO-16),
 [`sequence-deployment.md`](../../docs/design/sequence-deployment.md) (AIO-31), the memory and
 snapshot budgets in [`performance-budget.md`](../../docs/design/performance-budget.md) (AIO-393) and
-the engine facts recorded on them. If a rule here disagrees with a note or a later decision, the
-note wins: tell the lead.
+the engine facts recorded on them. Where a rule here disagrees with a note, the note wins: tell the lead.
 
 A rule here binds code that exists or that the next releases add. For a later release, read the note
 that the table at the end names before you build a part of it.
@@ -22,14 +21,13 @@ that the table at the end names before you build a part of it.
 - The engine is a library. Its crates are git dependencies at exactly `ENGINE_PIN`, and
   `ENGINE_PIN` equals the library's engine pin, not the engine tip (AIO-75).
 - Each pin advance is its own issue and re-runs the requalification pass. Engine content ids
-  change across engine versions: never treat a stored id as permanent.
-- Call the public facade (`oce-api`). Pin the leverage crates as one set
-  with the engine.
+  change with the engine version: a stored one is never permanent.
+- Call the public facade (`oce-api`). Pin the leverage crates with the engine.
 
 ## Running programs
 
-- One engine instance per deployment (active sequence, shadow sequence, fault rule); a few shared
-  scan threads, each instance pinned to one; scan threads never block.
+- One engine instance per deployment (active or shadow sequence, fault rule), pinned to one of a few
+  scan threads, which never block.
 - States: Loading, Warming, Running, Holding, Parked, Retired. An instance is Warming until every
   required input has been good once since the instance started; a substitute does not count, and a rebuild after a panic
   keeps it.
@@ -40,12 +38,13 @@ that the table at the end names before you build a part of it.
   moved while it runs. A frame within a quarter period of its instant carries the planned time; a
   later one runs at its measured time and is not continuous, and the next one on time is continuous
   again (owner, 2026-12-20). The run of a fault rule that counts begins at that next frame on a
-  fresh engine, never in the late one. Wall time is recorded beside engine time, never turned into
-  it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
-- Journal each reported break once, with cause and time, and each fresh start and restore, for replay.
-  A fault rule's first event after a start says which, with its code.
-- An input whose stale-after is longer than the period has a gap check. After a report of lost time
-  or a lapse each input concerned holds the frame until a new one. Order: `panicked`, `clock_step`, `input_gap`.
+  fresh engine, never in the late one. Wall time stands beside engine time, never
+  turned into it. A missed frame is skipped, never replayed; frame continuity is a host-supplied input.
+- Journal each reported break once, with cause and time, each fresh start and restore.
+  A fault rule's first event after a start says which.
+- An input whose limit (stale-after or a shorter `max_age`) is above the period, at this frame or the last
+  accepted one, has a gap check; from AIO-1145 on the point table's silences decide it. After lost
+  time or a lapse each input concerned holds the frame until a new one. Order: `panicked`, `clock_step`, `input_gap`.
 - A sighting of an input carries its reading's arrival, or the time of the first frame that reads it
   when that is earlier. A new run takes nothing from the old trackers: its first frame's reading is the
   first sighting. Only one that arrived after the last report of lost time, or a lapse of its point,

@@ -89,7 +89,7 @@ The point table has three source kinds in one pt\_ id space, with one quality se
 | Kind | Who writes it | Rules |
 | --- | --- | --- |
 | Field | A driver, from a device | Everything in this note |
-| Published | One named node service, never through the ledger | No command levels; the publisher sets its quality. Schedule outputs, demand state, instance outputs, derived points (AIO-194) |
+| Published | One named node service, never through the ledger | No command levels; the publisher says ok or bad, and the point table the rest. Schedule outputs, demand state, instance outputs, derived points (AIO-194) |
 | Node-held, writable | The ledger only | The levels resolve on the node: the strongest live claim, else the point’s default (AIO-165) |
 
 Rules for writable node-held points: each declares a unit, a range, a fastest change and a default. A value out of range is refused, never clamped; a site may narrow the range, never widen it. They are exempt from the on-site test write and meet every other gate, including both stop switches. On loss the point falls to the next claim or the default. The default is the relinquish default of the point’s virtual array, an operated field (AIO-17), changed by a person with a recorded act. The default and standing claims survive a restart, and a fall-back to the default is recorded, never silent. They are not served over BACnet in the first release. The demand target is the first user. Release v0.6 at the earliest.
