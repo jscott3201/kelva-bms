@@ -97,7 +97,7 @@ Without the second rule, 20 restarts in 10 minutes would let a service that fail
 
 A change that breaks a rule anywhere is refused whole with `setting_rule_broken`, which names the rule, the part, and the settings with their values, and nothing of it is taken. Example: one part has a first back-off of 30 s of its own, and somebody sets the ceiling of the whole node to 10 s. The change is judged by what would be stored after it, resolved as below: it is refused when that passes over one of its own values, or a value that held before at the same place. A value for the whole node that does not fit the narrower bounds of a part is not passed over in this sense: the change is taken, and the answer names the part. So two settings changed together are judged as one, taking a value away is a change too, and no change is taken that then has no effect. An older stored value that is in the way is named, so that the same change can take it away. A change can also bring an older stored value into effect again. The answer names each one, and the change is looser when one of them is.
 
-**A stored value that does not hold any more,** because a new build has other defaults or bounds, counts as not set. A part then has the node's value if that fits it, and otherwise the default. The node is resolved first, then each part, and the rules are asked in the order above. A rule that breaks at the node takes away the values that the node has for the settings of that rule. At a part it takes away the part's own values for them, and where the rule still breaks, that part has their defaults. This goes on until no rule breaks, and the defaults break none. The stored values stay as they are, Explain says why, and from AIO-553 a node alarm names the setting and the part.
+**A stored value that does not hold any more,** because a new build has other defaults or bounds, counts as not set. (A site range or a lock does not simply lapse in this way: “Site ranges and locks” says what holds then.) A part then has the node's value if that fits it, and otherwise the default. The node is resolved first, then each part, and the rules are asked in the order above. A rule that breaks at the node takes away the values that the node has for the settings of that rule. At a part it takes away the part's own values for them, and where the rule still breaks, that part has their defaults. This goes on until no rule breaks, and the defaults break none. The stored values stay as they are, Explain says why, and from AIO-553 a node alarm names the setting and the part.
 
 The value in effect can then be looser than the stored one: a warming limit of 1 minute becomes 5 when a new build begins at 2. The answer and the alarm say so. A setting can declare that it has no fallback. The site time zone is the one that does, because UTC in its place would move every schedule: a start with a zone that the node does not know is refused.
 
@@ -121,6 +121,19 @@ An Administrator may tighten the rules for a site without code (owner question 6
 - **Lock.** Fix the site value so no narrower scope, role or person overrides it, such as units of display for a site that reports in SI only.
 
 Every change of a range or a lock is an authority change, adding one included: it needs the group's right and Administer access, a fresh sign-in and a reason. It decides for every narrower scope and every person, and it can put aside a safer value that a narrower scope has. Removing one, or widening a site range, is a looser change as well.
+
+**When a range or a lock meets other values** (design lead, 2026-12-27, AIO-556).
+
+| What happens | What holds then |
+| --- | --- |
+| A new range leaves out a value of a narrower scope or a person | That value stays stored and counts as not set. The next wider scope that has a value inside the range decides. The answer names each such value |
+| A new range leaves out the value of the site, or the shipped default while the site has none | Refused with `setting_outside_site_range`, unless the same change sets a value of the site inside the range. So is taking that value away later |
+| A new lock | The value of the site holds everywhere, and every narrower one counts as not set. The answer names them |
+| A range or a lock is removed | The stored values count again. The answer names each one, as for any older value that comes into effect again |
+| An update narrows the shipped bounds, and part of the range is still inside them | That part is the range |
+| An update leaves nothing of the range, or the value that the site has then, its own or the shipped default, is outside the range; or the value of a lock is outside the bounds | The shipped default holds for the whole site, as if it were locked, until an Administrator sets it anew. A node alarm names the setting |
+
+So no update lifts a lock or widens a range. An update changes nothing that is stored.
 
 ## Safer and looser changes
 
@@ -241,6 +254,8 @@ Every right the notes name is declared once, with the roles that hold it, whethe
 **Rights a group never gives** (owner, 2026-12-21, AIO-953). A role that comes from a provider group holds none of the rights whose “Held by role” is the Administrator alone. The list is worked out from the register, never kept by hand, so a right added later is on it by itself. Today it is Administer access, Administer node, Manage certificates, Manage secrets, Restore and update, Back up, Tenant work, Remove signed evidence, and Change settings for each group that the groups table gives to the Administrator alone. That includes the site's values of Display and locale; a person's own preferences there are not that right, so somebody whose role comes from a group still sets theirs. By-name rights are in no role, so no group gives them either. The publish check, the shipped forbid rule and the solver proof read the same list ([configuration-identity.md](configuration-identity.md), “Roles from a provider group”; `access_not_by_group`).
 
 **Shelve Critical is a right of its own** in no built-in role, granted to a named person. The alarm handling note names this right; this note makes it a by-name right in no role, so a site-defined role cannot carry it (design-lead amendment, 2026-12-20).
+
+**The Accept right covers every decision on a fact of the site model:** accepting, rejecting and retiring a class, an owner, a meaning, a relation, a space or a unit, whoever proposed it ([site-model.md](site-model.md), “What becomes of a fact”; design lead, 2026-12-27, AIO-709).
 
 **Proposals.** Where the agent column says never, an agent may still raise a proposal (AIO-158) that a person with the right approves, unless [agent-tools.md](agent-tools.md), “Not for agents”, gives the act no proposal: the allow list (a handover of equipment from the BMS is the one change of it that may be proposed; AIO-907), the level table, stop switches, access, secrets, certificates, device actions, test writes and occupant requests among them. For an operated setting the proposal names key, scope, value and reason, and the approving person's rights decide. One proposal is accepted without a press: a notice that an agent adds for the person it works for, where that person has allowed it in their own preferences ([agent-tools.md](agent-tools.md), “A notice for the person it works for”; owner, 2026-12-24, AIO-157).
 
@@ -550,6 +565,7 @@ These extend the cases of the configuration note and belong to the acceptance se
 | # | Principal | Request | Context | Expected |
 | --- | --- | --- | --- | --- |
 | 266 | Engineer | Lock the shelve length at the site's value | Holds the right of the Alarm operations group; fresh sign-in, reason given | Refuse: `setting_loosen_needs_admin` |
+| 267 | Administrator | Lock the shelve length at the site's value | Fresh sign-in, reason given; one building has a shorter one of its own | Allow; the answer names the building's value, which no longer counts |
 
 ## Agents
 
@@ -586,7 +602,7 @@ These stay constants, listed as fixed floors: the continuity tolerance of a quar
 | --- | --- | --- |
 | 1 | Do settings come from one register declared in code? | Decided 2026-12-20: yes, as recommended |
 | 2 | Where do per-box settings live? | Decided 2026-12-20: in the store, changed live under Administer node; the file keeps only what is needed before the store opens, as recommended |
-| 3 | Who may make a setting less safe? | Decided 2026-12-20: Administrator with a fresh sign-in and a reason; safer or neutral changes need the group's right, as recommended. Amended 2026-12-20 (build lead review): every change in a safety group is an authority change, whatever its direction, as `command-authority.md` already requires for limits and the level table |
+| 3 | Who may make a setting less safe? | Decided 2026-12-20: Administrator with a fresh sign-in and a reason; safer or neutral changes need the group's right, as recommended. Amended 2026-12-20 (build lead review): every change in a safety group is an authority change, whatever its direction, as `command-authority.md` already requires for limits and the level table. The same holds for every change of a site range or a lock (design lead, 2026-12-27) |
 | 4 | Which roles change which groups? | Decided 2026-12-20: Engineer tunes most groups, Administrator the rest, as recommended |
 | 5 | May agents change settings? | Decided 2026-12-20: no; they read, explain and draft, as recommended |
 | 6 | May a site tighten the shipped bounds? | Decided 2026-12-20: yes, site ranges and locks, as recommended |

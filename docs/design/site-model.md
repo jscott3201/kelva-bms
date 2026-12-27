@@ -53,7 +53,7 @@ The model has seven kinds of entity. Five are the usual ones. The sixth, the gro
 
 | Table | One row per | Main columns | Class comes from |
 | --- | --- | --- | --- |
-| `site` | Site. One per node in the first release | id, name, location, climate data reference. The time zone lives only in the settings section of the configuration (AIO-17, AIO-548) | RealEstateCore `Site` |
+| `site` | Site. One per node in the first release | id, location, climate data reference. The name and the time zone live only in the settings section of the configuration (AIO-17, AIO-548) | RealEstateCore `Site` |
 | `building` | Building on the site | id, site, name, address, gross area | RealEstateCore `Building` |
 | `space` | Level, room, zone or outdoor area | id, building, parent space, kind (level, room, HVAC zone, outdoor, other), name, area | RealEstateCore `Level`, `Room`, `Zone`, `HVACZone` |
 | `equipment` | Unit or part of a unit: an air handler, its supply fan, a VAV box, a meter | id, class, parent equipment, space it sits in, template it came from, name, lifecycle state | Brick `Equipment` subclasses and the `oco:` ones |
@@ -188,8 +188,22 @@ A proposed fact is shown in the workspace, marked as proposed. It is never sent 
 
 - **Proposing** the same again from the same source with the same basis changes nothing while the fact is proposed, accepted or rejected, so a source does not bring back what a person has rejected. From another source, or with another basis, it is a fact of its own. Of facts that say the same only one can be accepted, and a point has one accepted meaning and one accepted owner at most. After a retirement it is a new fact with a new id.
 - **What a fact with a `pf_` id says never changes.** Another class, owner or meaning is another fact, and the old one is retired in the same draft. The same holds for the source and the basis. A draft can be older than a rollback, so a plan compares the row with the head as well.
-- **Who decided and when** stand in the row, because the history of a large model reaches only some twenty revisions back in one read. Only a person with an id decides. The plan looks at who changed the row in the draft, and at who made the draft when it is a rollback.
+- **Who decided and when** stand in the row, because the history of a large model reaches only some twenty revisions back in one read. Only a person with an id decides. The plan looks at who changed the row in the draft, and at who made the draft when it is a rollback. This holds for every row that a draft makes accepted, rejected or retired, a new row among them, so a new unit that says `accepted` at once is no way around it.
+- **The right for it** is Accept, at the place of the thing, from v0.4 on ([settings-and-rights.md](settings-and-rights.md), “The rights register”). It is asked beside the right that the publish needs. Where an apply from text changes a status, `decided_by` and `decided_at` are the person who applies and the time of it, whatever the text says.
 - **A building, a space, a unit and a group** are found by their own id and go through the same states. The parent, or the space of a unit, is a field of the row and is decided with it. Once the row is accepted, only a person changes such a field. A retired one comes back only under its old id (“Identity”).
+
+**A fact whose point is gone** (design lead, 2026-12-27, AIO-708, AIO-709). A point can leave the site while facts name it: the node file drops it, or a draft takes it away. Nobody has decided anything about these facts then, so they stay as they are.
+
+| While the point, or a device that a fact names, is not there | What holds |
+| --- | --- |
+| Reading | The fact counts for nothing: it is not in the read of accepted facts, in the graph or in a request to the binder. Neither is a fact that names such a fact, such as a derivation over such a population |
+| Starting and publishing | It is no finding, and no start is refused for it. The plan and the log of the start name it |
+| Accepting or proposing | Refused, because nobody can look at the point |
+| Rejecting or retiring | As in the table above |
+| The rules of a publish over facts, such as one accepted owner at most | They hold as if the point were there. Without that, its owner could be retired alone, and the start that brings the point back would find a meaning without an owner |
+| The point comes back under its id | The fact counts again |
+
+A binding never rests on such a fact by its own point, because no publish takes away a point that an input names. One that rests on a pairing, a population or a derivation is undercut when that stops counting.
 
 A proposed fact carries its reason in words, such as “object name matches rule 14, unit is degrees Celsius”. It carries no confidence percentage. A reviewer can check a reason; a score only invites a threshold.
 
@@ -285,7 +299,7 @@ Brick and the extension do not name every machine in a building: a glycol feeder
 - **Who.** To make a type, to change its parent and to put it on a unit or a point are facts that need the Accept right, wherever they come from: in a bulk edit, a returned sheet, a template or a file each is a proposal until a person accepts it. So no draft that holds one is an agent’s to publish. From v0.11 an agent may propose a type, with a reason that names the nearest released classes and says why each does not fit; a proposal without one is refused. Only a person accepts it.
 - **Changing the parent** changes what rules read, so it is a binding basis change. The plan names every unit and binding it touches, and each unit’s new class is a proposed fact that a person accepts. The type and the classes change in one publish: the old parent’s row is retired there, a unit’s other classes stay, and no unit is ever without a class.
 - **A unit whose class changes** to one that does not fit its type loses the type in the same draft, and the plan says so.
-- **Leaving a type.** One act takes it off its units, which keep their released class. When a later pack has the class at last, one act proposes that class for every unit of the type, a person accepts, and the type is retired. Ids, history and pages stay. When a pack renames a parent, the type follows the same migration table as any class (“Moving to a new Brick or extension version”). When it retires one with no successor, the type goes back to proposed with the rows of that class, and the units lose the type in that revision. The review list keeps which units had it, so that one act can put it back under a new parent. A type is not retired while an alarm rule’s scope selects by it; the refusal names the rule.
+- **Leaving a type.** One act takes it off its units, which keep their released class. When a later pack has the class at last, one act proposes that class for every unit of the type, a person accepts, and the type is retired. Ids, history and pages stay. When a pack renames a parent, the type follows the same migration table as any class (“Moving to a new Brick or extension version”). When it retires one with no successor, the type counts for nothing, with the rows of that class, until it has another parent. The review list shows which units have it, so that one act can give it a new parent. A type is not retired while an alarm rule’s scope selects by it; the refusal names the rule.
 - **Outside the node.** The served Haystack and Brick views show the released class only. A person who exports the model may ask for the site’s types too: each is written as `urn:kelva:type:` and its id, under its parent, marked as the site’s own, and every unit still carries its released class. An imported file’s unknown class becomes a proposed site type when the file itself places it under a released class of the same kind (AIO-289).
 - **Still closed to a site:** a new relation, a new unit, another parent for a released class, and a new function for derived points. Each would change what a rule computes.
 - **Bounds, proposed.** 200 types a site, 64 characters for a name, 500 for the meaning.
@@ -328,7 +342,7 @@ The model changes in drafts and takes effect in published revisions.
 | Draft | An open set of changes with an author and a title. Several drafts may be open at once |
 | Revision | A published draft: a number in the node’s one site revision stream that only goes up, a time, the publisher, a summary, the vocabulary pack it was checked against, and the digest of the model section |
 
-Publishing checks the whole model, not only the changes: every classified point has an accepted owner, no class is missing from the pack, an accepted fact names only things that are accepted, no population has a retired member, no unit, space or group is inside itself, no device is placed in a retired space. Each draft can be right alone and break one of these together with another, so the plan and the publish look at the site as it would be. Two open drafts may touch the same row: the plan names it and blocks nothing. A plan that was made before the other draft was published is refused at its publish and made again; one that is made afterwards goes through. A failed check blocks the publish and lists the rows; the one exception, a finding that the head has already on a row that carries how people reach the node, is in [configuration-identity.md](configuration-identity.md), “The confirm window”, and none of the checks named here falls under it. The owner check applies to a classified point, one with an accepted class: it must have an accepted owner or the publish is blocked. An enabled point with neither an accepted class nor an accepted owner never blocks a publish; it stays on its device page and in Drivers › Unplaced ([device-onboarding.md](device-onboarding.md)).
+Publishing checks the whole model, not only the changes: every classified point has an accepted owner, a point has one accepted meaning and one accepted owner at most, two accepted classes of one thing can both be true, no class that the draft states is missing from the pack, an accepted fact names only things that are accepted, no population has a retired member, no unit, space or group is inside itself, no device is placed in a retired space. A point that is not there any more counts here as if it were (“What becomes of a fact”). Each draft can be right alone and break one of these together with another, so the plan and the publish look at the site as it would be. Two open drafts may touch the same row: the plan names it and blocks nothing. A plan that was made before the other draft was published is refused at its publish and made again; one that is made afterwards goes through. A failed check blocks the publish and lists the rows; the one exception, a finding that the head has already on a row that carries how people reach the node, is in [configuration-identity.md](configuration-identity.md), “The confirm window”, and none of the checks named here falls under it. The owner check applies to a classified point, one with an accepted class: it must have an accepted owner or the publish is blocked. An enabled point with neither an accepted class nor an accepted owner never blocks a publish; it stays on its device page and in Drivers › Unplaced ([device-onboarding.md](device-onboarding.md)).
 
 A revision is immutable. The node keeps every revision’s change list, and stores the model section in parts of canonical JSON, with the section's digest over the list of parts ([configuration-identity.md](configuration-identity.md), “Site revisions”). Two nodes holding the same digest hold the same model. Those records are the content of the export and the backup, and what a later portfolio service would collect. A section is read part by part or record by record, because a large one is far bigger than any one document that the node reads.
 
@@ -342,7 +356,7 @@ Everything goes through a draft, so there is one history. Edits that change no m
 
 Before a publish goes through, the node works out what it touches:
 
-- **Bindings.** Each binding records what it relied on, in a `binding_basis` table: the points and their devices, their meanings, classes and owners, the part and feeds edges, the pairings, populations and derivations, each with a digest of what the row said. If the revision undercuts a binding (“When a binding needs rebinding”), it is listed. The basis cites the site revision number and the model section digest it was built from. The plan’s token carries a digest of this list. A publish works the list out again and is refused when it is another one, so nobody publishes over a binding that they were not shown.
+- **Bindings.** Each binding records what it relied on, its basis, in a `binding_basis` table. If the revision undercuts a binding (“When a binding needs rebinding” says what is in the basis and when that is so), it is listed. The basis cites the site revision number and the model section digest it was built from. The plan’s token carries a digest of this list. A publish works the list out again and is refused when it is another one. It also notices a binding that was saved while it was at work, so nobody publishes over a binding that they were not shown.
 - **Derived points.** A changed population or source changes what a derived point computes.
 - **Applicability.** Rules that could bind before and cannot now, and the reverse.
 - **Saved views, alarm rules and schedules** that name a retired entity, or whose scope or target a type or a tag change moves. For alarm rules the plan also names each active Critical alarm the publish would end, and the publish is refused unless the person holds the Shelve Critical right (AIO-986, v0.5; [alarms-events.md](alarms-events.md)). `kelva-model` does not depend on the alarm service: it declares the small interface it asks, the alarm service answers it, the schedules service answers the same way for its targets, and `kelva-node` wires them. If the answer does not come, the publish is refused, never let through unasked.
@@ -363,30 +377,45 @@ The engine’s own rule points the same way. Its binder documentation says a hos
 
 ### When a binding needs rebinding
 
-(Design lead, 2026-12-27, AIO-203, AIO-730, AIO-731. Tried with a small program from many states, two open drafts and restarts among them.)
+(Design lead, 2026-12-27, AIO-203, AIO-730, AIO-731. Tried with two small programs from many states, with two open drafts, starts that were cut off and bindings saved during a publish.)
+
+A binding is undercut for one of two reasons: something that it rests on is another thing now, or its check does not pass any more.
+
+- **What it rests on, its basis,** is for each input: the point and its device, by the fields whose class is binding basis ([configuration-identity.md](configuration-identity.md), “Sections of the site configuration”), and the meaning, class and owner of the point that were accepted at the time, each by its `pf_` id. A name is not in it, because it is a label. An address is in it only where the driver has nothing else to hold the device to. A binding that the binder decided (v0.10) also rests on the edges, pairings, populations and derivations that the decision used.
+- **The check** is the one that a binding has to pass when it is made (“Binding by hand”), asked again on the head as it would be: kind, unit, range, refresh, the quantity, the class, and that the owner is the unit, one of its parts or an equipment that feeds it. It looks at the facts that count now, also at one that was accepted after the binding.
 
 | What changes | The binding |
 | --- | --- |
 | The point is another object or property, or is on another device; the device is another one | Undercut |
-| A fact it rests on is retired or replaced: the meaning, class or owner of the point, a relation | Undercut |
-| The point’s unit, range or refresh, so that the check of the binding does not pass any more | Undercut. The input takes no value with the wrong unit, so the rule does not decide |
-| A meaning is accepted later, and it does not fit the input | Undercut |
-| A fact is accepted later, and it fits | Not undercut |
-| A name, an address, or a range that still fits | Not undercut |
+| The address of a device that the driver holds to its identity, as on BACnet | Not undercut |
+| The address of a device whose driver has nothing to hold it to, as on Modbus | Undercut |
+| The meaning, class or owner that it rests on is retired or replaced | Undercut |
+| The point’s unit, range or refresh, so that the check does not pass any more | Undercut. The input takes no value with the wrong unit, so the rule does not decide |
+| A meaning, a class or an owner is accepted later, and the check does not pass with it, as for a point that turns out to be another unit’s | Undercut |
+| The parent of a unit or a `feeds` changes, and the owner of the point is not the unit’s any more | Undercut |
+| Any of these three, and the check still passes | Not undercut |
+| A name, the space of a unit, or a range that still fits | Not undercut |
 | The point is taken away | Not possible: the publish is refused while an input names it |
 
-The mark is operating state of the node. It names the revision and the reason, and is in no revision itself. A publish writes it in its own transaction.
+The mark is operating state of the node, and is in no revision itself. It holds every reason, each with the revision that brought it. A publish writes it in its own transaction.
 
-| The binding is | What happens | Then it is |
+| The binding is | What happens | Then |
 | --- | --- | --- |
-| Not marked | A publish undercuts it | Marked |
-| Marked | It is undercut again, or a publish or a rollback puts right what undercut it | Marked as the first time, because somebody has to look at it |
-| Marked | The node restarts | Marked |
-| Marked | A person makes a new binding revision | The new one is not marked |
-| Marked for the point or its device | The node file names another point, object or device, and a start takes it | The new one is not marked, because the file said it |
-| Marked for a fact of the model | The node file gives the same point another object or device | The new one is marked too. The file says nothing about facts |
+| Not marked | A publish undercuts it | It is marked with every reason |
+| Marked | Another publish undercuts it for another reason | That reason is added, and the first ones stay |
+| Marked | A publish or a rollback puts right what undercut it | The mark stays, because somebody has to look at it |
+| Marked | The node restarts | The mark stays |
+| Marked | A person makes a new binding revision | The new one takes over no reason |
+| Marked | The node file names another point for the input, and a start takes it | The new one takes over no reason |
+| Marked | The node file gives the same point another object or device, and a start takes it | The new one takes over the reasons about facts of the model and no others. The file says nothing about facts, so nobody has looked at them |
 
-At each start the node compares every binding in force with the head and marks one that is undercut and has no mark. The model never keeps a node from starting: a binding of the node file whose point has a meaning that does not fit is marked and not refused.
+Every new binding is compared with the head when it is saved, and is marked at once for what is found. So it makes no difference which reason came first.
+
+**When a start makes a new binding.** It compares what the file says with the newest binding and with its basis, not with the start before. So a point under the same id that is another object makes a new binding, and a start that died between its publish and the new binding is put right by the next one. v0.2 saves nothing while program, equipment and points are the same, so this is new work (AIO-203).
+
+**A publish and a binding at the same time.** A publish reads, works and then writes, and so does the call that saves a binding. The transaction of a publish compares the number of the newest binding revision with the one that its list was made from. The one that saves a binding compares the number of the head with the one that the check was made on. When it is another one, nothing is written and the work is done once more, and a second time it is refused as busy. A publish whose list has become another one is refused and planned again.
+
+At each start the node compares every binding in force with the head and adds each reason that its mark does not have. No fact of the model keeps a node from starting: a binding of the node file whose point has a meaning that does not fit is marked and not refused, and a fact about a point that the file has dropped is listed.
 
 ## The generated graph and the vocabulary pin
 
@@ -426,8 +455,8 @@ The node does not choose these versions freely. The binder inside the pinned eng
 
 A new pack arrives only with a node release that also moves the engine and library pins. On update:
 
-1. Every class in the model is looked up in the new pack. A renamed or replaced class follows a migration table shipped with the pack.
-2. A class with no successor sends its rows back to proposed, with the old class kept as the basis. A site type under it goes back to proposed too, and its units lose the type in that revision. All of them show up on the review list, with the units that had the type.
+1. Every class in the model is looked up in the new pack. A renamed or replaced class follows a migration table shipped with the pack: its rows get the new name and keep their id, who decided them and when. This is the one case in which a fact says another word than when it was decided, and only the update makes it.
+2. A row whose class has no successor stays as it is and counts for nothing, like a fact whose point is gone (“What becomes of a fact”), because the update decides nothing for a person. A person then accepts another class and retires the old one. A site type under such a class counts for nothing either, until it has another parent. All of them show up on the review list, with the units that have the type.
 3. The result is published as a new revision that records the new pack.
 4. Every binding is decided again, as part of the requalification pass a node update already runs (AIO-64).
 
