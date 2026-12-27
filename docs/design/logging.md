@@ -91,8 +91,10 @@ Only the node log is tuned freely.
 ### The log event register
 
 Each event is declared once, beside the code that emits it: name, category, default severity, template,
-fields with their class, one line of help for the guide. The gate fails a log call whose event is not in
-the register and a field with no class, and a field of class secret cannot be written at all. The record,
+fields with their class, one line of help for the guide. A log call can only be made with a declared event,
+and each class is a type (design lead, 2026-12-27, AIO-798): plain takes a number, a boolean, a duration or a
+word of the program itself, and no text that was put together. There is no class for a secret, so a secret
+cannot be a field. The gate refuses every other road into the log (AIO-1331). The record,
 the register and the segment reader live in `kelva-base`, so the offline `kelva logs` reads the store
 without the node.
 
@@ -102,7 +104,9 @@ values most likely to carry a secret have types whose written form is already sa
 email, telephone number or the network address they sign in from. Both print a fixed marker, and the raw
 value needs a call that the gate allows only in a short list of places. A device's address and the node's own
 are no personal value: an operator needs them to find a fault. AIO-798 adds the one road by which a classed
-personal field is written, for somebody with Read audit; a secret never has one. It also builds these five, each with its first caller:
+personal field is written, for somebody with Read audit; a secret never has one. Each of these five is built with its first
+caller: the error chain in AIO-798, the exchange record with raises (AIO-800), the URL and the destination answer
+with destinations (AIO-805), and the HTTP request with the first event that names one. Until then no class takes such a value:
 
 | Type | Written as |
 | --- | --- |
@@ -134,16 +138,33 @@ also go to the system journal.
 | Aspect | Rule |
 | --- | --- |
 | Place | `/var/lib/kelva/logs/`, owner `kelva`, group `kelva`, mode `0750`, outside the node store. It opens before the node store |
-| Format | Segment files of zstd frames holding JSON lines, one record a line, with zstd content checksums. A header per segment names the epoch, the format revision and the node version that wrote it. Beside each segment an index: time range, sequence range, counts per severity and category, a filter of subject ids. Revision 1, changed in place |
+| Format | One file per segment (AIO-1333), named by its epoch and its first number. It holds a head, which names the epoch, the format revision, the node version and the boot; for each flush a small marker with its numbers, its lengths, its time by both clocks and a checksum of its own, and one zstd frame of JSON lines with a content checksum, one record a line; and at the end an index: time range, how long it ran, counts per severity and category, a filter of subject ids. Head, markers and index are zstd skippable frames, so every zstd tool gives the plain lines. Revision 1, changed in place |
 | Segments | A segment closes at 1 hour or 64 MB uncompressed, whichever is first |
-| Writes | Batched and flushed every 5 s; synced at segment close, every 30 s and at once for error and fatal, so live tail and destinations do not lag an error. Readers and destinations see only synced records, so nothing sent off the box can be lost by a power cut and reissued under the same number |
+| Writes | Batched and flushed every 5 s; synced at segment close, every 30 s and at once for error and fatal (and the folder when a file is new), so live tail and destinations do not lag an error. Readers and destinations see only synced records, so nothing sent off the box can be lost by a power cut and reissued under the same number |
 | Cursors | Each destination's cursor, and the journal copy's cursor with the last exported entry's hash, the journal's id and the chain heads that it has sent, is kept in the log store directory, synced with the segments, never in the node store, so a node store restore or rollback does not rewind it. The journal copy goes on where the entry with its number still has the hash that it kept, whatever id the journal has now; “Journal copy” says what it does otherwise. A cursor ahead of the synced head resets to the head with a gap record |
-| Daily share | Counted in uncompressed bytes handed to the writer, per UTC day: 100 MB on the edge class, 1 GB on the industrial PC, 5 GB on a server |
-| Limits, oldest segments first | Age (default 30 days), applied only while the clock is trusted and not within 24 hours after a step of more than an hour; total size (default 1 GB on the edge class, 5 GB on the industrial PC, 20 GB on a server). The store deletes its own oldest segments: command authority sets no order for logs |
-| Free-space floor | The store stops writing when free space on its file system falls under 5 % or 512 MB, whichever is larger, before history and the journal stop; it first deletes its oldest segments down to its own size limit |
-| System journal | Warn and worse (a setting, default warn), rate-limited to 100 lines in 10 s with a count of what was held back; everything before the log store opens; anything the store refused |
-| Reading | Every segment and index is hostile input: opened without following links; a line is at most 64 KiB, a frame decompresses to at most 8 MiB with a window of at most 8 MiB, an index is at most 1 MiB and is checked against its segment's ranges; a torn tail or bad checksum is skipped with a gap record, never a panic |
+| Daily share | Counted in uncompressed bytes handed to the writer, over the last 24 hours in which the node ran, by the boot clock and never by the time of day. A start works out what is used from its segments, newest first, so a node that starts again and again has no new share each time: 100 MB on the edge class, 1 GB on the industrial PC, 5 GB on a server |
+| Limits, oldest segments first | Age (default 30 days), applied only while the clock is trusted: the longest row of segments from the old end goes whose latest trusted time is past the age and that ends with a trusted one. A time that is not trusted, or that lies ahead of now, says nothing. Where the time of day jumps ahead by more than a day beyond the running time, also over a start, nothing goes for its age before the node has run for 24 hours since. Total size (default 1 GB on the edge class, 5 GB on the industrial PC, 20 GB on a server; 1 GB is 10^9 bytes), kept before each flush. The store deletes its own oldest segments: command authority sets no order for logs |
+| Free-space floor | The store stops writing when free space on its file system falls under 5 % or 512 MB, whichever is larger, before history and the journal stop. It writes again at 1 % or 100 MB more than that |
+| System journal | Warn and worse (a setting, default warn, and info where standard error is a terminal), rate-limited to 100 lines in 10 s with a count of what was held back; everything before the log store opens; anything the store refused |
+| Reading | Every segment and index is hostile input: opened without following links; a line is at most 64 KiB, a frame decompresses to at most 8 MiB with a window of at most 8 MiB, an index is at most 1 MiB and is checked against its segment's head. Where something does not check out, the reader goes on at the next marker or index whose own checksum is right, and gives a gap; where there is none, the end is torn. Never a panic. Damage costs the flush that it hit and no other |
 | A format change | The format stays at revision 1 and changes in place, so a segment written by another node version is read as hostile input: every bound and check above holds, and a segment that fails them is skipped with a gap record. The log store is outside rule 10's store conversions: logs are not carried across a format change |
+
+**What the writer meets** (design lead, 2026-12-27, AIO-799 and AIO-1334). It remembers nothing beside the segments:
+
+| State | What it does |
+| --- | --- |
+| No folder, an empty one, or one with files of other names only | Epoch 1. Files of other names stay |
+| Segments of earlier starts, whole, torn or damaged | The highest epoch in the file names and one more. It never writes into an old segment |
+| The folder is a link, a file, or cannot be written | System journal only, with another try after 1 s, doubling to 60 s |
+| A write or a sync fails | The segment ends there. What was not synced is counted as lost, and the writer begins again with a new epoch, so no number has two contents |
+| The folder is deleted while the node runs | The next sync finds that out, and the writer begins again, with an epoch above its own last one |
+| A write hangs | The lanes fill, drop and count, and the supervisor gives the thread up |
+| A segment without an index, because its run ended hard | Its markers have the bytes and the times for the limits |
+| A segment that cannot be read | For the share it counts as ten times its size on the disk, and for the age it says nothing |
+| Every segment has an untrusted clock | The share and the size work as always. Nothing goes for its age |
+
+The file was tried with 176,292 ends that were cut or filled with zeros and 4,000 files with changed bytes. The limits were tried
+with 400 boxes over 60 days, with five kinds of clock.
 
 ### The queue and floods
 
@@ -152,7 +173,10 @@ The node never waits on the log. In front of the store:
 - **Per event and subject, where it is emitted.** One event for one subject passes at most 10 times a
   minute; past that, one "repeated N times" record a minute summarises it, with the first and last time.
   The limit runs in the emitting thread, before any lane, so one device's flood never takes a lane's
-  room.
+  room. It is a table of 4,096 places that this thread only touches with atomic operations; two subjects on one
+  place mean that the second has no limit. The writer makes the summaries on its own beat, because the emitting
+  thread has nothing more to say when a flood ends (AIO-1332). What tells two records of one event apart is
+  therefore a subject and never only a field.
 - **Three lanes.** The bounded, lossy queue v0.1 built keeps 1,024 entries for trace to info. A reserved
   lane of 256 entries carries warn, and a separate lane of 64 entries carries error and fatal, so a warn
   flood across many devices cannot push out a command-path error. Each lane counts what it drops.
@@ -420,22 +444,22 @@ cases 78 to 81 join the settings register.
 
 | Case | Scenario | The node must | Issue |
 | --- | --- | --- | --- |
-| LG1 | A device floods a network and the driver logs thousands of events a second | Never block a writer; repeated events summarised; warn and worse kept through the reserved lane | AIO-798 |
+| LG1 | A device floods a network and the driver logs thousands of events a second | Never block a writer; repeated events summarised; warn and worse kept through the reserved lane | AIO-1332 |
 | LG2 | A device name holds a line break, an RFC 5424 bracket, an escape, a C1 control or a bidirectional override | Keep it as a field, never in a message; cleaned at write and at every terminal; escaped in syslog; never a second record | AIO-798, AIO-806 |
-| LG3 | A secret reaches a log call, classed or misclassed: a URL with userinfo, a token in a query, a DeviceCommunicationControl password or, once the SNMP driver ships, a community string or v3 key in an exchange record, an OpenID Connect code, a header value, a destination's error body | Fail the build for class secret; the self-redacting types write none of them | AIO-798 |
+| LG3 | A secret reaches a log call, classed or misclassed: a URL with userinfo, a token in a query, a DeviceCommunicationControl password or, once the SNMP driver ships, a community string or v3 key in an exchange record, an OpenID Connect code, a header value, a destination's error body | Fail the build for class secret; the self-redacting types write none of them | AIO-798, AIO-800, AIO-805 |
 | LG4 | A 7-day raise is forgotten | End by itself; banner and health until then | AIO-800 |
-| LG5 | The disk fills | Stop the log store at its own floor, before history and the journal; warnings reach the system journal | AIO-799 |
+| LG5 | The disk fills | Stop the log store at its own floor, before history and the journal; warnings reach the system journal | AIO-1334 |
 | LG6 | A power cut mid-segment | Keep every synced record; skip the torn tail with a gap record; a new epoch | AIO-799 |
-| LG7 | A segment or index is altered or truncated | Read within the stated bounds; never panic (fuzz targets in S2) | AIO-799 |
+| LG7 | A segment or index is altered or truncated | Read within the stated bounds; never panic (fuzz targets in S2) | AIO-1333 |
 | LG8 | A destination is down for 3 days | Lose nothing the store holds; catch up oldest first; a gap record if it fell past the oldest segment | AIO-805 |
 | LG9 | A destination resolves to a field network, loopback or the node's own address | Refuse at connect through the egress guard (S6) | AIO-805 |
 | LG10 | A destination answers 429 with `Retry-After` as an HTTP date or a huge value | Wait within 1 s to 300 s; other destinations not delayed | AIO-805 |
 | LG11 | A caller without Read logs, or without Read audit for `auth`, reads | Refuse, or return ids only; the S1 matrix covers every log operation | AIO-801 |
 | LG12 | An agent reads a record whose device text tells it to act | The text arrives in the untrusted envelope | AIO-801 |
-| LG13 | The clock steps forward a year, or back an hour | No segment deleted by age; raises not extended; order by epoch and sequence | AIO-799, AIO-800 |
+| LG13 | The clock steps forward a year, or back an hour | No segment deleted by age; raises not extended; order by epoch and sequence | AIO-1334, AIO-800 |
 | LG14 | Restart | Levels, raises and destinations return; cursors resume; the recorder says it is empty | AIO-799, AIO-802 |
 | LG15 | A looser logging change from a remote session | Only under the settings note's rules, journaled; an anchor or trusted key digest add refused remotely | AIO-800, AIO-805 |
-| LG16 | A warn flood past the daily share | Hard ceiling at 150 %; warn then dropped, counted, Medium alarm; the system-journal copy rate-limited | AIO-799 |
+| LG16 | A warn flood past the daily share | Hard ceiling at 150 %; warn then dropped, counted, Medium alarm; the system-journal copy rate-limited | AIO-1334, AIO-799 |
 | LG17 | An Engineer sets `log.level.auth` to debug | Refused without an Administrator, a fresh sign-in and a reason | AIO-800 |
 | LG18 | A wide trigger fires every 15 minutes | Its slice holds no personal category unless an Administrator allowed it | AIO-802 |
 | LG19 | An Engineer pauses a security destination | Refused as a looser change; an Administrator's pause sends a last record and raises an alarm | AIO-805 |
@@ -466,8 +490,12 @@ recorder and the queues add 16 MB of memory on the edge class; each destination 
 
 | Issue | Milestone | What it builds |
 | --- | --- | --- |
-| AIO-798 | v0.3 Collect | The log event register, the record, templates, field classes and the five types of “Field types that redact themselves”, the two-lane queue and flood limits, the gate check |
-| AIO-799 | v0.3 Collect | The log store, epochs, cursors, limits, the daily share and ceiling, the system-journal threshold, the offline reader, the segment and index fuzz targets |
+| AIO-798 | v0.3.1 Model | The log event register, the record, field classes as types, the error chain, and the events of the libraries |
+| AIO-1331 | v0.3.1 Model | The events of `kelva-node`, and the gate check that no other road leads into the log |
+| AIO-1332 | v0.3.1 Model | The three lanes and the limit for floods |
+| AIO-1333 | v0.3.1 Model | The file of a segment, its reader, `kelva logs read` offline, the fuzz targets |
+| AIO-799 | v0.3.1 Model | The writer in the node: epochs, numbers, the size limit, the system-journal threshold |
+| AIO-1334 | v0.3.1 Model | The daily share and ceiling, the age limit, the free-space floor |
 | AIO-800 | v0.4 Serve | Levels as operated site settings with their order, and timed raises |
 | AIO-801 | v0.4 Serve | `logs.read` with its search budget, `logs.tail`, the Read logs right, `kelva logs` |
 | AIO-802 | v0.6 Command | The flight recorder and triggers |

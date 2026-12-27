@@ -81,9 +81,9 @@ lead moves the rules in when the release opens.
 - The node log goes to the node's own log store under `/var/lib/kelva/logs/`; warn and worse, and
   everything before the store opens, also go to the system journal. A fact that must last is a
   journal entry, never only a log line.
-- Every log event is declared once in the log event register with its category, default severity
-  and a class for each field (plain, personal, site detail, field text, secret). No undeclared
-  event, no unclassed field, and a secret field is never written.
+- From AIO-798 (v0.3.1) every log event is declared once in the log event register with its category, default severity
+  and a class for each field (plain, personal, site detail, field text), and each class is a type. A secret has none.
+  What tells two records of one event apart is a subject, not only a field.
 - Nothing waits on the log: the queue is bounded and lossy and counts drops; over the daily write
   share the store drops debug, then info; warn and worse have a reserved lane and drop only past a
   hard ceiling, counted, with an alarm. Anything the store refused goes to the system journal.
@@ -92,7 +92,8 @@ lead moves the rules in when the release opens.
   marker; the gate limits who may make the raw call. Values that
   may carry a secret (URLs, request lines, error chains, exchange records) use self-redacting types.
 - Segment files are hostile input to every reader, `kelva logs` offline included.
-- Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never
+- The limits of the log store are worked out from its segments alone, the daily share by running time (AIO-1334).
+  Logs are deleted by age only with a trusted clock; a clock step can shorten a timed raise, never
   extend it. `auth` records and personal fields need Read audit as well as Read logs.
 
 ## Later releases, in their notes

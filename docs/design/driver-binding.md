@@ -192,6 +192,20 @@ The point database is a set of typed SQLite tables owned by `kelva-points`, the 
 
 The protocol address lives in its own table per protocol, so each column is typed and checked. There is no free-form address string and no tag blob.
 
+**The tables follow the head** (design lead, 2026-12-27, AIO-706). The newest site revision is the source, and these tables are a copy of it for its readers. One function fills them by difference: it writes the rows that differ, adds the missing ones, marks a field row that the head does not have with the revision that took it away (`retired_in`), and never deletes. A publish calls it in the transaction of the revision, and every start calls it on the head before anything reads the tables.
+
+| At a start or a publish | What happens |
+| --- | --- |
+| The tables are as the head | Nothing is written. For 5,000 points the comparison took 8 ms in a trial |
+| They are empty, and the head has points | Every row is written |
+| A row is missing, differs, or is marked as retired although the head has it | It is written as the head has it. What the node itself wrote in it, such as “missing at the device”, stays |
+| A field row that the head does not have | Retired, never deleted |
+| A row of another source kind | Not looked at. A publish that brings an id of another source kind is refused |
+| The process ends in the middle | Tables and head are as they were before |
+| A table cannot be read | The start is refused, as for any damaged table of the store |
+
+There is no digest beside the tables that says they are right: in 3,000 random histories a start that trusted one kept every row that somebody had altered. The lifecycle of a point is worked out from these columns and is no column of its own. A candidate is a row of a discovery record and not of `point`.
+
 ### What a point is
 
 - **Stable id.** Assigned at import and never reused; enabling is a flag, so proposed facts and matched BMS records can name a point that is not collected. Every point also has a source kind: field (from a device, the subject of this note), published (written by one named node service, with no command levels, AIO-194) or node-held (writable through command authority’s ledger only, AIO-165). All three share one pt\_ id space, one quality set and one history; only field points have a device and a protocol address. Everything else refers to it: bindings, history, alarms, grants, claims and the semantic model.
@@ -201,6 +215,26 @@ The protocol address lives in its own table per protocol, so each column is type
 - **Lifecycle.** Candidate, enabled, disabled, missing or retired. Retired points keep their id and their history.
 
 The semantic model (AIO-9) is an overlay on this table. Equipment has points by reference to the point id. A point can exist, be collected and be trended with no equipment attached, and moving a value never needs the model.
+
+### How a changed set of points is taken live
+
+The points that the driver watches and those in the latest-value table change together, all or none (design lead, 2026-12-27, AIO-711; AIO-1317 connects it to a publish). The order matters, because the device can speak, fall silent or come back between any two steps:
+
+1. The driver lets go of the points that are gone, disabled or read in another way. Nothing more comes for them, also not what was on its way.
+2. The time is taken. Then the driver watches the points that are new, enabled or read in another way. When it refuses one, it watches the old ones again, and the table was not touched.
+3. The table's set is replaced whole, under the lock of its writer. A new point counts from the time of step 2 and not from that of the change. The driver says that a device is lost at the moment when it begins to watch, so a table that begins later would take that word for an old one, and the point would read “never read” while its device is down.
+4. The stream of step 2 is read.
+
+| What changes | What becomes of the value |
+| --- | --- |
+| Nothing, or only the name | It stays, and no read is missed |
+| The range | It is judged again: outside the new range it is bad at once. A bad one stays bad until the next reading |
+| Object, property, kind, unit, scale or device | Never read, or down when the device is lost, until the next reading |
+| The point is disabled | It is gone. The word that the device is lost is kept |
+| The point is enabled again, or new | Never read, or down |
+| The point is retired | The table no longer knows it, and a rule that reads it holds with “no such point” |
+
+A device or a network that is added, moved or taken away needs a start of the node until AIO-1318, which has no release yet. A publish that changes one while the node runs is refused with that reason.
 
 ### Settings come down in layers
 
