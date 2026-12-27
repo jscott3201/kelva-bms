@@ -37,8 +37,9 @@ This version reads a device on a real network, and writes nothing to it. A comma
 reasons:
 
 - There is no sign-in yet, so the node cannot know who sends a command.
-- Commands are not finished for equipment that somebody depends on. If the node crashes right after a value was released,
-  the next start can write that value again.
+- Commands are not finished for equipment that somebody depends on. If the node crashes right after somebody released a
+  value, its disk may not have the release yet. The next start then does not know of it, and keeps the value if the device
+  still has it.
 
 Commands do work on a [simulated device](/develop/run-the-node-against-the-simulated-device/) on the same machine.
 

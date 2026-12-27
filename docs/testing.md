@@ -73,7 +73,9 @@ hide: timing, ordering or a shared resource is wrong.
 - **How long a test may take.** At most 60 s on CI, on x86_64 and on ARM64. A test that takes longer is cut in two;
   neither this figure nor the limit of nextest ("nextest profiles" above) is raised for it. What costs time in a test of a
   whole node on the simulated clock is the frames of its rules, up to a second each, because a scan thread looks at the
-  clock once a second. So count the frames that a story needs before it is written.
+  clock once a second. So count the frames that a story needs before it is written. On 27 December 2026 the longest
+  part of the story below took 32.2 s on ARM64 and 34.3 s on x86_64, and the one with the real binary (`three_starts.rs`)
+  15.3 s and 13.1 s.
 - **The story of the core.** `crates/kelva-node/tests/end_to_end/core_story.rs` walks what the core claims through a whole
   node, and compares the whole journal with the text in the test. A release that adds to these claims adds a part to it, or a
   test on the same harness, and no harness of its own. Each part ends with the store read from outside
