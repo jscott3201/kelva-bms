@@ -415,10 +415,11 @@ impl<T: TransportPort + 'static> Reader<T> {
             Ok(one) => return Ok(is_object(one).into_iter().collect()),
             Err(why) => why,
         };
-        // Element 0 is the number of the others.
-        let Ok(Ok(PropertyValue::Unsigned(count))) = self.element(connection, call, Some(0)).await
-        else {
-            return Err(whole);
+        // Element 0 is the number of the others. A device that does not give that either has said why with the list.
+        let count = match self.element(connection, call, Some(0)).await {
+            Ok(Ok(PropertyValue::Unsigned(count))) => count,
+            Err(error @ (CallError::LinkFailed | CallError::WrongDevice)) => return Err(error),
+            _ => return Err(whole),
         };
         let count = u32::try_from(count).unwrap_or(u32::MAX);
         if count > MAX_OBJECTS {

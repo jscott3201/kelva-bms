@@ -5,6 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use bacnet_services::read_property::ReadPropertyRequest;
+use bacnet_types::enums::{ConfirmedServiceChoice, PropertyIdentifier};
 use kelva_bench_device::InMemoryLink;
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
@@ -16,7 +18,8 @@ use tokio::time::timeout;
 
 use crate::orders::{collecting, collecting_with, finished, release, write};
 use crate::support::{
-    Bench, Closing, INSTANCE, POLL, READ, SECOND, device_id, downs, person, point, samples, written,
+    Bench, Closing, INSTANCE, POLL, READ, SECOND, confirmed, device_id, downs, person, point,
+    samples, written,
 };
 
 /// Ends the receive side of the node's open port.
@@ -347,6 +350,45 @@ async fn on_several_threads_a_regular_read_under_way_when_the_receive_side_ends_
         }
     };
     timeout(60 * SECOND, rounds).await.unwrap();
+}
+
+/// The device refuses its whole list and gives the elements one by one. Where the link ends under one of them, that
+/// is why there is no inventory, and not what the device said before.
+#[tokio::test(start_paused = true)]
+async fn an_inventory_element_by_element_whose_link_ends_is_a_failed_link_and_no_refusal() {
+    // The first of these is the number of the others, and the last one is the last in the list.
+    for element in [0, 1, 6] {
+        for (end, reason) in ENDS {
+            let (bench, device) = Bench::with_device().await;
+            device.withhold_whole_list();
+            device.answer_after(SECOND / 5);
+            let inventory = tokio::spawn(ends_with(&bench, Operation::Inventory));
+            while asked_for_element(&bench.link) != Some(element) {
+                assert!(!inventory.is_finished());
+                bench.pass(SECOND / 20).await;
+            }
+            bench.end(end);
+            bench.settle().await;
+            assert!(inventory.is_finished(), "{element} {reason}");
+            let (error, _) = inventory.await.unwrap();
+            assert_eq!(error, Some(CallError::LinkFailed), "{element} {reason}");
+            let record = bench.exchanges().pop().unwrap();
+            let record = (record.operation, record.outcome);
+            let failed = (Operation::Inventory, Outcome::LinkFailed);
+            assert_eq!(record, failed, "{element} {reason}");
+        }
+    }
+}
+
+/// The element of the list of objects that the last request of the node is for.
+fn asked_for_element(link: &InMemoryLink) -> Option<u32> {
+    let (service, request) = confirmed(link.sent_by_node().pop()?)?;
+    if service != ConfirmedServiceChoice::READ_PROPERTY {
+        return None;
+    }
+    let asked = ReadPropertyRequest::decode(&request).unwrap();
+    let is_list = asked.property_identifier == PropertyIdentifier::OBJECT_LIST;
+    asked.property_array_index.filter(|_| is_list)
 }
 
 /// The write has reached the device by then, so nobody may say that it was not sent, and nobody sends it again.
