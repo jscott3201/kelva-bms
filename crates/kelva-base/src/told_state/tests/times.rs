@@ -215,6 +215,17 @@ fn a_bad_spell_within_the_ten_minutes_is_told_or_begins_them_again() -> Result<(
 }
 
 #[test]
+fn an_end_that_nobody_saw_has_the_time_of_the_first_look_and_not_that_of_the_state_of_now()
+-> Result<(), Failure> {
+    // Less bad from the first look on, and worse again than at that look when it is told.
+    let spells = [(0, Some(Slow)), (100, Some(Offline)), (200, Some(Online))];
+    let offline = (600, Tells(Offline, 0, 1));
+    case(Replaced, looks(&spells[..2], (0..1_500, 1), &[offline]))?;
+    let told = [(600, Tells(Offline, 0, 2)), (800, Tells(Online, 200, 0))];
+    case(Replaced, looks(&spells, (0..1_500, 1), &told))
+}
+
+#[test]
 fn while_the_state_is_not_known_nothing_is_told_and_both_times_begin_anew_after_it()
 -> Result<(), Failure> {
     // Within the first minute, and from the start on.
@@ -287,6 +298,20 @@ fn a_look_with_an_earlier_time_counts_as_made_at_the_time_of_the_call_before() -
             after(SECOND).expect(Tells(Offline, 20, 1)),
         ],
     )?;
+    // After looks that did not know the state.
+    case(
+        Online,
+        [
+            at_once().expect_nothing(),
+            after(30 * SECOND).expect_nothing(),
+            after(5 * SECOND)
+                .set(is(Offline))
+                .set(has_the_time_of(2))
+                .expect_nothing(),
+            after(54 * SECOND).expect_nothing(),
+            after(SECOND).expect(Tells(Offline, 30, 0)),
+        ],
+    )?;
     // The first one that shows something better, one in the ten minutes, and one that comes when they are over.
     case(
         Offline,
@@ -327,14 +352,17 @@ fn an_end_by_the_caller_is_told_at_once_whatever_the_thing_does() -> Result<(), 
         after(HOUR).expect_nothing(),
     ]);
     case(Online, rows)?;
-    // With the time of second 105, when the last look was at 110.
+    // With the time of second 105, when the last look was at 110. The next look has that of second 106.
     let mut rows = looks(&spells[..1], (0..111, 1), &[(60, Tells(Offline, 0, 0))]);
-    rows.push(
+    rows.extend([
         after(5 * SECOND)
             .set(ends)
             .set(has_the_time_of(6))
             .expect(Tells(Online, 110, 0)),
-    );
+        after(SECOND).set(has_the_time_of(6)).expect_nothing(),
+        after(53 * SECOND).expect_nothing(),
+        after(SECOND).expect(Tells(Offline, 110, 0)),
+    ]);
     case(Online, rows)
 }
 
