@@ -38,10 +38,11 @@
 //!
 //! What the rows say is known before that. Left are the store itself, somebody else who changes it while the node starts,
 //! more [open drafts](MOST_OPEN_OF_A_SERVICE) of the node file than there may be, a head that would be
-//! [too large](kelva_model::load::HEAVIEST_HEAD), and a part of a section under a
-//! [number above that of the head](revision::NotPublished::NamedLater). A start leaves one draft at most, a node file has 256
-//! points at most, and every revision is stored with its parts, so the last three come only of a store that somebody has
-//! changed. In all of these `--check` accepts the file, and the start is counted and then refused.
+//! [too large](kelva_model::load::HEAVIEST_HEAD), and a part that is named under a
+//! [number above that of the head](revision::NotPublished::NamedLater) or in a section that is
+//! [empty in the head](revision::Part::EmptySection). A start leaves one draft at most, a node file has 256 points at most,
+//! and every revision is stored with its parts, so the last four come only of a store that somebody has changed. In all of
+//! these `--check` accepts the file, and the start is counted and then refused.
 //!
 //! The design is the configuration and identity note, `docs/design/configuration-identity.md` (AIO-17), "The node settings
 //! file is kept small" and "How a running node takes a change".

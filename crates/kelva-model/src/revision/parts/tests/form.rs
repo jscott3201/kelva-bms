@@ -39,8 +39,8 @@ CREATE TABLE model_revision (
     let changes = "\
 CREATE TABLE model_revision_part (
     revision INTEGER NOT NULL CHECK (revision > 0),
-    section TEXT NOT NULL,
-    part TEXT NOT NULL,
+    section TEXT NOT NULL CHECK (octet_length(section) <= 32),
+    part TEXT NOT NULL CHECK (octet_length(part) <= 2),
     digest BLOB CHECK (length(digest) = 32)
 ) STRICT";
     let parts = "\

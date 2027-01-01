@@ -18,6 +18,17 @@ impl Hand {
         self.0.execute_batch(sql).unwrap();
     }
 
+    /// Does it to the table alone. The index by section, part and revision stays as it is.
+    pub(crate) fn does_beside_the_index(&self, sql: &str) {
+        let index = "FROM sqlite_schema WHERE name = 'model_revision_part_by_part'";
+        self.does(&format!(
+            "CREATE TEMP TABLE was AS SELECT * {index};
+             PRAGMA writable_schema = ON; DELETE {index}; PRAGMA writable_schema = RESET;
+             {sql};
+             PRAGMA writable_schema = ON; INSERT INTO sqlite_schema SELECT * FROM was; PRAGMA writable_schema = RESET;"
+        ));
+    }
+
     fn text(&self, sql: &str, of: impl rusqlite::Params) -> String {
         self.0.query_row(sql, of, |row| row.get(0)).unwrap()
     }

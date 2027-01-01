@@ -107,14 +107,17 @@ fn a_part_under_an_old_number_of_an_empty_section_refuses_the_publish() {
     for number in [1, 4] {
         let mut site = site();
         let text = r#"{"setting":{"site":{"value":"UTC"}}}"#;
+        let before = read(&mut site.writer, 4);
         let hand = Hand::of(&site.folder);
         hand.names(number, "settings", "_", Some(text));
+        let stored = everything(&site.folder);
         let next = publish_on(&mut site.writer, Some(4), &[]);
-        let part = Part::Section(Section::Settings);
+        let part = Part::EmptySection(Section::Settings);
         let altered = Unreadable::Altered { revision: 4, part };
         assert_eq!(next, refused(altered.into()));
+        assert_eq!(everything(&site.folder), stored);
         // Somebody who reads the head is told only when it says something else of what it has changed.
-        assert_eq!(read(&mut site.writer, 4).is_ok(), number == 1);
+        assert_eq!(read(&mut site.writer, 4) == before, number == 1);
     }
 }
 

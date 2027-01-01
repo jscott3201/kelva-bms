@@ -1,5 +1,7 @@
 //! Every kind of damage, and everybody who reads.
 
+use rusqlite::{Connection, ErrorCode};
+
 use super::*;
 use crate::revision::{head, last_changes, read_record};
 use crate::rows::{HeadNotRead, HeadRows, RowId, Rows};
@@ -223,30 +225,47 @@ fn a_list_with_an_empty_part_or_with_a_name_that_no_part_can_have_is_an_error() 
     };
     let empty = with(4, "zz", "{}");
     let fan = r#"{"point":{"AHU-1":{"name":"Fan"}}}"#;
-    let names = ["", "3", "3kk", "3K", "u1", "__", "81 ", "é"];
+    let names = ["", "3", "3K", "u1", "__", "é"];
     let bad = names.map(|name| with(4, name, fan));
     let old = with(1, "u1", fan);
-    let long = |hand: &Hand| {
-        hand.names(4, "drivers", &"z".repeat(1_000_000), Some(fan));
-        hand.fits(4);
-    };
     let no_text = |hand: &Hand| {
         hand.names(4, "drivers", "zz", Some(fan));
         hand.does("UPDATE model_revision_part SET part = CAST(x'ff' AS TEXT) WHERE part = 'zz'");
     };
     let mut cases: Vec<Case<'_>> = vec![
         ("an empty part", &empty, part, &[1, 2, 3]),
-        ("a long name", &long, part, &[]),
         ("bytes that are no text", &no_text, part, &[1, 2, 3]),
         ("a name of an old revision", &old, part, &[]),
     ];
     let bad = names.iter().zip(&bad);
-    // Nobody goes on from one that is too long, so it is in the way of the older ones too.
-    cases.extend(bad.map(|(name, does)| {
-        let still: &[u64] = if name.len() > 2 { &[] } else { &[1, 2, 3] };
-        (*name, does as &dyn Fn(&Hand), part, still)
-    }));
+    cases.extend(bad.map(|(name, does)| (*name, does as &dyn Fn(&Hand), part, &[1, 2, 3][..])));
     hold(&cases);
+}
+
+/// The table refuses it. Once it is there, also in the index alone, it is in the way of every look-up, whatever its number is.
+#[test]
+fn a_name_that_is_longer_than_any_gets_into_no_store_and_is_an_error_of_every_revision() {
+    let long = "s".repeat(33);
+    for (section, part) in [("drivers", "zzz"), ("drivers", "z\0z"), (&*long, "_")] {
+        for number in [2, 4, 5] {
+            let site = site();
+            let node = Connection::open(site.folder.file()).unwrap();
+            let puts = "INSERT INTO model_revision_part VALUES (?, ?, ?, NULL)";
+            let refused = node.execute(puts, (number, section, part)).unwrap_err();
+            let code = refused.sqlite_error_code();
+            assert_eq!(code, Some(ErrorCode::ConstraintViolation), "{refused}");
+            let in_both = |hand: &Hand| hand.names(number as u64, section, part, None);
+            let in_the_index = |hand: &Hand| {
+                in_both(hand);
+                let goes = "DELETE FROM model_revision_part WHERE octet_length(section) > 32 OR octet_length(part) > 2";
+                hand.does_beside_the_index(goes);
+            };
+            hold(&[
+                (part, &in_both, Part::Record, &[]),
+                ("in the index", &in_the_index, Part::Record, &[]),
+            ]);
+        }
+    }
 }
 
 /// Nobody can say which row it is, so the revision alone is named.

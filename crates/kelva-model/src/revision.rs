@@ -30,10 +30,12 @@
 //! The order of the looks is always the same, and the error is that of the first one that fails:
 //!
 //! 1. The row of the revision against its `record_digest`. Whoever reads only the [record](RevisionRecord) ends here.
-//! 2. The list of the parts of each section that is read against the digest of the section: [`Part::Section`].
-//! 3. What is stored under the number of the revision against its `changed_parts`. Nobody can say which row it is when they
+//! 2. Whether any row of `model_revision_part` has a longer name than there can be, whatever its number: [`Part::Record`].
+//!    So nobody takes one into memory.
+//! 3. The list of the parts of each section that is read against the digest of the section: [`Part::Section`].
+//! 4. What is stored under the number of the revision against its `changed_parts`. Nobody can say which row it is when they
 //!    do not fit, so the error names the revision alone: [`Part::Record`].
-//! 4. The text of each part against its digest: [`Part::OfSection`]. Nobody checks yet whether each key in it belongs to the
+//! 5. The text of each part against its digest: [`Part::OfSection`]. Nobody checks yet whether each key in it belongs to the
 //!    part, and whether there is a row of each record (AIO-1414). No node writes such a part.
 //!
 //! So a part that is missing is never read as a shorter section, and a row that somebody has removed brings no older one
@@ -57,9 +59,11 @@
 //! these tables is ever written over, and no draft can repair it: a [plan](crate::plan) and a publish read every section of
 //! the head and refuse, also when they would bring another one for the section that is damaged.
 //!
-//! The same is so when a part is named under a number above that of the head. Every reader of the head is right then, because
-//! nobody reads such a row. But the revision that gets this number would take it for its own, so there is no next one:
-//! [`NotPublished::NamedLater`].
+//! In two cases every reader of the head is right, because nobody reads the row, and still there is no next revision, which
+//! would take it for its own. Then the head can be used, and only a change needs the restore:
+//!
+//! - A part is named under a number above that of the head: [`NotPublished::NamedLater`].
+//! - One is named under an older number in a section that is empty in the head: [`Part::EmptySection`].
 //!
 //! # Outside of a transaction
 //!
@@ -547,10 +551,14 @@ pub enum Part {
     Row,
     /// That it is the last one: SQLite has not kept its number as the highest. A later one may be gone.
     Last,
-    /// Who published it, when, why, what checked it, the list of its section digests, or which parts it changed.
+    /// Who published it, when, why, what checked it, the list of its section digests, or which parts it changed. Or somebody
+    /// has put a name into the store that is longer than any.
     Record,
     /// Which parts it has in this section.
     Section(Section),
+    /// That it has nothing in this section: a part is named there. Whoever reads the revision does not look for one, so only
+    /// what the next revision is made from is refused.
+    EmptySection(Section),
     /// What it says in this part of this section: that is missing or altered, or it has something else in it than rows.
     OfSection(Section, PartName),
 }
@@ -639,6 +647,11 @@ impl fmt::Display for Unreadable {
                     Part::Section(section) => {
                         write!(f, "its section {} is altered", section.name())
                     }
+                    Part::EmptySection(section) => write!(
+                        f,
+                        "its section {} is empty, and the store has a part for it",
+                        section.name()
+                    ),
                     Part::OfSection(section, part) => write!(
                         f,
                         "the part {part} of its section {} is missing or altered",

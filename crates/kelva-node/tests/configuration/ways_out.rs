@@ -25,7 +25,7 @@ use crate::fixture::{Folder, RULE, STATUS, accepted, edit, good, id};
 use crate::made_up_zones::{LATER, MadeUpZones};
 use crate::no_head::{
     AGAIN, BACK_IN_PLACE, FORMER_FILE, IF_IT_COMES_BACK, LET_IT_WRITE, MAKE_ROOM, NAME_A_ZONE,
-    NO_START_GETS_OUT, OF_ANOTHER_NODE, OF_ANOTHER_PROGRAM, renamed, says,
+    NO_MORE_CHANGES, NO_START_GETS_OUT, OF_ANOTHER_NODE, OF_ANOTHER_PROGRAM, renamed, says,
 };
 use crate::node_user;
 use crate::site_store::SiteStore;
@@ -344,6 +344,45 @@ async fn what_no_start_can_publish_needs_the_former_file_and_the_node_runs_with_
     }
 }
 
+/// Above the head, and under an older number in a section that is empty in the head. Only the next revision would take it.
+#[tokio::test]
+async fn a_part_that_only_the_next_revision_would_take_leaves_the_former_file_and_a_new_store() {
+    let (old, new) = (accepted(&good()), renamed());
+    let puts = |number: u32, section: &str| {
+        let row = format!("({number}, '{section}', '_', zeroblob(32))");
+        format!("INSERT INTO model_revision_part VALUES {row}")
+    };
+    for (does, says_what) in [
+        (
+            puts(3, "access"),
+            "nothing is published: the node store has the part _ of the section access under ",
+        ),
+        (
+            puts(1, "access"),
+            "the site revision 2 is not as it was published: its section access is empty",
+        ),
+    ] {
+        let mut starts = Starts::after(&new).await;
+        starts.start(&old).await.unwrap().unwrap();
+        starts.by_hand(&does);
+        for _ in 0..2 {
+            let refused = starts.start(&new).await.unwrap_err();
+            says(
+                &refused,
+                &format!("{NOT_PUBLISHED}{says_what}"),
+                NO_MORE_CHANGES,
+            );
+        }
+        assert_eq!(starts.start(&old).await.unwrap(), None);
+        assert_eq!(starts.count(), ["2", "0"]);
+        // No file has ever run with this one.
+        let mut starts = Starts::new();
+        starts.by_hand(&does);
+        let refused = starts.start(&new).await.unwrap_err();
+        says(&refused, NOT_PUBLISHED, NO_MORE_CHANGES);
+    }
+}
+
 #[tokio::test]
 async fn what_every_start_meets_again_is_told_so_and_a_copy_is_the_last_thing_named() {
     let (old, new) = (accepted(&good()), renamed());
@@ -362,18 +401,6 @@ async fn what_every_start_meets_again_is_told_so_and_a_copy_is_the_last_thing_na
                 .contains("the last entry of the node journal")
         );
     }
-
-    // The node runs with the former file, but nothing can be published in this store ever again.
-    let mut starts = Starts::after(&old).await;
-    starts.by_hand("INSERT INTO model_revision_part VALUES (2, 'access', '_', NULL)");
-    let what = "nothing is published: the node store has the part _ of the section access under ";
-    let begins = format!("{NOT_PUBLISHED}{what}");
-    for _ in 0..2 {
-        let refused = starts.start(&new).await.unwrap_err();
-        says(&refused, &begins, NO_START_GETS_OUT);
-    }
-    assert_eq!(starts.start(&old).await.unwrap(), None);
-    assert_eq!(starts.count(), ["1", "0"]);
 
     let mut starts = Starts::after(&old).await;
     let another = "ALTER TABLE model_draft ADD COLUMN more INTEGER";

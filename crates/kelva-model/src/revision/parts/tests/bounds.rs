@@ -18,58 +18,13 @@ fn altered<T>(part: Part) -> Result<T, Unreadable> {
 
 const OF_DRIVERS: Part = Part::Section(Section::Drivers);
 
-/// Under a number above that of the head, under its own and under an older one, for a part that is there and an emptied one.
-#[test]
-fn a_name_that_is_too_long_by_one_byte_is_an_error_wherever_somebody_looks_at_it() {
-    let longest = Section::ALL.map(Section::name);
-    let longest = longest.into_iter().max_by_key(|name| name.len()).unwrap();
-    assert!(longest.len() < 32);
-    for (number, text) in [5, HEAD, 2]
-        .into_iter()
-        .flat_map(|number| [(number, None), (number, Some(r#"{"point":{"AHU-1":{}}}"#))])
-    {
-        let after = |section: &str, part: &str| {
-            let mut site = site();
-            Hand::of(&site.folder).names(number, section, part, text);
-            let head = read(&mut site.writer, HEAD).map(drop);
-            let next = publish_on(&mut site.writer, Some(HEAD), &[]).map(drop);
-            (head, next)
-        };
-        let refuses = |why: NotPublished| Err(ChangeError::NotStored(why));
-        for part in ["00 ", "zzz"] {
-            let (head, next) = after("drivers", part);
-            assert_eq!(head, altered(OF_DRIVERS), "{number} {part}");
-            assert_eq!(next, refuses(head.unwrap_err().into()));
-        }
-        for section in [format!("{longest}s"), "s".repeat(33)] {
-            let (head, next) = after(&section, "_");
-            let (revision, part) = (number, None);
-            let expected = match number {
-                5 => (Ok(()), refuses(NotPublished::NamedLater { revision, part })),
-                HEAD => {
-                    let altered = altered::<()>(Part::Record);
-                    (altered.clone(), refuses(altered.unwrap_err().into()))
-                }
-                // It is in no section of any revision, and nobody looks at it.
-                _ => (Ok(()), Ok(())),
-            };
-            assert_eq!((head, next), expected, "{number} {section}");
-        }
-    }
-}
-
-/// Only whoever walks through the names has a long one in memory: SQLite reads the entry of the index once to compare it.
-/// Nobody else has any of a value that is too long.
+/// The names are asked for once, and nobody who finds a row by its revision takes one that only the table has.
 ///
-/// The limit is for the whole process, and nobody can raise it again. Each test has a process of its own.
+/// SQLite gets less memory than the value has. The limit is for the whole process, and nobody can raise it again. Each test
+/// has a process of its own.
 #[test]
 fn a_value_of_any_length_in_a_row_is_not_taken_out_of_the_store() {
     const LONG: usize = 8_000_000;
-    let after = |does: &str| {
-        let site = site();
-        Hand::of(&site.folder).does(does);
-        site
-    };
     let (name, digest) = (
         format!("hex(zeroblob({LONG} / 2))"),
         format!("zeroblob({LONG})"),
@@ -79,26 +34,33 @@ fn a_value_of_any_length_in_a_row_is_not_taken_out_of_the_store() {
         ("'drivers'", &*name, "NULL"),
         ("'drivers'", "'_'", &*digest),
     ];
-    let mut sites = rows.map(|(section, part, digest)| {
-        after(&format!(
-            "INSERT INTO model_revision_part VALUES (5, {section}, {part}, {digest})"
-        ))
-    });
-    let mut old = after(&format!(
-        "UPDATE model_revision_part SET digest = {digest} WHERE revision = 1 AND section = 'drivers'"
-    ));
-    let limit = |most: usize| {
-        let other = Connection::open_in_memory().unwrap();
-        let sets = format!("PRAGMA hard_heap_limit = {most}");
-        let set: i64 = other.query_row(&sets, [], |row| row.get(0)).unwrap();
-        assert_eq!(set as usize, most);
+    let after = |does: &dyn Fn(&Hand)| {
+        let site = site();
+        does(&Hand::of(&site.folder));
+        site
     };
-    limit(LONG * 7 / 4);
-    let walked = read(&mut sites[1].writer, HEAD).map(drop);
-    assert_eq!(walked, altered(OF_DRIVERS));
-    limit(LONG * 3 / 4);
+    let puts = rows.map(|(section, part, digest)| {
+        format!("INSERT INTO model_revision_part VALUES (5, {section}, {part}, {digest})")
+    });
+    let named = [&puts[0], &puts[1]].map(|puts| after(&|hand| hand.does(puts)));
+    let sites = puts.map(|puts| after(&|hand| hand.does_beside_the_index(&puts)));
+    let mut old = after(&|hand| {
+        hand.does(&format!(
+            "UPDATE model_revision_part SET digest = {digest} WHERE revision = 1 AND section = 'drivers'"
+        ));
+    });
+    let other = Connection::open_in_memory().unwrap();
+    let limit = format!("PRAGMA hard_heap_limit = {}", LONG * 3 / 4);
+    let set: i64 = other.query_row(&limit, [], |row| row.get(0)).unwrap();
+    assert_eq!(set as usize, LONG * 3 / 4);
+    for mut site in named {
+        assert_eq!(
+            read(&mut site.writer, HEAD).map(drop),
+            altered(Part::Record)
+        );
+    }
     let digests = |moment: &Transaction<'_>| read_record(moment, HEAD).map(|it| it.digests);
-    for (site, row) in sites.iter_mut().zip(rows) {
+    for (mut site, row) in sites.into_iter().zip(rows) {
         let looks = site.writer.read(|moment| {
             let (revision, part) = (5, Part::Record);
             let next = Digests {

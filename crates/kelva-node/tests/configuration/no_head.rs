@@ -33,7 +33,12 @@ pub const OF_ANOTHER_NODE: &str = "Start the version of the node that has writte
 pub const OF_ANOTHER_PROGRAM: &str = "Look first at `path` in `[store]` of the node file. ";
 pub const NAME_A_ZONE: &str = "Name the time zone of the site in the node file, as `time_zone` in `[site]`, and start the node again. ";
 pub const NO_START_GETS_OUT: &str = "Starting the node again does not help: ";
-const WAYS_OUT: [&str; 10] = [
+pub const NO_MORE_CHANGES: &str = "If the change takes a point of the allow list or a level away, leave the node stopped and go on with the \
+     copy. If no node has ever run with this store, name a new one as `path` in `[store]`. If nobody has the node file any \
+     more with which the node ran last, take back what was changed in it since. If the node ran last in another version, \
+     start that one. Put back the node file with which the node ran last. With it the node runs as before, but nothing of \
+     the site can be changed in this store any more. Before something has to be changed: ";
+const WAYS_OUT: [&str; 11] = [
     AGAIN,
     MAKE_ROOM,
     LET_IT_WRITE,
@@ -44,13 +49,15 @@ const WAYS_OUT: [&str; 10] = [
     OF_ANOTHER_PROGRAM,
     NAME_A_ZONE,
     NO_START_GETS_OUT,
+    NO_MORE_CHANGES,
 ];
 /// The last thing that these name. The values on the equipment come before the copy, which does not know of them.
-const WITH_A_COPY: [&str; 4] = [
+const WITH_A_COPY: [&str; 5] = [
     BACK_IN_PLACE,
     IF_IT_COMES_BACK,
     OF_ANOTHER_NODE,
     NO_START_GETS_OUT,
+    NO_MORE_CHANGES,
 ];
 const THE_COPY: &str = "look first for the values that the node has on the equipment, and release them on the device. Then put back a \
      copy of the store. Everything since that copy is lost then, also the record of those values. The guide has the steps, \

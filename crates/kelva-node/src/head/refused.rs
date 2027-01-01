@@ -16,7 +16,7 @@ use kelva_model::draft::filling::NotFilled;
 use kelva_model::draft::{Bound, DraftRefused, NotAChange};
 use kelva_model::plan::PlanRefused;
 use kelva_model::publish::{NotAPublisher, Refused};
-use kelva_model::revision::{NotPublished, Unreadable};
+use kelva_model::revision::{NotPublished, Part, Unreadable};
 use kelva_model::rows::HeadNotRead;
 
 use super::asking::ZoneStays;
@@ -65,6 +65,15 @@ const OF_ANOTHER_NODE: &str = or_a_copy!(
     "Start the version of the node that has written the store. Only if none has, somebody has changed it: "
 );
 const NO_START_GETS_OUT: &str = or_a_copy!("Starting the node again does not help: ");
+/// The former file first, because the building has its node again with it at once. Before it come the cases in which it is the
+/// wrong one: it gives back an authority that the change takes away, or there is none.
+const NO_MORE_CHANGES: &str = or_a_copy!(
+    "If the change takes a point of the allow list or a level away, leave the node stopped and go on with the copy. If no \
+     node has ever run with this store, name a new one as `path` in `[store]`. If nobody has the node file any more with \
+     which the node ran last, take back what was changed in it since. If the node ran last in another version, start that \
+     one. Put back the node file with which the node ran last. With it the node runs as before, but nothing of the site can \
+     be changed in this store any more. Before something has to be changed: "
+);
 
 /// Why a start does not make the head say what the node file does, and so does not run the node.
 ///
@@ -242,6 +251,11 @@ fn of_the_head(why: &HeadNotRead) -> &'static str {
 fn of_a_revision(why: &Unreadable) -> &'static str {
     match why {
         Unreadable::Store(why) => of_the_store(why),
+        // The head was read, and nobody looks there for that.
+        Unreadable::Altered {
+            part: Part::EmptySection(_),
+            ..
+        } => NO_MORE_CHANGES,
         Unreadable::NeverPublished(_) | Unreadable::Altered { .. } => IF_IT_COMES_BACK,
     }
 }
@@ -320,9 +334,7 @@ fn of_the_publication(why: &Refused) -> &'static str {
             | NotPublished::OtherContent(..),
         )
         | Refused::WhichNodeFile => FORMER_FILE,
-        // The former file has nothing to publish, so the node would run with it. But nothing could be published ever again,
-        // and nobody would be told.
-        Refused::Revision(NotPublished::NamedLater { .. }) => NO_START_GETS_OUT,
+        Refused::Revision(NotPublished::NamedLater { .. }) => NO_MORE_CHANGES,
         Refused::Plan(PlanRefused::Draft(why)) | Refused::Draft(why) => of_a_draft(why),
         Refused::Plan(PlanRefused::Unreadable(why))
         | Refused::Revision(NotPublished::Unreadable(why)) => of_a_revision(why),

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use kelva_base::digest::Digest;
 use kelva_base::store::Shape;
-use rusqlite::types::{Type, ValueRef};
+use rusqlite::types::ValueRef;
 use rusqlite::{OptionalExtension, Row, Statement, Transaction};
 
 use super::row::{altered, unreadable};
@@ -41,8 +41,8 @@ pub(super) const CHANGES: Shape = Shape {
     table: "\
 CREATE TABLE model_revision_part (
     revision INTEGER NOT NULL CHECK (revision > 0),
-    section TEXT NOT NULL,
-    part TEXT NOT NULL,
+    section TEXT NOT NULL CHECK (octet_length(section) <= 32),
+    part TEXT NOT NULL CHECK (octet_length(part) <= 2),
     digest BLOB CHECK (length(digest) = 32)
 ) STRICT",
     indexes: &[
@@ -64,11 +64,11 @@ CREATE TABLE model_revision_part (
 /// The most bytes that the parts of one section have together when it is read.
 const MOST_TEXT: usize = 128 * 1024 * 1024;
 
-/// What a row says that it changed. Of a name or a digest with more bytes than any has, it gives one that is none: the row
-/// can have any length, and SQLite knows that of a value without reading it.
+/// What a row says that it changed, for whoever finds it by its revision and so reads the table. Of a name or a digest with
+/// more bytes than any has, it gives one that is none: SQLite knows the length of a value without reading it.
 ///
-/// This does not keep a long name out of the memory of SQLite itself. Whoever looks a name up through the index compares it
-/// with others there, and SQLite reads each of those whole, one at a time.
+/// [`expect_no_long_name`] is no help there. It asks the index by section, part and revision, and in an altered store the
+/// table can have a long name that this index does not have.
 const SHORT: &str = "\
 iif(octet_length(section) > 32, '', section), iif(octet_length(part) > 2, '', part), iif(octet_length(digest) > 32, x'', digest)";
 
@@ -112,6 +112,7 @@ impl<'a> Lists<'a> {
         of: &'a Digests,
         lists: impl Iterator<Item = Result<(Section, PartList), Unreadable>>,
     ) -> Result<Self, Unreadable> {
+        expect_no_long_name(moment, of)?;
         let lists = lists.collect::<Result<_, _>>()?;
         expect_its_changes(moment, of)?;
         Ok(Self { of, lists })
@@ -194,25 +195,34 @@ impl<'a> Lists<'a> {
     }
 }
 
+/// Refuses when a row has a longer name than there can be, whatever its number is. Each look-up that meets such a name in the
+/// index loads it to compare it, so this is asked once before them. It loads none, and it asks the index that they go
+/// through: in an altered store that one can have a name that the table does not have.
+fn expect_no_long_name(moment: &Transaction<'_>, of: &Digests) -> Result<(), Unreadable> {
+    let sql = "\
+SELECT EXISTS (
+    SELECT 1 FROM model_revision_part INDEXED BY model_revision_part_by_part
+    WHERE octet_length(section) > 32 OR octet_length(part) > 2
+)";
+    let has_one: bool = moment.query_row(sql, [], |row| row.get(0))?;
+    // It can be in the way of any revision, so nothing else of this one is named.
+    (!has_one)
+        .then_some(())
+        .ok_or_else(|| altered(of.revision as i64, Part::Record))
+}
+
 /// The parts that `section` has in the revision with these digests: for each name its newest row up to that revision, when
 /// there is one and it has a digest.
 ///
 /// It goes from one name to the next and looks each one up, so it takes as long for an old site as for a new one. It does so
 /// whatever the names are and whether they count for this revision, so it ends when there is one more than there can be.
-/// A name that is too long is the last one too, because nobody can go on from it without reading it.
 fn list(moment: &Transaction<'_>, of: &Digests, section: Section) -> Result<PartList, Unreadable> {
     let sql = "\
 WITH RECURSIVE named (part) AS (
-    SELECT (
-        SELECT iif(octet_length(part) > 2, x'', part) FROM model_revision_part WHERE section = ?1
-        ORDER BY part LIMIT 1
-    )
+    SELECT min(part) FROM model_revision_part WHERE section = ?1
     UNION ALL
-    SELECT (
-        SELECT iif(octet_length(part) > 2, x'', part) FROM model_revision_part WHERE section = ?1 AND part > named.part
-        ORDER BY part LIMIT 1
-    )
-    FROM named WHERE typeof(named.part) = 'text' LIMIT ?3
+    SELECT (SELECT min(part) FROM model_revision_part WHERE section = ?1 AND part > named.part)
+    FROM named WHERE named.part IS NOT NULL LIMIT ?3
 )
 SELECT named.part, iif(octet_length(newest.digest) > 32, x'', newest.digest)
 FROM named LEFT JOIN model_revision_part AS newest ON newest.rowid = (
@@ -220,20 +230,26 @@ FROM named LEFT JOIN model_revision_part AS newest ON newest.rowid = (
     ORDER BY revision DESC LIMIT 1
 )
 WHERE named.part IS NOT NULL";
-    let (number, part) = (of.revision as i64, Part::Section(section));
+    // Only who reads for the next revision looks for the parts of an empty section.
+    let is_empty = of.cite(section).section_digest == PartList::default().digest();
+    let part = if is_empty {
+        Part::EmptySection(section)
+    } else {
+        Part::Section(section)
+    };
+    let number = of.revision as i64;
     let mut find = moment.prepare(sql)?;
     let mut read = || {
         let mut rows = find.query((section.name(), number, MOST_PARTS as i64 + 1))?;
         let (mut names, mut list) = (0, Vec::new());
         while let Some(row) = rows.next()? {
             names += 1;
-            let name = row.get_ref(0)?;
-            if names > MOST_PARTS || name.data_type() != Type::Text {
+            if names > MOST_PARTS {
                 return Ok(None);
             }
-            // One that the revision does not have or has emptied can have any other name.
+            // One that the revision does not have or has emptied can have any name.
             let Some(digest) = row.get(1)? else { continue };
-            let Some(name) = part_in(name) else {
+            let Some(name) = part_in(row.get_ref(0)?) else {
                 return Ok(None);
             };
             list.push((name, Digest::from_bytes(digest)));
