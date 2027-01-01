@@ -185,6 +185,13 @@ use writing::Writer;
 
 use crate::contract::{Driver, DriverTask};
 
+/// The commit of the BACnet stack that the driver is built with, as 40 hexadecimal digits.
+///
+/// A site revision names it among the pins of the build that checked it. The stack does not say its own
+/// commit, so it stands here, and `scripts/check-pins.sh` refuses any other than that of the root
+/// `Cargo.toml`.
+pub const STACK_COMMIT: &str = "f0c4b43f240f03d6cdceb0195a1e10891877ca37";
+
 /// Starts the driver on a BACnet/IP port. It returns at once: the port opens in the driver's task,
 /// and the health of the network tells whether it did.
 ///

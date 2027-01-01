@@ -76,7 +76,8 @@ consumes them at a pinned commit and never copies their code.
   crates.io version. Never a branch.
 - **rusty-bacnet:** one commit on its `dev` branch, never the branch itself, until its next stable
   release, which Kelva then takes (owner, 2026-12-19). Every BACnet crate names the same commit in
-  the root `Cargo.toml`. `scripts/check-pins.sh` enforces that and refuses a crates.io version, so
+  the root `Cargo.toml`, and so does `STACK_COMMIT` in `crates/kelva-drivers/src/bacnet.rs`, which a site
+  revision takes it from. `scripts/check-pins.sh` enforces both and refuses a crates.io version, so
   the change to the release changes the script too. Before you move the pin, check that the new
   commit's own CI is green: no check here does.
 - A pin advances only under an issue that says so. Advancing the library or the engine is a
