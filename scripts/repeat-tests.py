@@ -71,6 +71,15 @@ def cores() -> int:
     return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
 
 
+def wall_ahead() -> float:
+    """How far the wall clock is ahead of the steady one, in seconds. On a busy machine the two readings can be far
+    apart, and then it reads again."""
+    while True:
+        before, wall, after = time.monotonic(), time.time(), time.monotonic()
+        if after - before < UNSURE / 10:
+            return wall - after
+
+
 def start(command: list[str], output: IO | int | None = None) -> subprocess.Popen:
     """A command as the leader of a process group, so that whatever it starts for a build ends with it."""
     return subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=output, process_group=0)
@@ -158,7 +167,7 @@ def repeated(filterset: str, minutes: float, runs: int | None) -> tuple[bool, li
     )
     # A report of an earlier run is none of this one.
     REPORT.unlink(missing_ok=True)
-    began, began_at, stopped_at = time.monotonic(), time.time(), math.inf
+    began, ahead, stopped_at = time.monotonic(), wall_ahead(), math.inf
     until = began + minutes * 60
     # Without a count nextest has an end of its own behind the one that this gives it.
     rounds = f"--stress-count={runs}" if runs else f"--stress-duration={math.ceil(minutes * 60) + SPARE}s"
@@ -171,9 +180,10 @@ def repeated(filterset: str, minutes: float, runs: int | None) -> tuple[bool, li
             busy_ones.append(busy(run.pid, until + SPARE))
         wait_for(run, until)
         if run.poll() is None:
-            # The earlier of two readings. When somebody sets the clock meanwhile, a result can be left out, and none
-            # is wrong.
-            stopped_at = min(time.time(), began_at + time.monotonic() - began)
+            stopped_at = time.time()
+            # nextest's times are those of the wall clock. When somebody sets it, they do not say what the stop ended.
+            if abs(wall_ahead() - ahead) > UNSURE:
+                raise NoResult("the clock was set during the run")
     finally:
         end(run)
         for one in busy_ones:
@@ -462,6 +472,7 @@ def self_test() -> None:
             *arguments: str,
             send: tuple[signal.Signals, ...] = (),
             group: bool = False,
+            modules: str = "",
             matches: str = "matches",
             **plan: object,
         ) -> None:
@@ -478,7 +489,8 @@ def self_test() -> None:
             command = [sys.executable, str(tree / "scripts" / Path(__file__).name), "all()", *arguments]
             pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
             alone = 0 if group else -1
-            with subprocess.Popen(command, env=environment, process_group=alone, **pipes) as process:
+            patched = environment | {"PYTHONPATH": modules}
+            with subprocess.Popen(command, env=patched, process_group=alone, **pipes) as process:
                 running = time.monotonic() + 30
                 while send and not (programs / str(whole["hangs"])).exists() and time.monotonic() < running:
                     time.sleep(0.02)
@@ -515,6 +527,13 @@ def self_test() -> None:
         run("the_time_is_over", (0, "1 test run cut off"), "--minutes", "0.05", **stopped)
         expect("a_time_alone_asks_for_no_count", json.loads((programs / "run").read_text())[4], "--stress-duration=63s")
         no = "There is no result."
+        # Python runs this at its start: the wall clock jumps when a program is two seconds old.
+        (tree / "sitecustomize.py").write_text(
+            "import time\nreal, old = time.time, time.monotonic() + 2\n"
+            "time.time = lambda: real() + 6 * (time.monotonic() > old)\n"
+        )
+        clock_set = (1, f"FAIL: the clock was set during the run. {no}")
+        run("a_clock_that_is_set_forward", clock_set, "--minutes", "0.05", modules=str(tree), **stopped)
         run("a_filter_that_matches_no_test", (1, f"the filter matches no test. {no}"), matches="mismatch")
         run("a_filter_that_nextest_cannot_read", (1, f"cannot read the filter. {no}"), list=94)
         run("a_build_that_fails", (1, f"the build failed. {no}"), list=101)
