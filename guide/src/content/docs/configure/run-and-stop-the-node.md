@@ -247,8 +247,8 @@ hung or failed during the stop, or when the thread that runs the rules hung.
 A point can hold a value at one of the node's priorities that the node has no record of. The node never releases such a
 value, and `claims_left` does not count it. The node ends with 0 all the same.
 
-It can be a value of the node itself, for example after the store was replaced, or when the device changed the number
-that it was sent.
+Such a value can be the node's own. It happens, for example, after the store was replaced or when the device changed the
+number it was sent.
 
 **What this changes in the building:** when you release such a value, the equipment follows the next priority that has a
 value.
@@ -256,12 +256,11 @@ value.
 1. Look in the log of this run for the lines `a slot of the node holds a value without a claim`. Each one names the `point`,
    the `level` and the `slot`.
 2. Find out who wrote the value.
-3. Note the value that the device holds at that priority.
+3. Note the value that the device holds at the priority in `slot`.
 4. Release it on the device at that priority, if nobody needs it. To undo this, write that value there again.
 
-No such line does not mean that there is no such value. The node reads the priorities of a point that it holds no value
-on only after a start, after it lost the device, or for a command. To be sure, look on the device at each point of the
-`allow_list`.
+No such line does not mean that there is no such value. The node reads the priorities of a point where it holds no value
+only after a start, a lost device or a command. To be sure, look on the device at each point of the `allow_list`.
 
 ### How long a stop takes
 
@@ -515,7 +514,7 @@ part of the node itself.
 | `the runtime of the services does nothing any more, so the API answers nobody` | Every thread that the API could run on has hung for `silent_s` seconds. The node goes on with its automation, and [a restart brings the API back](#when-the-api-no-longer-answers). The line comes once. |
 | `the runtime of the services goes on, and the API can answer again` | One of these threads is free again. |
 | `the runtime of the services does everything late` | The API had too much to do for `late_s` seconds in a row. It may still answer, but slowly. If it ends meanwhile, the node starts no other one before this is over. The line comes once, and again only when the API was in time in between. Send it fewer requests at a time. If nobody sends many, report the line. |
-| `a part ended without being asked` | A part failed: `cause` says why, and `before` is the state that the part had. When the line goes on with `and the node cannot go on without it`, the node [ends itself](#when-the-node-ends-itself). When it goes on with `and the node stops`, the node stops with exit code 1. Look at [`claims_left`](#what-is-left-after-a-stop), as after every stop. |
+| `a part ended without being asked` | A part failed: `cause` says why, and `before` is the state that the part had. When the line goes on with `and the node cannot go on without it`, the node [ends itself](#when-the-node-ends-itself). When it goes on with `and the node stops`, the node stops with exit code 1: look at [`claims_left`](#what-is-left-after-a-stop), as after every stop. |
 | `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. With `part=core_runtime`, or with `also_silent="core_runtime"` beside another part, not only one part hung: nothing went on any more that reads the equipment and commands it. `core_runtime_answers=false` says the same of the last second, and `service_runtime_answers=false` says it of the API. `core_runtime_late_ms` and `service_runtime_late_ms` are how many milliseconds late each of the two was with what it does once a second. |
 | `the stop does not come to its end` | A stop took longer than `limit_s` seconds. The node ends itself with 3. `part` is the part that was being stopped. The other fields say the same as in the line `the node cannot go on without a part that failed`, one row up. |
 | `nobody watches the parts of the node any more` | What looks for parts that hang has failed. The node [ends itself](#when-the-node-ends-itself) with 3. |
