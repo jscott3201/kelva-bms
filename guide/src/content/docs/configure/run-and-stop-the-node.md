@@ -1,6 +1,6 @@
 ---
 title: Run the node and stop it
-description: Start the node from its configuration file, see that it works, and stop it without leaving a value on the equipment.
+description: Start the node from its configuration file, see that it works, stop it, and check what it left on the equipment.
 ---
 
 You run the node from its configuration file. When you stop it, it first releases every value that it holds on the
