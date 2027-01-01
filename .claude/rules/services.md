@@ -31,7 +31,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
   command mismatch, no data.
 - Controller alarms are polled; notifications are only a hint. Acknowledging on a controller is off
   by default. A controller's recipient lists change only by the alarm recipient entry device action
-  (v0.7 Diagnose): the node's own entry, one list element at a time, never the whole list.
+  (v0.7.2 Toolbox): the node's own entry, one list element at a time, never the whole list.
 - Alarms never command equipment. Agents may not acknowledge or shelve alarms.
 - Shelving needs a reason and an end time (default 8 hours, ceiling 7 days).
 - Delivery (email, webhooks, work items) goes through a durable per-destination outbox.
@@ -98,7 +98,7 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 | v0.9 Notify | Routes, channels, quiet hours, rotas and receipts; security notices (v0.9.1); the monthly summary | `notifications-escalation.md` |
 | v0.9.1 Work | Work items and their company | `alarm-handling.md` |
 | v0.10 Sequences | History as replay frames: `kelva-history` implements the port that `kelva-runtime` defines | `histories.md` |
-| v0.2, v0.6 and v0.10 | The hooks for demand response; its state points read normal and level 0 until v0.15 | `demand-response.md` |
+| v0.2, v0.6.1, v0.10.2 and v0.11.1 | The four hooks for demand response; its state points read normal and level 0 until v0.15 | `demand-response.md` |
 | v0.11.3 Assistant | Two set times, the end of day brief, and when the assistant may interrupt; never in an alarm's way | `assistant-and-operator.md` |
 | v0.11.1 | The energy ledger, peak demand and the high-use check | `metering-energy-emissions.md` |
 | v0.14 Savings | Baselines and savings studies | `energy-baselines.md` |

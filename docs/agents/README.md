@@ -53,7 +53,7 @@ was learned in and stays out of the repository.
 ## Which specialists run when
 
 Up to three slots, filled by milestone from the open issue counts. The milestones are the releases the
-owner set on 2026-12-22, listed under "Milestone names" in [the design index](../design/README.md).
+owner set on 2026-12-27, listed under "The releases of today" in [the design index](../design/README.md).
 A release opens only when all its issues are shaped, and design works one release ahead of the build,
 two at most (owner, 2026-12-22). No release starts straight after the one before it. After the tag comes a look
 back, and then the owner's go. Before a new main version, such as v0.4 or v0.5, the look back is a deep review
@@ -84,8 +84,8 @@ release. Slot 1 takes the lane with the most issues and slot 2 the next. Slot 3 
 lane again on another crate when that lane has more than half of the issues. The closing test runs last, on the
 bench.
 
-The counts of v0.3 and v0.3.1 are those of 2026-12-27, without the simulation bench's, whose closing test each
-release has.
+The counts of v0.1.1 and v0.2 are those of 2026-12-22, and the counts of v0.3 and v0.3.1 those of 2026-12-27,
+without the simulation bench's, whose closing test each release has.
 
 Platform issues that change `.github/`, `.agents/`, `scripts/` or the root manifests run one at a
 time, in any milestone. Two may run beside each other when they change different scripts and

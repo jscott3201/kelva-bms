@@ -37,8 +37,8 @@ Haystack lane). If a rule here disagrees with the note, the note wins, within th
   apply is refused, never skipped. A receipt injects no fault and keeps the model's own control as its
   baseline; a point that the adapter derives, such as the supply fan status, is named in it.
 - The operator's day is one scripted person on the simulated building, through the workspace alone. The
-  closing tests of v0.5.3, v0.6, v0.8.1, v0.9, v0.11 and v0.12 play and extend one script, from v0.11
-  with the assistant off and on; no other release's does. A moment without a screen, or a planted
+  closing tests of v0.5.3, v0.6, v0.8.1, v0.9, v0.11, v0.11.3 and v0.12 play and extend one script, from
+  v0.11.3 with the assistant off and on; no other release's does. A moment without a screen, or a planted
   problem that was not found, fails; more steps for a moment than the release before is explained, not
   hidden. It never claims minutes (AIO-1162).
 - A closed-loop receipt compares a program revision with the plant's baseline control over the

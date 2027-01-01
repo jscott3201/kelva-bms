@@ -139,7 +139,7 @@ move in here with the code of that release.
 | v0.8.2 Records | The sealed frame, the only place in the workspace that opens a PDF, and only where the browser keeps it apart (U13) | `operator-workspace.md` |
 | v0.11 Agents | The point roles no agent grant may cover, and every point closed to agents until an Administrator opens it | `command-authority.md` |
 | v0.11.4 Update | Access that was ended stays ended, and a tripped stop switch stays tripped, when a restore, return or rollback puts an older store in place; remote access is closed until that is done | `node-updater.md` |
-| v0.12 First release | The host firewall profile the package ships, made from v0.11.2's exposure statement in place of the interface roles | `node-lifecycle-security.md`, `threat-model.md` |
+| v0.11.4 Update | The host firewall profile the full package ships, made from v0.11.2's exposure statement in place of the interface roles | `node-lifecycle-security.md`, `threat-model.md` |
 | v0.11.2 to v0.17 | Certificates, revocation, the key rotations and the certificate tooling | `certificates-and-keys.md`, `certificate-tooling.md` |
 | Not scheduled | SNMP polls and the notification listener: off by default, its switch in the node settings file, field interfaces only, with their firewall rows | `snmp-driver.md`, `threat-model.md` |
 | v0.13 Link | The site link | `site-link.md` |

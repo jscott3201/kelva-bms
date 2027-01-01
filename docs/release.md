@@ -24,8 +24,9 @@ whose header lists everything it refuses. The build, lint and test commands are 
 - **The changelog heading** is `## [X.Y.Z] - YYYY-MM-DD`, dated in UTC.
 - A milestone named `v0.N` is released as `0.N.0`, and one named `v0.N.M`
   as `0.N.M`. Before v0.12 only v0.5.3 has patches, `0.5.4` and on, because no other release before v0.12
-  publishes a package: a defect in one of those is fixed in the next milestone. No milestone takes a number
-  after `0.5.3` in that line. From v0.12 on a milestone has two numbers, and the third is for patches only.
+  publishes a package of the node: a defect in one of those is fixed in the next milestone. No milestone takes
+  a number after `0.5.3` in that line. From v0.12 on a milestone has two numbers, and the third is for patches
+  only.
 - v0.4, v0.4.1 and v0.4.2 are for test machines only, because the security gate for all that the API opens
   runs before v0.4.3. Their release notes say so.
 - The first release kept the form it was made in: the tag `v0.1` and the heading `## [0.1]`, for the
@@ -77,7 +78,8 @@ branches in a checkout that others use:
    page's published address. The first sentence goes with the first release that publishes a build,
    planned as v0.5.3: a package for a node that only reads. From then on the pages say that this one
    can be installed, that it only reads, and that v0.12 is the first release meant for everybody.
-   The releases from v0.6 to v0.11.5 publish no package. For v0.5.3, `SECURITY.md` gets a row that
+   The releases from v0.6 to v0.11.5 publish no package of the node: v0.11.4 builds the full package and
+   tests it, and v0.12 is the first to publish it. For v0.5.3, `SECURITY.md` gets a row that
    says that v0.5.3 gets fixes until v0.12 is released. The release notes and the install page say
    that the node only reads, that no real building has run it and no outside party has tested it,
    how to check the SHA-256, and that the building stays on v0.5.3 and its patches until v0.12,
