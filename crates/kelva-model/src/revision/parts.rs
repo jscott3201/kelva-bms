@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use kelva_base::digest::Digest;
 use kelva_base::store::Shape;
-use rusqlite::types::ValueRef;
+use rusqlite::types::{Type, ValueRef};
 use rusqlite::{OptionalExtension, Row, Statement, Transaction};
 
 use super::row::{altered, unreadable};
@@ -64,6 +64,14 @@ CREATE TABLE model_revision_part (
 /// The most bytes that the parts of one section have together when it is read.
 const MOST_TEXT: usize = 128 * 1024 * 1024;
 
+/// What a row says that it changed. Of a name or a digest with more bytes than any has, it gives one that is none: the row
+/// can have any length, and SQLite knows that of a value without reading it.
+///
+/// This does not keep a long name out of the memory of SQLite itself. Whoever looks a name up through the index compares it
+/// with others there, and SQLite reads each of those whole, one at a time.
+const SHORT: &str = "\
+iif(octet_length(section) > 32, '', section), iif(octet_length(part) > 2, '', part), iif(octet_length(digest) > 32, x'', digest)";
+
 /// Which parts some sections of a revision have.
 ///
 /// The list of each was held against the digest of its section, and then what is stored under the number of the revision
@@ -116,10 +124,29 @@ impl<'a> Lists<'a> {
         section: Section,
     ) -> Result<SectionDocument, Unreadable> {
         let document = self.texts(moment, section, MOST_TEXT)?;
-        for (name, part) in document.parts().parts() {
-            self.rows_of(section, *name, part)?;
-        }
+        self.expect_rows(&document)?;
         Ok(document)
+    }
+
+    /// What `section` takes in memory. Every row of it is read as well, but only when `may` allows that: it is shown the
+    /// weight before any of them is built.
+    pub(crate) fn weight(
+        &self,
+        moment: &Transaction<'_>,
+        section: Section,
+        may: impl FnOnce(usize) -> bool,
+    ) -> Result<usize, Unreadable> {
+        let document = self.texts(moment, section, MOST_TEXT)?;
+        if may(document.weight()) {
+            self.expect_rows(&document)?;
+        }
+        Ok(document.weight())
+    }
+
+    /// Reads the rows of one part after the other, and keeps none.
+    fn expect_rows(&self, document: &SectionDocument) -> Result<(), Unreadable> {
+        let mut parts = document.parts().parts().iter();
+        parts.try_for_each(|(name, part)| self.rows_of(document.section(), *name, part).map(drop))
     }
 
     /// The rows of `section`. Before any of them is built, `may` is shown what the section has, and can refuse it.
@@ -193,29 +220,50 @@ impl<'a> Lists<'a> {
 /// The parts that `section` has in the revision with these digests: for each name its newest row up to that revision, when
 /// there is one and it has a digest.
 ///
-/// It goes from one name to the next and looks each one up, so it takes as long for an old site as for a new one.
+/// It goes from one name to the next and looks each one up, so it takes as long for an old site as for a new one. It does so
+/// whatever the names are and whether they count for this revision, so it ends when there is one more than there can be.
+/// A name that is too long is the last one too, because nobody can go on from it without reading it.
 fn list(moment: &Transaction<'_>, of: &Digests, section: Section) -> Result<PartList, Unreadable> {
     let sql = "\
 WITH RECURSIVE named (part) AS (
-    SELECT min(part) FROM model_revision_part WHERE section = ?1
+    SELECT (
+        SELECT iif(octet_length(part) > 2, x'', part) FROM model_revision_part WHERE section = ?1
+        ORDER BY part LIMIT 1
+    )
     UNION ALL
-    SELECT (SELECT min(part) FROM model_revision_part WHERE section = ?1 AND part > named.part)
-    FROM named WHERE named.part IS NOT NULL
+    SELECT (
+        SELECT iif(octet_length(part) > 2, x'', part) FROM model_revision_part WHERE section = ?1 AND part > named.part
+        ORDER BY part LIMIT 1
+    )
+    FROM named WHERE typeof(named.part) = 'text' LIMIT ?3
 )
-SELECT newest.part, newest.digest FROM named CROSS JOIN model_revision_part AS newest ON newest.rowid = (
+SELECT named.part, iif(octet_length(newest.digest) > 32, x'', newest.digest)
+FROM named LEFT JOIN model_revision_part AS newest ON newest.rowid = (
     SELECT rowid FROM model_revision_part WHERE section = ?1 AND part = named.part AND revision <= ?2
     ORDER BY revision DESC LIMIT 1
 )
-WHERE newest.digest IS NOT NULL";
+WHERE named.part IS NOT NULL";
     let (number, part) = (of.revision as i64, Part::Section(section));
     let mut find = moment.prepare(sql)?;
-    let rows = find.query_map((section.name(), number), |row| {
-        let digest = Digest::from_bytes(row.get(1)?);
-        Ok(part_in(row.get_ref(0)?).map(|name| (name, digest)))
-    })?;
-    // It stops at the first name that no part can have. So there are never more than the names that there can be.
-    let rows = rows.collect::<rusqlite::Result<Option<Vec<_>>>>();
-    let rows = rows.map_err(|error| unreadable(error, number, part))?;
+    let mut read = || {
+        let mut rows = find.query((section.name(), number, MOST_PARTS as i64 + 1))?;
+        let (mut names, mut list) = (0, Vec::new());
+        while let Some(row) = rows.next()? {
+            names += 1;
+            let name = row.get_ref(0)?;
+            if names > MOST_PARTS || name.data_type() != Type::Text {
+                return Ok(None);
+            }
+            // One that the revision does not have or has emptied can have any other name.
+            let Some(digest) = row.get(1)? else { continue };
+            let Some(name) = part_in(name) else {
+                return Ok(None);
+            };
+            list.push((name, Digest::from_bytes(digest)));
+        }
+        Ok(Some(list))
+    };
+    let rows = read().map_err(|error| unreadable(error, number, part))?;
     let list = rows.and_then(|rows| PartList::of_rows(rows).ok());
     let list = list.filter(|list| list.digest() == of.cite(section).section_digest);
     list.ok_or_else(|| altered(number, part))
@@ -226,8 +274,8 @@ fn expect_its_changes(moment: &Transaction<'_>, of: &Digests) -> Result<(), Unre
     // One more than any revision can have.
     let most = Section::ALL.len() * MOST_PARTS + 1;
     let number = of.revision as i64;
-    let sql = "SELECT section, part, digest FROM model_revision_part WHERE revision = ?1 LIMIT ?2";
-    let mut find = moment.prepare(sql)?;
+    let sql = format!("SELECT {SHORT} FROM model_revision_part WHERE revision = ?1 LIMIT ?2");
+    let mut find = moment.prepare(&sql)?;
     let rows = find.query_map((number, most as i64), change_in)?;
     let rows = rows.collect::<rusqlite::Result<Option<Vec<_>>>>();
     let rows = rows.map_err(|error| unreadable(error, number, Part::Record))?;
@@ -240,16 +288,17 @@ fn expect_its_changes(moment: &Transaction<'_>, of: &Digests) -> Result<(), Unre
 }
 
 /// Refuses when a part is named under a number above that of the head. Nobody reads such a row, and the revision that gets
-/// the number would take it for its own.
+/// the number would take it for its own. It names the one with the lowest number, and of several the one that was stored
+/// first. So it reads one row, however many there are, while nobody else can write.
 pub(super) fn expect_none_later(
     change: &Transaction<'_>,
     head: Option<u64>,
 ) -> Result<(), NotPublished> {
     let head = head.map_or(i64::MIN, |head| i64::try_from(head).unwrap_or(i64::MAX));
-    let sql = "\
-SELECT section, part, digest, revision FROM model_revision_part WHERE revision > ?
-ORDER BY revision, section, part LIMIT 1";
-    let later = change.query_row(sql, [head], |row| {
+    let sql = format!(
+        "SELECT {SHORT}, revision FROM model_revision_part WHERE revision > ? ORDER BY revision, rowid LIMIT 1"
+    );
+    let later = change.query_row(&sql, [head], |row| {
         // Whatever is wrong with the rest of the row, its number is above that of the head.
         let named = change_in(row).ok().flatten();
         Ok((

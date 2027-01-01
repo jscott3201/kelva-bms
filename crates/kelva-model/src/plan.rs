@@ -295,7 +295,7 @@ pub(crate) fn plan_of(
     let declared = rules.declared;
     let found = draft::read_open(moment, draft)?;
     draft::expect_never_published(moment, draft)?;
-    let base = Base::read(moment)?;
+    let base = read_base(rules, moment)?;
     let changes = draft::digest(moment, draft)?;
     let texts = draft::texts(moment, draft)?;
     let load = base.weight_with(&[]) + texts.weight();
@@ -374,7 +374,7 @@ pub(crate) fn to_publish_of(
     let (declared, draft) = (rules.declared, plan.draft);
     let found = draft::expect_open(moment, draft)?;
     draft::expect_never_published(moment, draft.id)?;
-    let base = Base::read(moment)?;
+    let base = read_base(rules, moment)?;
     // The name of a plan does not say whether it had a finding.
     if let Some(being_filled) = Finding::of_filling(moment, &found)? {
         let (head, mut findings) = (base.number(), Listed::default());
@@ -410,7 +410,8 @@ pub(crate) fn to_publish_of(
     let touched: Option<BTreeSet<_>> = touched.collect();
     let moved = touched.unwrap_or_else(|| Section::ALL.into()).into_iter();
     let moved: Vec<_> = moved.filter(|it| !old.has_the_same(&site, *it)).collect();
-    if let Some(by) = more_than(rules.heaviest_load, load + old.weight_of(&moved)?) {
+    let room = rules.heaviest_load - load;
+    if let Some(by) = more_than(room, old.weight_of(&moved, room)?) {
         return Err(PlanRefused::HeadsTooLarge { by });
     }
     let mut shared = Listed::default();
@@ -454,6 +455,12 @@ pub(crate) fn to_publish_of(
         rows: classes(&rows),
         sections,
     })
+}
+
+/// The head, unless it alone is already more than a plan may load.
+fn read_base(rules: &Rules, moment: &Transaction<'_>) -> Result<Base, PlanRefused> {
+    let too_large = |by| PlanRefused::TooLarge { by };
+    Base::read_within(moment, rules.heaviest_load, too_large)
 }
 
 /// By how much `found` is more than there may be.
@@ -610,7 +617,7 @@ pub enum PlanRefused {
     },
     /// The head and the draft together take more memory than a plan may have: [`HEAVIEST_LOAD`].
     TooLarge {
-        /// By how many bytes.
+        /// By how many bytes at least. When the head alone is too much already, the draft is not counted.
         by: usize,
     },
     /// The head moved since the plan was made, and both heads and the draft together are past [`HEAVIEST_LOAD`]. The draft

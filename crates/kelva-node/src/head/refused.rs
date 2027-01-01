@@ -317,10 +317,12 @@ fn of_the_publication(why: &Refused) -> &'static str {
             NotPublished::NotOneLine(_)
             | NotPublished::TooManyPins
             | NotPublished::SectionTwice(_)
-            | NotPublished::OtherContent(..)
-            | NotPublished::NamedLater { .. },
+            | NotPublished::OtherContent(..),
         )
         | Refused::WhichNodeFile => FORMER_FILE,
+        // The former file has nothing to publish, so the node would run with it. But nothing could be published ever again,
+        // and nobody would be told.
+        Refused::Revision(NotPublished::NamedLater { .. }) => NO_START_GETS_OUT,
         Refused::Plan(PlanRefused::Draft(why)) | Refused::Draft(why) => of_a_draft(why),
         Refused::Plan(PlanRefused::Unreadable(why))
         | Refused::Revision(NotPublished::Unreadable(why)) => of_a_revision(why),

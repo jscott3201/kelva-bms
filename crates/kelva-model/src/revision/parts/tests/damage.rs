@@ -29,7 +29,10 @@ fn readers(site: &mut Site, revision: u64) -> Vec<(&'static str, Result<(), Unre
             ("the rows of a section", section.map(drop)),
             ("a row", rows().row(&declared::POINT, &pt(1)).map(drop)),
             ("a row anywhere", rows().row_in(&only, &row).map(drop)),
-            ("what it weighs", rows().weight_of(&only).map(drop)),
+            (
+                "what it weighs",
+                rows().weight_of(&only, usize::MAX).map(drop),
+            ),
             ("all rows", rows().all().map(drop)),
         ]
     };
@@ -298,12 +301,16 @@ fn a_list_with_an_empty_part_or_with_a_name_that_no_part_can_have_is_an_error() 
     };
     let mut cases: Vec<Case<'_>> = vec![
         ("an empty part", &empty, part, &[1, 2, 3]),
-        ("a long name", &long, part, &[1, 2, 3]),
+        ("a long name", &long, part, &[]),
         ("bytes that are no text", &no_text, part, &[1, 2, 3]),
         ("a name of an old revision", &old, part, &[]),
     ];
     let bad = names.iter().zip(&bad);
-    cases.extend(bad.map(|(name, does)| (*name, does as &dyn Fn(&Hand), part, &[1, 2, 3][..])));
+    // Nobody goes on from one that is too long, so it is in the way of the older ones too.
+    cases.extend(bad.map(|(name, does)| {
+        let still: &[u64] = if name.len() > 2 { &[] } else { &[1, 2, 3] };
+        (*name, does as &dyn Fn(&Hand), part, still)
+    }));
     hold(&cases);
 }
 

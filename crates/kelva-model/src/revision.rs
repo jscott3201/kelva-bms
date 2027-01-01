@@ -93,6 +93,7 @@ use self::row::Row;
 pub(crate) use self::row::{micros, time_from_micros};
 use self::section_parts::{ChangedParts, PartList, PartName};
 use crate::document::SectionDocument;
+use crate::plan::more_than;
 use crate::section::Section;
 
 /// The tables of the site revisions.
@@ -208,18 +209,32 @@ pub struct Base {
 }
 
 impl Base {
-    /// The present head, or that there is none.
+    /// The present head, or that there is none. It takes `most` bytes in memory at most. That is worked out from the text of
+    /// each section before anything is built of it.
     ///
     /// # Errors
     ///
-    /// Those of [`head`](fn@head), for whatever of it is altered: there is no next revision then.
-    pub fn read(moment: &Transaction<'_>) -> Result<Self, Unreadable> {
+    /// Those of [`head`](fn@head), for whatever of it is altered: there is no next revision then. Or what `too_large` makes of
+    /// the bytes that there are too many. Every text was held against its digest then, and nobody has looked whether each
+    /// key belongs to its part.
+    pub(crate) fn read_within<E: From<Unreadable>>(
+        moment: &Transaction<'_>,
+        most: usize,
+        too_large: impl FnOnce(usize) -> E,
+    ) -> Result<Self, E> {
         let digests = head_record(moment)?.map(|head| head.digests);
         let (mut lists, mut weights) = (Default::default(), [0; Section::ALL.len()]);
         if let Some(digests) = &digests {
             let read = Lists::of_a_base(moment, digests)?;
+            let mut whole = 0;
             for (section, weight) in Section::ALL.into_iter().zip(&mut weights) {
-                *weight = read.document(moment, section)?.weight();
+                *weight = read.weight(moment, section, |more| {
+                    whole += more;
+                    whole <= most
+                })?;
+            }
+            if let Some(by) = more_than(most, whole) {
+                return Err(too_large(by));
             }
             lists = read.into_lists();
         }

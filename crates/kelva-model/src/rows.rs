@@ -89,15 +89,21 @@ impl<'a, 'c> Rows<'a, 'c> {
         self.of.map(digest) == other.of.map(digest)
     }
 
-    /// What these sections take in memory. It reads one of them at a time, and keeps none.
-    pub(crate) fn weight_of(&self, sections: &[Section]) -> Result<usize, Unreadable> {
+    /// What these sections take in memory. It reads one of them at a time, and keeps none. Nothing is built of them from
+    /// where they take more than `most` together.
+    pub(crate) fn weight_of(&self, sections: &[Section], most: usize) -> Result<usize, Unreadable> {
         let Some(of) = self.of else {
             return Ok(0);
         };
         let lists = Lists::read(self.moment, of, sections.iter().copied())?;
-        let documents = sections.iter();
-        let documents = documents.map(|section| lists.document(self.moment, *section));
-        documents.map(|document| Ok(document?.weight())).sum()
+        let mut weight = 0;
+        for section in sections {
+            lists.weight(self.moment, *section, |more| {
+                weight += more;
+                weight <= most
+            })?;
+        }
+        Ok(weight)
     }
 
     /// The row of `record` that is found by `key`.

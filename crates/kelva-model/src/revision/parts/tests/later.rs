@@ -64,8 +64,8 @@ fn the_first_of_several_is_named() {
     let hand = Hand::of(&site.folder);
     for (number, section, name) in [
         (6, "access", "00"),
-        (5, "drivers", "zz"),
         (5, "drivers", "a0"),
+        (5, "access", "zz"),
     ] {
         hand.names(number, section, name, None);
     }

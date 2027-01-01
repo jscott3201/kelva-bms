@@ -219,6 +219,19 @@ fn a_row_with_a_value_that_is_too_long_is_altered() {
     }
 }
 
+/// What the revision says is the same as before. What it says that it has changed is not.
+#[test]
+fn what_a_revision_has_changed_is_looked_at_also_when_every_section_is_in_memory() {
+    let (folder, mut writer) = site();
+    let there = [Arc::new(head_of(&mut writer).unwrap().unwrap())];
+    let mut beside = || writer.read(|moment| read_beside(moment, 3, &there));
+    assert!(beside().unwrap() == *there[0]);
+    let moves = "UPDATE model_revision_part SET revision = 3 WHERE section = 'access'";
+    by_hand(&folder, moves);
+    let (revision, part) = (3, Part::Record);
+    assert_eq!(beside(), Err(Unreadable::Altered { revision, part }));
+}
+
 #[test]
 fn an_older_revision_that_is_altered_is_told_from_one_that_never_was() {
     let gone = "DELETE FROM model_revision WHERE number = 2";

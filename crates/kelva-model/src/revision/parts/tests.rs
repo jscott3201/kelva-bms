@@ -1,5 +1,7 @@
 //! That a section is read whole or not at all, whatever somebody has done to its parts.
 
+mod between;
+mod bounds;
 mod damage;
 mod form;
 mod later;

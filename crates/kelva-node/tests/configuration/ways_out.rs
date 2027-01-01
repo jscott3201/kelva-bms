@@ -323,8 +323,6 @@ async fn what_no_start_can_publish_needs_the_former_file_and_the_node_runs_with_
     for does in [
         format!("INSERT INTO model_section_part VALUES (x'{twin}', '{{}}')"),
         "UPDATE model_draft SET site_revision = 2 WHERE state = 'published'".to_owned(),
-        // The next revision would take it for a part that it has emptied.
-        "INSERT INTO model_revision_part VALUES (2, 'access', '_', NULL)".to_owned(),
     ] {
         let mut starts = Starts::after(&old).await;
         starts.by_hand(&does);
@@ -335,7 +333,7 @@ async fn what_no_start_can_publish_needs_the_former_file_and_the_node_runs_with_
             };
             let is_it = matches!(
                 &**why,
-                Refused::Revision(NotPublished::OtherContent(..) | NotPublished::NamedLater { .. })
+                Refused::Revision(NotPublished::OtherContent(..))
                     | Refused::Draft(DraftRefused::IsAnotherDraft(2))
             );
             assert!(is_it, "{refused}");
@@ -364,6 +362,18 @@ async fn what_every_start_meets_again_is_told_so_and_a_copy_is_the_last_thing_na
                 .contains("the last entry of the node journal")
         );
     }
+
+    // The node runs with the former file, but nothing can be published in this store ever again.
+    let mut starts = Starts::after(&old).await;
+    starts.by_hand("INSERT INTO model_revision_part VALUES (2, 'access', '_', NULL)");
+    let what = "nothing is published: the node store has the part _ of the section access under ";
+    let begins = format!("{NOT_PUBLISHED}{what}");
+    for _ in 0..2 {
+        let refused = starts.start(&new).await.unwrap_err();
+        says(&refused, &begins, NO_START_GETS_OUT);
+    }
+    assert_eq!(starts.start(&old).await.unwrap(), None);
+    assert_eq!(starts.count(), ["1", "0"]);
 
     let mut starts = Starts::after(&old).await;
     let another = "ALTER TABLE model_draft ADD COLUMN more INTEGER";

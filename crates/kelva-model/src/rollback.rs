@@ -122,7 +122,9 @@ pub(crate) fn reverse_of(
     if first == 0 || last < first {
         return Err(DraftRefused::NotInOrder { first, last }.into());
     }
-    let base = Base::read(moment)?;
+    let of_several = first < last;
+    let too_large = |by| NotReversed::TooLarge { by, of_several };
+    let base = Base::read_within(moment, rules.heaviest_load, too_large)?;
     let head = base.digests().ok_or(Unreadable::NeverPublished(last))?;
     let digests = |revision| read_record(moment, revision).map(|record| record.digests);
     // First, so that whoever asks for one that is not there is told of that one.
@@ -132,7 +134,7 @@ pub(crate) fn reverse_of(
         let was = Rows::of(moment, was.as_ref());
         !was.has_the_same(&Rows::of(moment, Some(&is)), *section)
     };
-    let room = Room::of(rules.heaviest_load, first < last);
+    let room = Room::of(rules.heaviest_load, of_several);
     let read = |of, section| rows::section(moment, of, section, |weight| room.take(weight));
     let (mut rows, mut missed) = (Vec::new(), Vec::new());
     // What a plan of the draft would load.
@@ -167,8 +169,7 @@ pub(crate) fn reverse_of(
     Bound::ChangesInADraft.holds(rows.len())?;
     Bound::BytesInADraft.holds(rows.iter().map(|it| it.bytes).sum())?;
     if let Some(by) = more_than(rules.heaviest_load, load) {
-        let of_several = room.of_several;
-        return Err(NotReversed::TooLarge { by, of_several });
+        return Err(too_large(by));
     }
     Ok(Reverse {
         head: head.revision(),
