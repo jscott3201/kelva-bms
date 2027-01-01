@@ -34,8 +34,9 @@ pub struct Tuning {
     pub supply_air_reset: [ResetEnd; 2],
     /// The loop of the supply air, whose output goes from -1 to 2 (1/K and s).
     ///
-    /// Default 0.02 and 120: a fully open heating valve is worth about 30 K, so the air goes a little more than half
-    /// of an error back at once, and a valve and its coil follow in about 90 s together.
+    /// Default 0.015 and 120: a fully open heating valve is worth about 30 K, so a little less than half of an error
+    /// goes back at once, and a valve and its coil follow in about 90 s together. With more gain the noise moves the
+    /// outdoor air damper more often at its least opening.
     pub supply_air: Pi,
     /// The heating loop of a zone (1/K and s).
     ///
@@ -54,7 +55,7 @@ pub struct Tuning {
     pub flow: Pi,
     /// How far the output of the supply air loop goes between two of its parts without moving anything, below 1.
     ///
-    /// Default 0.1: the noise of the supply air moves the output by a hundredth of that.
+    /// Default 0.1: the noise of the supply air moves the output by less than a hundredth of that.
     pub idle_band: f64,
     /// How much colder than the return air the outdoor air has to read until it may cool again, K.
     ///
@@ -101,7 +102,7 @@ impl Default for Tuning {
             occupied: pair(21.0, 24.0),
             night: pair(10.0, 30.0),
             supply_air_reset: [reset_end(0.0, 16.0), reset_end(18.0, 13.0)],
-            supply_air: pi(0.02, 120.0),
+            supply_air: pi(0.015, 120.0),
             zone_heating: pi(0.6, 3_600.0),
             zone_cooling: pi(1.0, 3_600.0),
             flow: pi(0.3, 120.0),
