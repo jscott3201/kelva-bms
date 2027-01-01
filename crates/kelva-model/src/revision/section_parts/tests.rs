@@ -69,6 +69,8 @@ fn a_record_is_in_the_part_that_the_first_id_in_its_key_ends_in() {
         (format!("PT_{digits}"), "_"),
         (format!("p1_{digits}"), "_"),
         (format!("pt-{digits}"), "_"),
+        // One word of as many characters as an id has.
+        (format!("pt0{digits}"), "_"),
         (format!("pt_0A{}", &digits[2..]), "_"),
         (format!("pt_0l{}", &digits[2..]), "_"),
         (format!("pt_0_{}", &digits[2..]), "_"),
