@@ -302,8 +302,9 @@ read and the order of a step.
 - **Plain operations.** The crate is `no_std` without a dependency, so a maths function, a square root or a read of a clock does
   not compile. A build for unit tests or benchmarks loads `std` and would let them in: every test is in `tests/plant/`, and `[lib]`
   has `test = false` and `bench = false`. `min`, `max`, `clamp` and the `algebraic_` operations do compile and are not used:
-  `tests/plant/no_std.rs` looks for them in the code. It reads the files directly in `src/`, so it also refuses `path` and each word
-  that begins with `include`, `cfg` or `debug_assert`: code from elsewhere, or that only some builds have, would pass it unseen.
+  `tests/plant/no_std.rs` looks for them in the code. It reads the files directly in `src/`, so it also refuses what it would not
+  see: code from elsewhere (`path` and `include`, and in the manifest `path` and `build`), code that only some builds have (`cfg`
+  and `debug_assert`), and a value from the environment of a build (`env` and `option_env`).
 - **Well controlled days.** `tests/plant/days.rs` runs three days of each type and says in numbers what a well controlled day is. When
   it is red, the plant or its loops get other numbers, in `Params`, `Tuning` or `DayType`. The line is never moved to fit a fault rule.
 - **The kept digests.** `tests/plant/digest.rs` folds every value after each step of one run and compares the result with a
