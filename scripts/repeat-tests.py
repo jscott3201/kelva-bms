@@ -199,7 +199,8 @@ def repeated(filterset: str, minutes: float, runs: int | None) -> tuple[bool, li
     results = results_of(REPORT)
     good, lines, whole = verdict(results, tests, runs, stopped_at)
     if by_itself and (whole != runs or (good and run.returncode != PASSED)):
-        why = f"nextest ended by itself with status {run.returncode} after {counted(whole, 'round')}"
+        what = f"and its report has {counted(whole, 'whole round')}"
+        why = f"nextest ended by itself with status {run.returncode}, {what}"
     if why:
         # A round begins when the one before has ended. So whatever stopped nextest ended tests of the last one alone.
         last = max((result.round or 0 for result in results), default=0)
