@@ -126,6 +126,38 @@ fn outdoor_air_cools_until_it_reads_warmer_than_the_return_air_and_again_below_t
     }
 }
 
+/// The return air has 22 °C and the hysteresis is 2 K.
+#[test]
+fn a_reading_that_is_no_number_leaves_the_setpoint_and_the_economizer_as_they_stood() {
+    for (outdoor_air, setpoint, may_cool) in [(5.0, 17.5, true), (25.0, 10.0, false)] {
+        let mut by_hand = ByHand::new(tuning());
+        let numbers = (outdoor_air, by_hand.state.return_air);
+        // First one with a number, then the outdoor air without, then the return air, and a number again.
+        for (outdoor_air, return_air) in [
+            numbers,
+            (f64::NAN, numbers.1),
+            (numbers.0, f64::NAN),
+            (f64::NAN, f64::NAN),
+            numbers,
+        ] {
+            (by_hand.state.outdoor_air, by_hand.state.return_air) = (outdoor_air, return_air);
+            // With the fan off, in the morning start, and occupied.
+            for time_of_day_ms in [2 * HOUR_MS, 6 * HOUR_MS, 12 * HOUR_MS] {
+                by_hand.time_of_day_ms = time_of_day_ms;
+                let control = by_hand.step();
+                assert_near(control.supply_air_setpoint, setpoint);
+                assert_eq!(control.economizer, may_cool, "{outdoor_air} {return_air}");
+            }
+        }
+    }
+    // Before any step the one that stands is that of the plant's start, 15 °C at 10 °C outdoors.
+    let mut by_hand = ByHand::new(tuning());
+    by_hand.state.outdoor_air = f64::NAN;
+    let control = by_hand.step();
+    assert_near(control.supply_air_setpoint, 15.0);
+    assert!(control.economizer);
+}
+
 /// Without a step before, outdoor air may cool as soon as it does not read warmer, however little colder it is.
 #[test]
 fn outdoor_air_that_reads_a_little_colder_may_cool_from_the_start() {

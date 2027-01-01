@@ -48,9 +48,11 @@ pub struct Control {
     pub commands: Openings,
     /// The setpoints of the zones that stand now. At night no loop acts on them.
     pub setpoints: Setpoints,
-    /// The setpoint of the supply air, °C. It follows the outdoor air with the fan off too.
+    /// The setpoint of the supply air, °C. It follows the outdoor air with the fan off too, and stays where it is while
+    /// the outdoor air reads as no number.
     pub supply_air_setpoint: f64,
-    /// Whether outdoor air may cool. When it reads too warm for that, its damper stays at its least opening.
+    /// Whether outdoor air may cool. When it reads too warm for that, its damper stays at its least opening. This too
+    /// stays as it is while the outdoor or the return air reads as no number.
     pub economizer: bool,
     /// The loop of the supply air, from -1 to 2, or to 1 while outdoor air may not cool.
     pub supply_air: LoopState,
@@ -70,7 +72,9 @@ impl Loops {
         let moment = plant.moment();
         let readings = Readings::of(moment.state, moment.step, seed, &tuning.noise);
         let period = tuning.hours.period(moment.time_of_day_ms);
-        let control = Control::at_rest(&tuning, period, &readings, true);
+        // A plant starts with a number for each reading, so the end of the reset is never what stands.
+        let setpoint_before = tuning.supply_air_reset[0].supply_air;
+        let control = Control::at_rest(&tuning, period, &readings, setpoint_before, true);
         Ok(Self {
             tuning,
             seed,
@@ -108,11 +112,13 @@ impl Loops {
 
 impl Control {
     /// No loop runs: everything is shut, and every output and integral is 0. The setpoints stand all the same, and
-    /// which way the economizer is, after it was `economizer_before`.
+    /// which way the economizer is. `setpoint_before` and `economizer_before` are how those of the supply air stood in
+    /// the step before.
     fn at_rest(
         tuning: &Tuning,
         period: Period,
         readings: &Readings,
+        setpoint_before: f64,
         economizer_before: bool,
     ) -> Self {
         Self {
@@ -125,6 +131,7 @@ impl Control {
             supply_air_setpoint: supply_air_setpoint(
                 &tuning.supply_air_reset,
                 readings.outdoor_air,
+                setpoint_before,
             ),
             economizer: economizer(economizer_before, readings, tuning.economizer_hysteresis),
             supply_air: LoopState::AT_REST,
@@ -145,9 +152,10 @@ impl Control {
         readings: &Readings,
     ) -> Self {
         let fan = period != Period::Night;
+        let (setpoint, economizer) = (self.supply_air_setpoint, self.economizer);
         let at_rest = Self {
             fan,
-            ..Self::at_rest(tuning, period, readings, self.economizer)
+            ..Self::at_rest(tuning, period, readings, setpoint, economizer)
         };
         if !(fan && readings.fan_status) {
             return at_rest;

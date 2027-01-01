@@ -25,15 +25,20 @@ pub struct ResetEnd {
     pub supply_air: f64,
 }
 
-/// The setpoint at the outdoor air as it is read: on the straight line between two ends, and past an end as at it.
-pub(crate) fn supply_air_setpoint(ends: &[ResetEnd; 2], outdoor_air: f64) -> f64 {
+/// The setpoint at the outdoor air as it is read: on the straight line between two ends, and past an end as at it. A
+/// reading that is no number says nothing about the weather, so the setpoint stays where it was `before`.
+pub(crate) fn supply_air_setpoint(ends: &[ResetEnd; 2], outdoor_air: f64, before: f64) -> f64 {
+    if outdoor_air.is_nan() {
+        return before;
+    }
     let [from, to] = ends;
     let part = (outdoor_air - from.outdoor_air) / (to.outdoor_air - from.outdoor_air);
     from.supply_air + within(part, (0.0, 1.0)) * (to.supply_air - from.supply_air)
 }
 
 /// Whether outdoor air may cool, when it might do so `before`. It may not while it reads warmer than the return air,
-/// and may again once it reads colder by more than the hysteresis.
+/// and may again once it reads colder by more than the hysteresis. While one of the two readings is no number neither
+/// holds, so it stays as it was.
 pub(crate) fn economizer(before: bool, readings: &Readings, hysteresis: f64) -> bool {
     if readings.outdoor_air > readings.return_air {
         false
