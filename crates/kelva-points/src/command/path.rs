@@ -3,8 +3,8 @@
 mod releasing;
 mod writing;
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::fmt;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use kelva_base::clock::trust::BootWait;
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
-use kelva_base::id::{ClaimId, PointId};
+use kelva_base::id::{ClaimId, DeviceId, PointId};
 use kelva_base::store::Store;
 use kelva_base::supervision::{Calls, Heartbeat, Pass};
 use kelva_drivers::contract::{
@@ -109,8 +109,9 @@ pub struct CommandPath {
     in_flight: Duration,
     /// The calls that the driver makes for an order.
     calls: Calls,
-    /// How often the driver had lost a device when that was last looked at.
-    losses: u64,
+    /// How often the driver had lost each device when every slot on it last heard of that. A device that no
+    /// point was on yet is not in here.
+    losses: BTreeMap<DeviceId, u64>,
     orders: mpsc::Receiver<Order>,
     releases: mpsc::Receiver<Release>,
     /// The releases that were taken from their line and are not decided.
@@ -288,8 +289,8 @@ impl CommandPath {
         let (sender, orders) = mpsc::channel(MOST_WAITING);
         let (releaser, releases) = mpsc::channel(MOST_WAITING);
         let commands = NodeCommands::new(sender, releaser, view, Arc::new(reader));
-        let path = Self {
-            losses: device.losses(),
+        let mut path = Self {
+            losses: BTreeMap::new(),
             in_flight,
             calls: device.calls(),
             device,
@@ -308,6 +309,7 @@ impl CommandPath {
             first: None,
             turns: [Turn::First, Turn::End, Turn::Read],
         };
+        path.losses = path.losses_at(&path.places());
         Ok((path, commands))
     }
 
@@ -428,15 +430,20 @@ impl CommandPath {
     }
 
     fn reach(&self, point: PointId) -> Reach {
-        let Ok(place) = self.place(point) else {
+        self.reach_at(point, self.place(point).ok().as_ref())
+    }
+
+    /// The same for a point whose slots are at `place`, if the driver knows that.
+    fn reach_at(&self, point: PointId, place: Option<&WritePlace>) -> Reach {
+        let Some(place) = place else {
             return Reach::Nothing;
         };
-        if self.device.may_release(&place).is_err() {
+        if self.device.may_release(place).is_err() {
             return Reach::Nothing;
         }
         // The node writes to devices on loopback alone, so the slots of one at another address say nothing of the
         // claim. A point without a claim is only read, wherever its device is.
-        if self.has_claim(point) && !self.is_on_loopback(&place) {
+        if self.has_claim(point) && !self.is_on_loopback(place) {
             return Reach::Nothing;
         }
         match self.device.may_write(place.device) {
@@ -472,16 +479,41 @@ impl CommandPath {
         claims.collect()
     }
 
-    /// Puts every claim in doubt when the driver has lost a device since the last time, or cannot ask it now.
-    /// A slot is read, or released, as soon as its device is back.
+    /// Where the slots of each point are, as far as the driver knows that.
+    fn places(&self) -> Vec<(PointId, Option<WritePlace>)> {
+        let points = self.spots.keys();
+        let places = points.map(|point| (*point, self.place(*point).ok()));
+        places.collect()
+    }
+
+    /// How often the driver has lost each device that has one of `places`. It is asked once for each.
+    fn losses_at(&self, places: &[(PointId, Option<WritePlace>)]) -> BTreeMap<DeviceId, u64> {
+        let places = places.iter().filter_map(|(_, place)| place.as_ref());
+        let devices: BTreeSet<_> = places.map(|place| place.device).collect();
+        let losses = devices.into_iter();
+        losses
+            .map(|device| (device, self.device.losses(device)))
+            .collect()
+    }
+
+    /// Puts the claims on each device in doubt that the driver has lost since the last time, or cannot ask now.
+    /// The slots of a point without a claim are to be read again as well, because something may be left there. A
+    /// slot is read, or released, as soon as its device is back.
+    ///
+    /// Nothing of it touches another device. The first count of a device is no loss.
     async fn notice_losses(&mut self, now: Moment) {
-        let losses = self.device.losses();
-        let is_lost = losses != self.losses;
-        self.losses = losses;
+        let places = self.places();
+        // Before any slot hears of it: what is lost from here on is for the next time.
+        let losses = self.losses_at(&places);
+        let has_grown = |(device, count): (&DeviceId, &u64)| {
+            let last = self.losses.get(device)?;
+            (count != last).then_some(*device)
+        };
+        let lost: BTreeSet<_> = losses.iter().filter_map(has_grown).collect();
         let mut changed = Vec::new();
-        let points: Vec<_> = self.spots.keys().copied().collect();
-        for point in points {
-            let reach = self.reach(point);
+        for (point, place) in places {
+            let reach = self.reach_at(point, place.as_ref());
+            let is_lost = place.is_some_and(|place| lost.contains(&place.device));
             let Some(spot) = self.spots.get_mut(&point) else {
                 continue;
             };
@@ -497,6 +529,8 @@ impl CommandPath {
                 changed.push(held.claim.clone());
             }
         }
+        // Every slot on these devices has heard of it.
+        self.losses.extend(losses);
         self.record(changed).await;
     }
 

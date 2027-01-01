@@ -35,7 +35,7 @@ pub struct ReadBacks {
     pub told: Told,
     /// The writes of which nothing was read since: by place the claim, what was there before, and until when.
     waiting: BTreeMap<String, (String, Option<DeviceValue>, MonotonicTime)>,
-    losses: u64,
+    losses: BTreeMap<DeviceId, u64>,
 }
 
 impl ReadBacks {
@@ -138,11 +138,12 @@ impl WriteHalf for Halting {
         may_release
     }
 
-    fn losses(&self) -> u64 {
-        let losses = self.device.losses() + self.more_losses.load(Ordering::Relaxed);
-        let before = std::mem::replace(&mut self.read_backs.lock().unwrap().losses, losses);
-        self.is_away(losses != before);
-        if losses != before {
+    fn losses(&self, device: DeviceId) -> u64 {
+        let losses = self.device.losses(device) + self.more_losses.load(Ordering::Relaxed);
+        let before = (self.read_backs.lock().unwrap().losses).insert(device, losses);
+        let is_lost = losses != before.unwrap_or_default();
+        self.is_away(is_lost);
+        if is_lost {
             self.turns.device_was_lost();
         }
         losses

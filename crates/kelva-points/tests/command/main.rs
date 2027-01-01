@@ -3,7 +3,8 @@
 //! Every test here goes through [`support::Site`], which looks at each request that writes at the moment it
 //! leaves the node, and at each call of the command path for a slot. So what has to hold for every write, and that
 //! each kind of work has its [turn](turns), is checked in every test, whatever the test is about. Only [`slow_disk`], [`service_holds_store`] and
-//! one test of [`closed_handles`] do not: their time is the real one, and their device is a list of slots.
+//! one test of [`closed_handles`] do not: their time is the real one, and their device is a list of slots. Neither does
+//! [`counted_losses`], which needs two devices: each of them is such a list.
 
 #![allow(
     clippy::unwrap_used,
@@ -16,6 +17,7 @@
 mod any_order;
 mod boot_wait;
 mod closed_handles;
+mod counted_losses;
 mod crashes;
 mod edited_ledger;
 mod halting;

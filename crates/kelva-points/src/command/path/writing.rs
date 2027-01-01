@@ -197,6 +197,11 @@ impl CommandPath {
         if self.is_unsettled(request) {
             return Err(self.why_unsettled(point));
         }
+        // The point may have moved here from another device just now, where its earlier claim was. So this may be
+        // the first time that the path has to do with the device, and the new claim has to hear of its losses from
+        // before the order goes out.
+        let losses = self.losses.entry(place.device);
+        losses.or_insert_with(|| self.device.losses(place.device));
         Ok(Target { place, slot, value })
     }
 
