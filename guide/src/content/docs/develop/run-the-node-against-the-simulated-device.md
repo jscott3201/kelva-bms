@@ -258,15 +258,15 @@ default of the device, and the fan stops.
 ## Stop the node and the device
 
 1. Press Ctrl+C in the second terminal.
-2. Wait for the line `the node has stopped`. It ends with `claims_left=0`: the node holds nothing on the
-   device.
+2. Wait for the line `the node has stopped`. It ends with `claims_left=0`: no command of the node is left on
+   the device.
 3. Read the exit code of the node:
 
    ```bash
    echo $?
    ```
 
-   `0` means that every part stopped in order and nothing is left on the device.
+   `0` means that every part stopped in order and no command of the node is left on the device.
    [Run the node and stop it](/configure/run-and-stop-the-node/#exit-codes) lists the others.
 
 4. Type `stop` in the first terminal. The device says `The simulated device has stopped.` The stream in the
