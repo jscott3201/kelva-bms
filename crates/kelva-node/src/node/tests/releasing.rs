@@ -197,6 +197,32 @@ async fn a_claim_from_before_a_loss_of_power_is_released_by_the_next_start() {
     assert_eq!(building.ledger(), ["over restarted - restarted"]);
 }
 
+/// The link tells what the node sends, which the kill itself cannot see.
+#[tokio::test(start_paused = true)]
+async fn a_killed_node_sends_nothing_more() {
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let sent = || building.link.sent_by_node().len();
+    let before = sent();
+    sleep(60 * SECOND).await;
+    assert!(sent() > before, "a node that runs sends nothing either");
+    node.crash().await;
+    let before = sent();
+    sleep(600 * SECOND).await;
+    assert_eq!(sent(), before);
+}
+
+/// A test that went on would have the killed node beside the next one.
+#[tokio::test(start_paused = true)]
+#[should_panic(
+    expected = "the store is still open after 10s. Handles and writers that have it: 1."
+)]
+async fn a_kill_fails_the_test_when_something_keeps_the_store_of_the_node_open() {
+    let (_building, node) = Building::with_node().await;
+    let _keeps_it_open = node.node.parts.store.clone();
+    node.crash().await;
+}
+
 /// The slot is looked at before anything is sent to it.
 #[tokio::test(start_paused = true)]
 async fn a_start_leaves_what_somebody_else_wrote_since_the_loss_of_power() {

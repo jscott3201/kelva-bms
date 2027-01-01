@@ -428,12 +428,14 @@ impl Node {
 
     /// Takes the power from the node, and waits until nothing of it has the store open any more. A test that has a handle of
     /// its own on the node lets go of it before.
+    ///
+    /// The task that brings news to the streams is ended here by hand. [`Api`] does not end it when it is dropped, as the
+    /// server of a real node does, and the task asks the store for events for as long as it runs.
     pub async fn crash(mut self) {
         self.path.abort();
         if let Some(driver) = self.driver.take() {
             driver.stop().await;
         }
-        // What brings news to the streams goes on without an API until somebody ends it.
         self.api.kill_the_desk();
         let store = self.store.clone();
         drop(self);

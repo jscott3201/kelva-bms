@@ -51,6 +51,52 @@ pub fn files(building: &Building) -> BTreeMap<String, Vec<u8>> {
     files.collect()
 }
 
+/// Each file that is not as it was, with its size before and after.
+fn changed(before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
+    let size = |file: Option<&Vec<u8>>| {
+        file.map_or_else(|| "missing".to_owned(), |it| format!("{} bytes", it.len()))
+    };
+    let names: BTreeSet<_> = before.keys().chain(after.keys()).collect();
+    let files = names
+        .into_iter()
+        .map(|name| (name, before.get(name), after.get(name)));
+    let changed = files.filter(|(_, before, after)| before != after);
+    let told = changed.map(|(name, before, after)| {
+        format!("{name}: {} before, {} after", size(before), size(after))
+    });
+    told.collect()
+}
+
+#[test]
+fn a_file_that_changed_is_named_with_its_size_before_and_after_also_when_that_is_the_same() {
+    let files = |files: &[(&str, &str)]| {
+        let files = files.iter();
+        files
+            .map(|(name, bytes)| ((*name).to_owned(), bytes.as_bytes().to_vec()))
+            .collect()
+    };
+    let before = files(&[
+        ("gone", "1"),
+        ("node.db", "one"),
+        ("node.db-wal", "12"),
+        ("same", ""),
+    ]);
+    let after = files(&[
+        ("new", ""),
+        ("node.db", "two"),
+        ("node.db-wal", "123"),
+        ("same", ""),
+    ]);
+    assert_eq!(changed(&before, &before), Vec::<String>::new());
+    let expected = [
+        "gone: 1 bytes before, missing after",
+        "new: missing before, 0 bytes after",
+        "node.db: 3 bytes before, 3 bytes after",
+        "node.db-wal: 2 bytes before, 3 bytes after",
+    ];
+    assert_eq!(changed(&before, &after), expected);
+}
+
 /// A building whose node ran and was stopped, after somebody did this to its store.
 pub async fn after(does: &str) -> Building {
     let (building, node) = Building::with_node().await;
@@ -69,7 +115,8 @@ pub async fn refused(building: &Building) -> StartFailed {
     assert_eq!(building.link.sent_by_node().len(), sent);
     let steps = &not_started.stopped.steps;
     assert_eq!(*steps, [(Part::Store, StepEnd::InOrder)]);
-    assert!(files(building) == before, "the files changed");
+    let changed = changed(&before, &files(building));
+    assert!(changed.is_empty(), "the files changed: {changed:#?}");
     not_started.why
 }
 

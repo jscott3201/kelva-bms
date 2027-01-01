@@ -70,6 +70,12 @@ hide: timing, ordering or a shared resource is wrong.
   (`FROM_OUTSIDE` there).
   A disk that holds up a service, or a commit of it that hangs, is put into the store with the same feature
   (`kelva_base::store::faults`).
+- **A node that is killed.** The `crash` of each test kit drops the node and then waits with `Closing`
+  (`kelva_base::store::faults`) until every writer, the store's own connection and the thread of the checkpoint have let
+  go of the store. So no test starts the next node, or looks at the files, beside one that still closes. A connection that
+  only reads is not counted. The wait takes real time and leaves a paused clock alone. After 10 s the test is red: then a
+  part of the node goes on, or the test itself has a handle of the node, which it lets go of before the kill. A node that
+  has ended its process by itself is let go of with `Exits::let_go`.
 - **How long a test may take.** At most 60 s on CI, on x86_64 and on ARM64. A test that takes longer is cut in two;
   neither this figure nor the limit of nextest ("nextest profiles" above) is raised for it. What costs time in a test of a
   whole node on the simulated clock is the frames of its rules, up to a second each, because a scan thread looks at the

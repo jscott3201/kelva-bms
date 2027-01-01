@@ -135,6 +135,7 @@ async fn a_core_part_that_holds_its_lock_for_good_ends_the_process_and_the_claim
         assert_eq!(building.exits.take(), [CoreFault::Silent(part)]);
         holder.let_go();
         drop((hangs, looker));
+        building.exits.let_go();
         running.crash().await;
         assert_the_next_start_goes_on(&building, &claim).await;
     }

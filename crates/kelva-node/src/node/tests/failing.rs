@@ -84,6 +84,7 @@ async fn each_fault_ends_the_process_and_the_next_start_has_the_claims(part: Par
         assert_eq!(log.with("releasing every claim"), Vec::<String>::new());
         assert_eq!(log.with("node_stops"), Vec::<String>::new());
         drop(hangs);
+        building.exits.let_go();
         running.crash().await;
         assert_the_next_start_goes_on(&building, &claim).await;
         // It says what it found.

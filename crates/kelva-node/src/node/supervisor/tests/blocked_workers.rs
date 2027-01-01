@@ -365,6 +365,7 @@ fn block_the_core((site, running): (Site, Running)) {
     };
     assert!(is_of_the_core, "{exits:?}");
     drop((blocked, looker));
+    building.exits.let_go();
     site.core.runtime.block_on(async {
         running.crash().await;
         assert_the_next_start_goes_on(building, &claim).await;
@@ -449,6 +450,7 @@ fn a_core_part_that_blocks_its_thread_ends_the_process_and_the_next_start_has_it
                 site.assert_that_no_ping_follows_the_exit();
                 assert_eq!(building.exits.take(), [CoreFault::Silent(part)]);
                 drop((blocks, looker));
+                building.exits.let_go();
                 site.core.runtime.block_on(async {
                     running.crash().await;
                     assert_the_next_start_goes_on(building, &claim).await;

@@ -98,6 +98,7 @@ impl Store {
     pub(super) fn faults(&self) -> Arc<Faults> {
         Arc::clone(&self.0.faults)
     }
+
     /// What tells when this store is closed. Take it before the node is dropped that has the store.
     #[must_use]
     pub fn closing(&self) -> Closing {
@@ -138,8 +139,8 @@ impl Closing {
             let holders = self.store.strong_count();
             assert!(
                 !wait.left().is_zero(),
-                "the store is still open after {limit:?}, and {holders} handles or writers have it. With none of them it \
-                 is the store's own connection or the thread of the checkpoint."
+                "the store is still open after {limit:?}. Handles and writers that have it: {holders}. With none it is the \
+                 store's own connection or the thread of the checkpoint."
             );
             // A thread of the node needs the time, and a task of it the runtime.
             thread::sleep(Duration::from_millis(1));
