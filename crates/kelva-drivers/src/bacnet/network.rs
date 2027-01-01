@@ -8,7 +8,7 @@ use std::any::Any;
 use std::future::pending;
 use std::mem;
 use std::ops::ControlFlow;
-use std::pin::{Pin, pin};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -21,9 +21,7 @@ use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::board::{AllTurns, Blame, Board, InLine, Round, Target, Verdict, Wants, Which};
-use super::connection::{
-    Answer, Connection, Failed, OPENING, Why, by_now, no_longer_receives, own_text,
-};
+use super::connection::{Answer, Connection, Failed, OPENING, Why, no_longer_receives, own_text};
 use super::settings::Limits;
 use crate::contract::{Cause, Failure, FailureKind, Operation};
 
@@ -100,6 +98,11 @@ impl<T: TransportPort + 'static> Network<T> {
             Link::Open(connection) => Some(Arc::clone(connection)),
             Link::Closed | Link::Ended => None,
         }
+    }
+
+    /// Whether the driver was stopped. Until then, a link that was open and is not there any more has failed.
+    pub(super) fn is_ended(&self) -> bool {
+        matches!(&*self.link(), Link::Ended)
     }
 
     fn link(&self) -> MutexGuard<'_, Link<T>> {
@@ -270,21 +273,13 @@ where
             reason = "how long the link has been open, on Tokio's clock"
         )]
         let opened = Instant::now();
-        let end = {
-            let mut reads = pin!(collect(board, &connection, &mut plan, opened));
-            tokio::select! {
-                biased;
-                end = &mut reads => end,
-                end = connection.client.receive_ended() => {
-                    // A call under way sees the end too, and its record says that the link failed.
-                    by_now(reads).await.unwrap_or_else(|| Err(LinkFailed(no_longer_receives(end))))
-                }
-            }
-        };
-        quiet = match end {
-            Ok(quiet) => Some(quiet),
+        // A read under way sees the end of the link too, and its record says that the link failed.
+        let reads = collect(board, &connection, &mut plan, opened);
+        quiet = match connection.while_it_hears(reads).await {
+            Err(end) => return no_longer_receives(end),
+            Ok(Ok(quiet)) => Some(quiet),
             // When the link hears nothing any more, every request fails for that, and the reason says more.
-            Err(LinkFailed(text)) => {
+            Ok(Err(LinkFailed(text))) => {
                 let end = connection.client.receive_end();
                 return end.map_or(text, no_longer_receives);
             }
@@ -577,11 +572,12 @@ mod tests {
     use bacnet_client::client::ReceiveEnd;
     use kelva_base::clock::SimulatedClock;
     use kelva_base::supervision::{Pulse, ROUND};
-    use kelva_bench_device::InMemoryLink;
+    use kelva_bench_device::{InMemoryLink, NodePort};
 
     use super::super::board::tests::board;
+    use super::super::halves::Reader;
     use super::*;
-    use crate::contract::{PointAddress, PointSource};
+    use crate::contract::{CallError, PointAddress, PointSource};
 
     const SECOND: Duration = Duration::from_secs(1);
 
@@ -610,6 +606,18 @@ mod tests {
             let failure = timeout(SECOND, running).await.unwrap().unwrap();
             assert_eq!(failure, no_longer_receives(ReceiveEnd::Stopped));
         }
+    }
+
+    #[tokio::test]
+    async fn a_call_that_has_asked_finds_a_failed_link_until_the_driver_is_stopped() {
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let network = Arc::new(Network::<NodePort>::new(board));
+        let reader = Reader::new(Arc::clone(&network));
+        let told = async |has_asked| reader.turn(Cause::Collection, has_asked).await.err();
+        assert_eq!(told(false).await, Some(CallError::NotRunning));
+        assert_eq!(told(true).await, Some(CallError::LinkFailed));
+        network.end();
+        assert_eq!(told(true).await, Some(CallError::NotRunning));
     }
 
     /// An order hangs in its turn after some calls, so the network's own read behind it never gets one.

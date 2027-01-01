@@ -11,15 +11,15 @@ use kelva_bench_device::InMemoryLink;
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
     CallError, DeviceState, DownReason, FailureKind, NetworkState, NotSent, Operation, Outcome,
-    Pending, Report, ScanScope, Value, Via, WriteAnswer,
+    Pending, ScanScope, Value, Via, WriteAnswer,
 };
 use tokio::task::{JoinSet, yield_now};
 use tokio::time::timeout;
 
 use crate::orders::{collecting, collecting_with, finished, release, write};
 use crate::support::{
-    Bench, Closing, INSTANCE, POLL, READ, SECOND, confirmed, device_id, downs, person, point,
-    samples, written,
+    Bench, Closing, INSTANCE, POLL, READ, SECOND, confirmed, device_id, downs, inputs, person,
+    point, samples, written,
 };
 
 /// Ends the receive side of the node's open port.
@@ -56,6 +56,13 @@ impl Bench {
         end(&self.link, &self.closing);
     }
 
+    /// What came of the calls after the first `before`.
+    fn outcomes(&self, before: usize) -> Vec<(Operation, Outcome)> {
+        let after = self.exchanges().split_off(before);
+        let outcomes = after.iter().map(|one| (one.operation, one.outcome));
+        outcomes.collect()
+    }
+
     /// The next port that ends says why.
     fn mend(&self) {
         let panics = &self.closing.panics_when_asked;
@@ -83,9 +90,7 @@ impl Bench {
 async fn whatever_ends_the_receive_side_while_the_driver_collects_the_link_has_failed_and_opens_again()
  {
     for (end, reason) in ENDS {
-        let (bench, _device) = Bench::with_device().await;
-        let mut updates = bench.watch(&READ);
-        bench.settle().await;
+        let (bench, _device, mut updates) = collecting().await;
         samples(&mut updates).await;
         for (restarts, wait) in [(1, 1), (2, 2), (3, 4)] {
             bench.end(end);
@@ -113,19 +118,42 @@ async fn whatever_ends_the_receive_side_while_the_driver_collects_the_link_has_f
     }
 }
 
-/// What a caller of `operation` is told. Nobody asks for the regular read, so nobody is told of it.
-async fn told(bench: &Bench, operation: Operation) -> CallError {
-    let points = [point(1)];
-    let told = match operation {
-        Operation::ReadNow => bench.read.read_now(&points, person()).await.err(),
-        Operation::Inventory => bench.read.inventory(device_id(), person()).await.err(),
-        Operation::Write => match bench.write.apply(write(bench, 21.0)).await {
-            Err(NotSent::Unread(error)) => Some(error),
-            other => panic!("{other:?}"),
-        },
-        _ => Some(CallError::LinkFailed),
+/// Why `operation` brought nothing, or not all, and whether a request that writes went out for it.
+fn ends_with(bench: &Bench, operation: Operation) -> Pending<'static, (Option<CallError>, bool)> {
+    let why = |error| match error {
+        NotSent::Unread(error) => Some(error),
+        NotSent::LinkFailed(_) => Some(CallError::LinkFailed),
+        other => panic!("{other:?}"),
     };
-    told.unwrap()
+    let order = match operation {
+        Operation::Write => bench.write.apply(write(bench, 22.0)),
+        Operation::Release => bench.write.release(release(bench, &[21.0])),
+        Operation::Inspect => {
+            let look = bench.write.inspect(bench.write.place_of(point(1)).unwrap());
+            return Box::pin(async move { (look.await.err().and_then(why), false) });
+        }
+        _ => {
+            let read = Arc::clone(&bench.read);
+            return Box::pin(async move {
+                let error = match operation {
+                    Operation::ReadNow => read.read_now(&[point(1)], person()).await.err(),
+                    Operation::Scan => read.scan(everything(), person()).await.err(),
+                    Operation::Inventory => {
+                        let found = read.inventory(device_id(), person()).await;
+                        found.map_or_else(Some, |found| found.stopped)
+                    }
+                    other => panic!("nobody waits for {other:?}"),
+                };
+                (error, false)
+            });
+        }
+    };
+    Box::pin(async move {
+        match order.await {
+            Ok(report) => (report.after.err(), true),
+            Err(error) => (why(error), false),
+        }
+    })
 }
 
 #[tokio::test(start_paused = true)]
@@ -152,13 +180,16 @@ async fn what_waits_for_the_device_when_the_receive_side_ends_fails_at_once_and_
                 let before = bench.exchanges().len();
                 bench.end(end);
                 bench.settle().await;
-                let ended = bench.exchanges().split_off(before);
-                let ended = ended.iter().map(|one| (one.operation, one.outcome));
-                let ended: Vec<_> = ended.collect();
-                assert_eq!(ended, [(operation, Outcome::LinkFailed)], "{reason}");
+                let failed = [(operation, Outcome::LinkFailed)];
+                assert_eq!(bench.outcomes(before), failed, "{reason}");
             };
-            let (told, ()) = tokio::join!(told(&bench, operation), ends);
-            assert_eq!(told, CallError::LinkFailed, "{operation:?}");
+            if operation == Operation::Poll {
+                // Nobody asks for the regular read, so nobody is told of it.
+                ends.await;
+            } else {
+                let (told, ()) = tokio::join!(ends_with(&bench, operation), ends);
+                assert_eq!(told, (Some(CallError::LinkFailed), false), "{operation:?}");
+            }
             let lost = downs(&mut updates).await;
             let reasons: Vec<_> = lost.iter().map(|down| down.reason).collect();
             assert_eq!(reasons, [DownReason::DriverFailed; 3], "{operation:?}");
@@ -193,9 +224,8 @@ async fn a_regular_read_that_waits_for_its_pace_when_the_receive_side_ends_has_a
             bench.pass(tenths * SECOND / 10).await;
             bench.end(end);
             bench.settle().await;
-            let ended = bench.exchanges().split_off(before);
-            let ended: Vec<_> = ended.iter().map(|one| one.outcome).collect();
-            assert_eq!(ended, [Outcome::LinkFailed], "{tenths} {reason}");
+            let failed = [(Operation::Poll, Outcome::LinkFailed)];
+            assert_eq!(bench.outcomes(before), failed, "{tenths} {reason}");
             let lost = downs(&mut updates).await;
             let reasons: Vec<_> = lost.iter().map(|down| down.reason).collect();
             assert_eq!(reasons, [DownReason::DriverFailed; 3], "{tenths} {reason}");
@@ -207,48 +237,6 @@ async fn a_regular_read_that_waits_for_its_pace_when_the_receive_side_ends_has_a
             let failure = health.last_failure.unwrap();
             assert!(failure.text.ends_with(reason), "{tenths} {failure:?}");
         }
-    }
-}
-
-/// Why `operation` brought nothing, or not all, and whether a request that writes went out for it.
-fn ends_with(bench: &Bench, operation: Operation) -> Pending<'static, (Option<CallError>, bool)> {
-    let of_order = |done: Result<Report, NotSent>| match done {
-        Ok(report) => (report.after.err(), true),
-        Err(NotSent::Unread(error)) => (Some(error), false),
-        Err(NotSent::LinkFailed(_)) => (Some(CallError::LinkFailed), false),
-        Err(other) => panic!("{other:?}"),
-    };
-    let read = Arc::clone(&bench.read);
-    match operation {
-        Operation::ReadNow => {
-            Box::pin(async move { (read.read_now(&[point(1)], person()).await.err(), false) })
-        }
-        Operation::Inventory => Box::pin(async move {
-            let found = read.inventory(device_id(), person()).await;
-            (found.map_or_else(Some, |found| found.stopped), false)
-        }),
-        Operation::Scan => {
-            Box::pin(async move { (read.scan(everything(), person()).await.err(), false) })
-        }
-        Operation::Inspect => {
-            let look = bench.write.inspect(bench.write.place_of(point(1)).unwrap());
-            Box::pin(async move {
-                match look.await {
-                    Ok(_) => (None, false),
-                    Err(NotSent::Unread(error)) => (Some(error), false),
-                    Err(other) => panic!("{other:?}"),
-                }
-            })
-        }
-        Operation::Write => {
-            let order = bench.write.apply(write(bench, 22.0));
-            Box::pin(async move { of_order(order.await) })
-        }
-        Operation::Release => {
-            let order = bench.write.release(release(bench, &[21.0]));
-            Box::pin(async move { of_order(order.await) })
-        }
-        other => panic!("nobody waits for {other:?}"),
     }
 }
 
@@ -320,7 +308,73 @@ async fn whoever_waits_for_the_pace_when_the_receive_side_ends_is_told_at_once_t
     }
 }
 
-/// The stack notes the end and then fails what is open. Between the two the driver may look, on another thread.
+/// What `call` gives when the link ends while it waits for its next turn. Two others of the same cause stand in that
+/// line `after` so long. The first has the turn then, and when it is the turn of `call`, the driver has closed the link.
+async fn cut_off_in_line<V: Send + 'static>(
+    bench: &Bench,
+    after: Duration,
+    end: End,
+    call: Pending<'static, V>,
+) -> V {
+    let call = tokio::spawn(call);
+    bench.pass(after).await;
+    let first = tokio::spawn(ends_with(bench, Operation::ReadNow));
+    let _second = tokio::spawn(ends_with(bench, Operation::ReadNow));
+    bench.pass(SECOND).await;
+    assert!(!call.is_finished());
+    bench.end(end);
+    bench.settle().await;
+    assert_eq!(first.await.unwrap().0, Some(CallError::LinkFailed));
+    assert!(call.is_finished());
+    call.await.unwrap()
+}
+
+/// It waits after the facts, after the list, or between two facts when they took too long in one request.
+#[tokio::test(start_paused = true)]
+async fn an_inventory_that_waits_between_two_questions_when_the_receive_side_ends_has_a_failed_link_too()
+ {
+    let limits = Limits {
+        request_timeout: 2 * SECOND,
+        longest_call: 2 * SECOND,
+        ..Limits::default()
+    };
+    let asked = |outcome| (Operation::Inventory, outcome);
+    let (answered, slow) = (asked(Outcome::Answered), asked(Outcome::Abandoned));
+    for (halves, own) in [(1, vec![answered]), (3, vec![answered; 2]), (3, vec![slow])] {
+        for (end, reason) in ENDS {
+            let (bench, device, _updates) = collecting_with(limits).await;
+            device.answer_after(SECOND);
+            if own == [slow] {
+                device.refuse_multiple();
+            }
+            let call = ends_with(&bench, Operation::Inventory);
+            let (told, _) = cut_off_in_line(&bench, halves * SECOND / 2, end, call).await;
+            assert_eq!(told, Some(CallError::LinkFailed), "{own:?} {reason}");
+            let mut outcomes = bench.outcomes(1);
+            outcomes.retain(|one| *one != (Operation::ReadNow, Outcome::LinkFailed));
+            assert_eq!(outcomes, own, "{reason}");
+        }
+    }
+}
+
+/// So many points take two requests.
+#[tokio::test(start_paused = true)]
+async fn a_read_now_that_waits_between_two_requests_when_the_receive_side_ends_has_a_failed_link_too()
+ {
+    for (end, reason) in ENDS {
+        let (bench, device) = Bench::with_device().await;
+        let _updates = bench.read.watch(inputs(20)).unwrap();
+        bench.pass(SECOND).await;
+        device.answer_after(SECOND);
+        let (read, points) = (Arc::clone(&bench.read), Vec::from_iter((1..=20).map(point)));
+        let call = Box::pin(async move { read.read_now(&points, person()).await });
+        let told = cut_off_in_line(&bench, SECOND / 2, end, call).await;
+        assert_eq!(told, Err(CallError::LinkFailed), "{reason}");
+    }
+}
+
+/// The stack notes the end and then fails what is open. Between the two the driver may look, on another thread. What it
+/// does then has a test without chance. This one holds that the driver's loop comes to that with the real stack.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn on_several_threads_a_regular_read_under_way_when_the_receive_side_ends_has_a_failed_link()
 {
@@ -333,7 +387,7 @@ async fn on_several_threads_a_regular_read_under_way_when_the_receive_side_ends_
         });
     }
     let rounds = async {
-        for round in 0..300 {
+        for round in 0..50 {
             let (bench, device) = Bench::with_device().await;
             device.stop_answering();
             let _updates = bench.watch(&READ);
@@ -344,9 +398,8 @@ async fn on_several_threads_a_regular_read_under_way_when_the_receive_side_ends_
             while !matches!(bench.read.health().state, NetworkState::Down { .. }) {
                 yield_now().await;
             }
-            let ended = bench.exchanges();
-            let ended: Vec<_> = ended.iter().map(|one| one.outcome).collect();
-            assert_eq!(ended, [Outcome::LinkFailed], "{round}");
+            let failed = [(Operation::Poll, Outcome::LinkFailed)];
+            assert_eq!(bench.outcomes(0), failed, "{round}");
         }
     };
     timeout(60 * SECOND, rounds).await.unwrap();
@@ -372,10 +425,8 @@ async fn an_inventory_element_by_element_whose_link_ends_is_a_failed_link_and_no
             assert!(inventory.is_finished(), "{element} {reason}");
             let (error, _) = inventory.await.unwrap();
             assert_eq!(error, Some(CallError::LinkFailed), "{element} {reason}");
-            let record = bench.exchanges().pop().unwrap();
-            let record = (record.operation, record.outcome);
             let failed = (Operation::Inventory, Outcome::LinkFailed);
-            assert_eq!(record, failed, "{element} {reason}");
+            assert_eq!(bench.outcomes(0).pop(), Some(failed), "{element} {reason}");
         }
     }
 }
@@ -437,30 +488,18 @@ async fn an_order_whose_answer_is_cut_off_is_sent_once_and_the_slot_says_over_th
 async fn an_end_that_comes_while_the_driver_stops_is_no_failure() {
     for takes in CLOSINGS {
         for (end, reason) in ENDS {
-            let (bench, _device) = Bench::with_device().await;
-            let _updates = bench.watch(&READ);
-            bench.settle().await;
+            let (bench, _device, _updates) = collecting().await;
             *bench.closing.takes.lock().unwrap() = takes;
-            let Bench {
-                read,
-                task,
-                closing,
-                link,
-                ..
-            } = bench;
-            let stopped = tokio::spawn(task.stop());
-            while closing.begun.load(Ordering::Relaxed) == 0 {
+            let stopped = tokio::spawn(bench.task.stop());
+            while bench.closing.begun.load(Ordering::Relaxed) == 0 {
                 yield_now().await;
             }
-            end(&link, &closing);
+            end(&bench.link, &bench.closing);
             stopped.await.unwrap();
-            let health = read.health();
+            let health = bench.read.health();
             assert_eq!(health.state, NetworkState::Stopped, "{reason}");
-            assert_eq!(
-                (health.last_failure, health.restarts),
-                (None, 0),
-                "{reason}"
-            );
+            let failures = (health.last_failure, health.restarts);
+            assert_eq!(failures, (None, 0), "{reason}");
         }
     }
 }
@@ -470,9 +509,7 @@ async fn an_end_that_comes_while_the_driver_stops_is_no_failure() {
 async fn an_end_at_any_moment_around_the_stop_is_no_failure_once_the_stop_was_asked_for() {
     for steps in -12_i32..=12 {
         for (end, reason) in ENDS {
-            let (bench, _device) = Bench::with_device().await;
-            let _updates = bench.watch(&READ);
-            bench.settle().await;
+            let (bench, _device, _updates) = collecting().await;
             if steps >= 0 {
                 bench.end(end);
             }
@@ -480,22 +517,15 @@ async fn an_end_at_any_moment_around_the_stop_is_no_failure_once_the_stop_was_as
                 yield_now().await;
             }
             let before = bench.read.health();
-            let Bench {
-                read,
-                task,
-                closing,
-                link,
-                ..
-            } = bench;
-            let stopped = tokio::spawn(task.stop());
+            let stopped = tokio::spawn(bench.task.stop());
             for _ in steps..0 {
                 yield_now().await;
             }
             if steps < 0 {
-                end(&link, &closing);
+                end(&bench.link, &bench.closing);
             }
             stopped.await.unwrap();
-            let health = read.health();
+            let health = bench.read.health();
             assert_eq!(health.state, NetworkState::Stopped, "{reason}");
             assert_eq!(health.last_failure, before.last_failure, "{steps} {reason}");
         }
@@ -507,9 +537,7 @@ async fn an_end_at_any_moment_around_the_stop_is_no_failure_once_the_stop_was_as
 async fn an_end_that_comes_while_the_driver_closes_a_failed_link_is_no_second_failure() {
     for takes in CLOSINGS {
         for (end, reason) in ENDS {
-            let (bench, _device) = Bench::with_device().await;
-            let _updates = bench.watch(&READ);
-            bench.settle().await;
+            let (bench, _device, _updates) = collecting().await;
             bench.link.cut_off_node();
             bench.end_while_it_closes(takes, end).await;
             let health = bench.read.health();
@@ -530,9 +558,7 @@ async fn an_end_that_comes_while_the_driver_closes_a_silent_link_is_no_failure()
     };
     for takes in CLOSINGS {
         for (end, reason) in ENDS {
-            let (bench, device) = Bench::with_limits(limits).await;
-            let _updates = bench.watch(&READ);
-            bench.settle().await;
+            let (bench, device, _updates) = collecting_with(limits).await;
             device.stop_answering();
             bench.end_while_it_closes(takes, end).await;
             let health = bench.read.health();
@@ -572,11 +598,10 @@ async fn a_scan_whose_link_ends_fails_at_once_whether_it_had_an_answer_or_not() 
             bench.end(end);
             bench.settle().await;
             assert!(scan.is_finished(), "{reason}");
-            let failed = scan.await.unwrap();
-            assert_eq!(failed, Err(CallError::LinkFailed), "{answers} {reason}");
-            let record = bench.exchanges().pop().unwrap();
-            let record = (record.operation, record.outcome);
-            assert_eq!(record, (Operation::Scan, Outcome::LinkFailed), "{reason}");
+            let told = scan.await.unwrap();
+            assert_eq!(told, Err(CallError::LinkFailed), "{answers} {reason}");
+            let failed = (Operation::Scan, Outcome::LinkFailed);
+            assert_eq!(bench.outcomes(0).pop(), Some(failed), "{reason}");
         }
     }
 }

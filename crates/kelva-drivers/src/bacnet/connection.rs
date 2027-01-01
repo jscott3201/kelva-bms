@@ -279,12 +279,28 @@ impl<T: TransportPort + 'static> Connection<T> {
         Ok(Dated { readings, asked })
     }
 
+    /// What `part` gives, or how the link ended when it hears nothing any more.
+    ///
+    /// The stack notes the end first and fails the requests after it, so that the driver can see the one before the
+    /// other, on another thread. So `part` is looked at once more then, and what it has brought by now counts.
+    pub(super) async fn while_it_hears<F: Future>(&self, part: F) -> Result<F::Output, ReceiveEnd> {
+        let mut part = pin!(part);
+        tokio::select! {
+            biased;
+            done = &mut part => Ok(done),
+            end = self.client.receive_ended() => tokio::select! {
+                biased;
+                done = part => Ok(done),
+                () = ready(()) => Err(end),
+            },
+        }
+    }
+
     /// Runs `part` of `call`, and ends it when the link hears nothing any more.
     ///
     /// The stack fails what it has sent then. But what waits for the pace of the network, or for another request to
-    /// the device, goes on to wait, and would hear of it only after that. And the stack notes the end first and fails
-    /// the requests after it, so that the driver can see the one before the other. So every part that waits for
-    /// the device is run here. What it had brought when the link ended counts.
+    /// the device, goes on to wait, and would hear of it only after that. So every part that waits for the device is
+    /// run here.
     ///
     /// # Errors
     ///
@@ -298,15 +314,9 @@ impl<T: TransportPort + 'static> Connection<T> {
         // The stack's futures are large, and each layer that holds one has it twice. So it has a place of its own.
         let part = Box::pin(part);
         async move {
-            let mut part = pin!(call.charge(part));
-            tokio::select! {
-                biased;
-                done = &mut part => done,
-                _ = self.client.receive_ended() => {
-                    let cut_off = Error::ReceiveEnded { sent: true };
-                    by_now(part).await.unwrap_or(Err(OpsError::Client(cut_off)))
-                }
-            }
+            let cut_off = OpsError::Client(Error::ReceiveEnded { sent: true });
+            let done = self.while_it_hears(call.charge(part)).await;
+            done.unwrap_or(Err(cut_off))
         }
     }
 
@@ -440,15 +450,6 @@ impl<T: TransportPort + 'static> Connection<T> {
             ended,
             samples,
         })
-    }
-}
-
-/// What `part` gives if it can end now. It is not waited for.
-pub(super) async fn by_now<F: Future>(part: F) -> Option<F::Output> {
-    tokio::select! {
-        biased;
-        done = part => Some(done),
-        () = ready(()) => None,
     }
 }
 
@@ -601,8 +602,8 @@ pub(super) fn own_text(error: &dyn std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use std::future::poll_fn;
+    use std::mem;
     use std::task::Poll;
-    use std::thread;
     use std::time::UNIX_EPOCH;
 
     use bacnet_types::error::{Lifecycle, Refusal};
@@ -613,37 +614,34 @@ mod tests {
     use super::*;
     use crate::contract::{Cause, Operation};
 
-    /// The link ends on another thread while the driver looks whether the answer is there, and the answer is there
-    /// a moment later.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    /// On another thread the link may end, and a part come to its end, after the driver looked at the part. This one
+    /// has nothing at the first look and its answer at the second, and the link has ended before both.
+    #[tokio::test]
     async fn an_answer_that_came_by_the_end_of_the_link_counts() {
-        for has_answer in [true, false] {
-            let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
-            let link = InMemoryLink::new();
-            let limits = Arc::new(RequestLimits::new(1));
-            let connection = Connection::open(link.node_port(), &board.settings, limits);
-            let connection = connection.await.unwrap();
-            let call = board.begin(None, Cause::Collection, Operation::Poll);
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let link = InMemoryLink::new();
+        let limits = Arc::new(RequestLimits::new(1));
+        let connection = Connection::open(link.node_port(), &board.settings, limits);
+        let connection = connection.await.unwrap();
+        link.end_receiving();
+        let end = connection.client.receive_ended().await;
+        let at_the_second_look = |answer: Option<u8>| {
             let mut is_first = true;
-            let part = poll_fn(|_| {
-                if !is_first && has_answer {
-                    return Poll::Ready(Ok(7));
-                }
-                is_first = false;
-                link.end_receiving();
-                for _ in 0..2_000 {
-                    if connection.client.receive_end().is_some() {
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(5));
-                }
-                Poll::Pending
-            });
-            let done = timeout(OPENING, connection.charge(&call, part)).await;
-            match done.unwrap() {
-                Ok(answer) => assert!(has_answer && answer == 7),
-                Err(error) => assert!(!has_answer && Why::of(&error) == Why::Link, "{error:?}"),
-            }
+            poll_fn(move |_| match answer {
+                Some(answer) if !mem::replace(&mut is_first, false) => Poll::Ready(answer),
+                _ => Poll::Pending,
+            })
+        };
+        for answer in [Some(7), None] {
+            let read = connection.while_it_hears(at_the_second_look(answer));
+            assert_eq!(read.await, answer.ok_or(end));
+            let call = board.begin(None, Cause::Collection, Operation::Poll);
+            let part = async { Ok(at_the_second_look(answer).await) };
+            let charged = connection.charge(&call, part).await;
+            assert_eq!(
+                charged.map_err(|error| Why::of(&error)),
+                answer.ok_or(Why::Link)
+            );
         }
     }
 

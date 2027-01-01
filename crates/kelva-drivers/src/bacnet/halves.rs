@@ -164,11 +164,19 @@ impl<T: TransportPort + 'static> Reader<T> {
     }
 
     /// Waits for the turn of a call for `cause`, and gives the link that is open then. The link is
-    /// not closed for a new one as long as the turn is kept.
-    async fn turn(&self, cause: Cause) -> Result<(Turn<'_>, Arc<Connection<T>>), CallError> {
+    /// not closed for a new one as long as the turn is kept. A call that `has_asked` something before had a
+    /// link, so without one it is told that this failed, unless the driver was stopped.
+    pub(super) async fn turn(
+        &self,
+        cause: Cause,
+        has_asked: bool,
+    ) -> Result<(Turn<'_>, Arc<Connection<T>>), CallError> {
         let turn = self.network.board.turns.one(cause).await;
-        let connection = self.network.connection().ok_or(CallError::NotRunning)?;
-        Ok((turn, connection))
+        match self.network.connection() {
+            Some(connection) => Ok((turn, connection)),
+            None if has_asked && !self.network.is_ended() => Err(CallError::LinkFailed),
+            None => Err(CallError::NotRunning),
+        }
     }
 
     /// Waits until the device may be asked. That lasts for as long as the place is kept: until the board
@@ -186,7 +194,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         if instances.is_empty() || *instances.end() > last {
             return Err(CallError::InvalidScope);
         }
-        let (_turn, connection) = self.turn(cause).await?;
+        let (_turn, connection) = self.turn(cause, false).await?;
         let board = &self.network.board;
         let limits = &board.settings.limits;
         let question = Discover::local()
@@ -241,7 +249,7 @@ impl<T: TransportPort + 'static> Reader<T> {
             // Before the turn, so that it is refused at once, and after it, because another call may
             // have had it for long.
             is_there()?;
-            let (_turn, connection) = self.turn(cause).await?;
+            let (_turn, connection) = self.turn(cause, !samples.is_empty()).await?;
             let _place = self.place().await;
             is_there()?;
             let Some(part) = connection.calls(&rest, MOST_POINTS).into_iter().next() else {
@@ -306,11 +314,11 @@ impl<T: TransportPort + 'static> Reader<T> {
         let board = &self.network.board;
         let identity = board.settings.identity;
         let wanted = FACTS.map(|property| PropertyRef::new(identity, property));
-        let readings = match self.ask(deadline, cause, &wanted).await {
+        let readings = match self.ask(deadline, cause, &wanted, false).await {
             Err(CallError::TookTooLong) => {
                 let mut readings = Vec::new();
                 for one in wanted {
-                    readings.extend(self.ask(deadline, cause, &[one]).await?);
+                    readings.extend(self.ask(deadline, cause, &[one], true).await?);
                 }
                 readings
             }
@@ -337,9 +345,10 @@ impl<T: TransportPort + 'static> Reader<T> {
         deadline: Instant,
         cause: Cause,
         wanted: &[PropertyRef],
+        has_asked: bool,
     ) -> Result<Vec<Reading>, CallError> {
         let board = &self.network.board;
-        let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
+        let (_turn, connection) = in_time(deadline, self.turn(cause, has_asked)).await??;
         let _place = in_time(deadline, self.place()).await?;
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
         // A call that is cut off here is recorded as abandoned.
@@ -381,7 +390,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         cause: Cause,
     ) -> Result<Vec<ObjectIdentifier>, CallError> {
         let board = &self.network.board;
-        let (_turn, connection) = in_time(deadline, self.turn(cause)).await??;
+        let (_turn, connection) = in_time(deadline, self.turn(cause, true)).await??;
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
         let list = in_time(deadline, self.list(&connection, &call)).await?;
         let ended = board.clock.now();
@@ -472,7 +481,7 @@ impl<T: TransportPort + 'static> Reader<T> {
     /// which can take a minute. So it ends after the longest time for one call, with nothing.
     async fn page(&self, deadline: Instant, objects: &[ObjectIdentifier], cause: Cause) -> Page {
         let board = &self.network.board;
-        let (_turn, connection) = match in_time(deadline, self.turn(cause)).await {
+        let (_turn, connection) = match in_time(deadline, self.turn(cause, true)).await {
             Ok(Ok(turn)) => turn,
             Ok(Err(error)) | Err(error) => return Page::Read(Vec::new(), Some(error)),
         };
