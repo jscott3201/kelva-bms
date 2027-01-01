@@ -9,9 +9,10 @@ This page has a table of causes that keep the node from starting, and says what 
 the steps for a value that is still on the equipment, and for a copy of the store.
 
 A start can be refused before there is a log. Then the node prints a message that begins with `kelva-node:` and ends.
-That happens when it cannot read the configuration file, when the file has a mistake, or when you run the node as root.
 
-[The check of the file](/configure/write-the-configuration-file/#write-and-check-a-file) shows the same mistakes.
+That happens when it cannot read the configuration file, when the file has a mistake, or when you run the node as root.
+It also happens when the system gives the node no thread for its log (`cannot start the log`).
+[The check of the file](/configure/write-the-configuration-file/#write-and-check-a-file) shows the mistakes of the file too.
 
 After that, the line `the node does not start` in the log gives the cause:
 
@@ -29,6 +30,8 @@ After that, the line `the node does not start` in the log gives the cause:
 | `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |
 | `the clock of the system did not answer in time` | The system took more than 20 seconds to say what time it is and whether that is right. Start the machine again. If that does not help, look for a fault of the machine or its system. |
 | `the port of the API cannot be listened on` | Another program took the address while the node started. Stop it, or change `address` in `[api]`. |
+| A cause that begins with `there is no thread`. Or there is no such line, and the last one is `a panic` with `OS can't spawn worker thread`. | The system gives the node no more threads. Look at the free memory, and at the limit that the system or service manager sets for the node, such as `TasksMax` of systemd. |
+| `there are no threads` | The words after the colon say why. With `Too many open files`, raise the node's limit of open files in the system or the service manager, such as `LimitNOFILE` of systemd. |
 | `the driver does not start`, `a point cannot be taken`, `a point cannot be collected`, or `the fault rule cannot be bound` | The check of the configuration file finds such a mistake before the start. So this is a defect of the node: report the line. |
 | The name of a part and `ended`, such as `the API ended` | The part failed while the node started it. Start the node again. If the line comes back, report it. |
 
@@ -44,10 +47,11 @@ The cause does not always say which of the two it was. Look at the last line of 
 
 | Last line | What the start did |
 | --- | --- |
-| None that begins with `the node has stopped` | It released nothing. What the last run left stays there until a start gets through. |
+| `the node does not start`, or the end of a message that begins with `kelva-node:` | It released nothing. What the last run left stays there until a start gets through. |
 | `the node has stopped before it read its ledger` | The same. |
 | `the node has stopped, and not as it should` | It released the values that it could. `claims_left` [counts those that are left](/configure/run-and-stop-the-node/#what-is-left-after-a-stop). |
 | `the node has stopped, and could not read its ledger at the end` | Nobody knows how many values are left. Start the node again when the cause is gone. |
+| `told to stop a second time, so the node ends now; …`, or any other line | The node may have been releasing values when it ended. Nobody knows how many are left. Start the node again when the cause is gone. |
 
 If the node ended with exit code 3, read
 [When the node ends itself](/configure/when-a-part-of-the-node-fails/#when-the-node-ends-itself) instead.
