@@ -56,7 +56,7 @@ fn published(number: u8, publisher: Publisher, accepts: Accepts) -> PublishedPoi
 }
 
 /// A table with the one point 1, which [`SERVICE`] publishes.
-fn table(accepts: Accepts) -> Table {
+pub fn table(accepts: Accepts) -> Table {
     Table::with_published([], [published(1, SERVICE, accepts)])
 }
 
@@ -70,13 +70,13 @@ fn declared(point: &Point) -> Declared {
 }
 
 /// A run of [`SERVICE`]: what its supervisor keeps, and what it publishes point 1 with.
-struct Run {
-    fence: Fence,
+pub struct Run {
+    pub fence: Fence,
     handle: PublisherHandle,
 }
 
 impl Run {
-    fn of(table: &Table) -> Self {
+    pub fn of(table: &Table) -> Self {
         let fence = Fence::default();
         let point = declared(table.read().point());
         let handle = table
@@ -86,7 +86,7 @@ impl Run {
         Self { fence, handle }
     }
 
-    fn publish(&self, finding: Finding, found: Moment) -> Result<Taken, PublishRefused> {
+    pub fn publish(&self, finding: Finding, found: Moment) -> Result<Taken, PublishRefused> {
         self.handle.publish(id(1), finding, found)
     }
 }
@@ -515,6 +515,8 @@ fn a_publisher_has_one_handle_until_the_pass_of_it_is_over_and_another_publisher
     for (number, pass) in [(1, &fence), (1, &next), (2, &next)] {
         assert_eq!(ask(SERVICE, number, pass).unwrap_err(), refused);
     }
+    let words = "the last run of device_health may still publish";
+    assert_eq!(refused.to_string(), words);
     let other = ask(OTHER, 3, &next).unwrap();
     other.publish(id(3), number(1.0), table.now()).unwrap();
     // The one that has the handle goes on.
@@ -539,6 +541,14 @@ fn the_drivers_side_gets_neither_a_value_nor_a_down_mark_into_a_published_point(
         |table, run| drop(run.publish(no_value("no answer"), table.now()).unwrap()),
         |table, _| table.intake.set_enabled(id(1), false).unwrap(),
     ];
+    let asked = |table: &Table, at| {
+        let refused = Err(NotTaken::Published(id(1)));
+        let mut observation = table.number(99.0);
+        observation.arrived = at;
+        assert_eq!(table.intake.take(id(1), observation), refused);
+        let reason = FieldText::new("no answer");
+        assert_eq!(table.intake.mark_down(id(1), reason, at), refused);
+    };
     for prepare in prepared {
         let table = table(TEMPERATURE);
         let run = Run::of(&table);
@@ -548,18 +558,15 @@ fn the_drivers_side_gets_neither_a_value_nor_a_down_mark_into_a_published_point(
         table.clock.advance(SECOND);
         let before = shown(&table);
         for at in [earlier, table.now()] {
-            let refused = Err(NotTaken::Published(id(1)));
-            let mut observation = table.number(99.0);
-            observation.arrived = at;
-            assert_eq!(table.intake.take(id(1), observation), refused);
-            let reason = FieldText::new("no answer");
-            assert_eq!(table.intake.mark_down(id(1), reason, at), refused);
+            asked(&table, at);
             assert_eq!(shown(&table), before);
         }
-        // Nor did it change the time from which on a finding counts.
+        // Nor does it change the time from which on a finding counts: one from before the driver's last words is taken.
         table.intake.set_enabled(id(1), true).unwrap();
-        run.publish(number(14.0), table.now()).unwrap();
-        assert_eq!(table.quality(), Quality::Ok);
+        let found = table.now();
+        table.clock.advance(SECOND);
+        asked(&table, table.now());
+        assert_eq!(run.publish(number(14.0), found), Ok(Taken::Good));
     }
 }
 
@@ -571,11 +578,13 @@ fn an_age_outside_its_bounds_is_refused_for_a_published_point_alone() {
         let clock = SimulatedClock::starting_at(start());
         Intake::with_published([], [point], clock.clock(), START).map(|_| ())
     };
-    for age in [SHORTEST_AGE, AGE, LONGEST_AGE] {
+    let (shortest, longest) = (3 * SECOND, 15 * 60 * SECOND);
+    assert_eq!((SHORTEST_AGE, LONGEST_AGE), (shortest, longest));
+    for age in [shortest, AGE, longest] {
         assert_eq!(with_age(age), Ok(()));
     }
     let refused = InvalidPoint::AgeOutOfBounds(id(1));
-    for age in [SHORTEST_AGE - INSTANT, LONGEST_AGE + INSTANT] {
+    for age in [shortest - INSTANT, longest + INSTANT] {
         assert_eq!(with_age(age), Err(refused));
     }
     assert!(refused.to_string().contains(&id(1).to_string()));

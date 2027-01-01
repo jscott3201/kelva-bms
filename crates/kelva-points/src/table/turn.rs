@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use super::locks::{Mutex, MutexGuard, Pass, PoisonError};
-use crate::table::publishing::{NoHandle, Publisher};
+use super::publishing::{NoHandle, Publisher};
 
 /// Where the writers wait for their turn.
 #[derive(Debug, Default)]
