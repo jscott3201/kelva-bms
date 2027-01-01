@@ -4,14 +4,15 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Barrier, mpsc};
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{hint, thread};
 
 use kelva_base::clock::{Clock, Moment};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
 use kelva_points::table::{Intake, LatestValues, NotTaken, PointState, Quality, Reading};
 use kelva_points::text::FieldText;
 
+use crate::published::{self, Run};
 use crate::support::{START, TEMPERATURE, Table, id, point};
 
 /// Far longer than any of these tests needs, and shorter than the runner's own limit.
@@ -241,11 +242,10 @@ fn a_reader_that_keeps_its_readings_and_stops_does_not_hold_up_a_writer() {
     }
 }
 
-#[test]
-fn a_point_that_is_disabled_beside_its_writer_stays_disabled() {
+/// Enables and disables point 1 again and again beside a thread that does nothing but `write` to it, and looks whether it
+/// stays disabled each time. The clock of `table` stands still, so that nothing is refused for its time.
+fn stays_disabled(table: &Table, write: impl Fn() + Sync) {
     const ROUNDS: u32 = 20_000;
-    // The clock stands still, so that no sample is refused for its time.
-    let table = Table::with_temperature();
     let done = AtomicBool::new(false);
     let start = Barrier::new(2);
     let mut came_back = 0;
@@ -254,7 +254,7 @@ fn a_point_that_is_disabled_beside_its_writer_stays_disabled() {
             let deadline = Instant::now() + DEADLINE;
             start.wait();
             while !done.load(Ordering::Relaxed) && Instant::now() < deadline {
-                let _ = table.intake.take(id(1), table.number(13.0));
+                write();
             }
         });
         start.wait();
@@ -267,6 +267,59 @@ fn a_point_that_is_disabled_beside_its_writer_stays_disabled() {
         done.store(true, Ordering::Relaxed);
     });
     assert_eq!(came_back, 0, "of {ROUNDS} times");
+}
+
+#[test]
+fn a_point_that_is_disabled_beside_its_writer_stays_disabled() {
+    let table = Table::with_temperature();
+    stays_disabled(&table, || {
+        let _ = table.intake.take(id(1), table.number(13.0));
+    });
+}
+
+#[test]
+fn a_published_point_that_is_disabled_beside_its_service_stays_disabled() {
+    let table = published::table(TEMPERATURE);
+    let run = Run::of(&table);
+    stays_disabled(&table, || {
+        let _ = run.publish(Ok(Value::Number(13.0)), table.now());
+    });
+}
+
+/// A run whose pass is looked at in one turn and whose value is put there in another one would put it over that of the next
+/// run. How often this test meets that depends on the machine, so the old run publishes on three threads.
+/// `src/table/tests/thread_orders.rs` has the same in orders that do not depend on it, on a table that stands in for this.
+#[test]
+fn a_run_that_is_given_up_while_it_publishes_puts_nothing_over_the_value_of_the_next_one() {
+    const ROUNDS: u32 = 3_000;
+    let table = published::table(TEMPERATURE);
+    // Every value is from the same moment, so that the time refuses none.
+    let now = table.now();
+    let publish = |run: &Run, number| run.publish(Ok(Value::Number(number)), now);
+    let of_the_new = PointState::Ok {
+        value: &Value::Number(2.0),
+        age: Duration::ZERO,
+    };
+    let mut wrong = 0;
+    for round in 0..ROUNDS {
+        let old = Run::of(&table);
+        let start = Barrier::new(4);
+        thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| {
+                    start.wait();
+                    let _ = (0..SAMPLES).find(|_| publish(&old, 1.0).is_err());
+                });
+            }
+            start.wait();
+            // It is closed at another place in its work each time.
+            (0..round % 100).for_each(|_| hint::spin_loop());
+            old.fence.close();
+            publish(&Run::of(&table), 2.0).unwrap();
+        });
+        wrong += u32::from(table.read().state() != of_the_new);
+    }
+    assert_eq!(wrong, 0, "of {ROUNDS} rounds");
 }
 
 #[test]

@@ -11,6 +11,7 @@
 mod checks;
 mod concurrency;
 mod enabling;
+mod published;
 mod quality;
 mod records;
 mod support;

@@ -1,7 +1,9 @@
 //! The latest-value table: the last sample of every point, in memory.
 //!
-//! Two handles share one table. [`Intake`] is the only way in, for whoever runs the drivers.
-//! [`LatestValues`] is the way out, for everyone else, and nothing can be written through it.
+//! Three handles share one table. [`Intake`] is the way in for what drivers bring, for whoever runs them.
+//! [`PublisherHandle`](publishing::PublisherHandle) is the way in for the points that no device has, for the one
+//! service that writes them: [`publishing`] has all about those. [`LatestValues`] is the way out, for everyone else, and
+//! nothing can be written through it.
 //!
 //! ```
 //! use std::time::{Duration, UNIX_EPOCH};
@@ -133,6 +135,9 @@
 //! - A [`Reading`] never changes. Whoever is about to command equipment reads again.
 
 pub(crate) mod footprint;
+mod locks;
+pub mod publishing;
+mod turn;
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -148,10 +153,15 @@ use crate::point::{Accepts, Point};
 use crate::sample::{Arrival, BadCause, Observation, ReceiveStamp, Value};
 use crate::text::FieldText;
 
-/// The one way into the table. Every value of every point goes through here, whatever its source.
+use self::publishing::{LONGEST_AGE, PublishedPoint, Publisher, SHORTEST_AGE};
+use self::turn::{Turn, Turns};
+
+/// The table itself, and the one way into it for what devices say. Every value of every field point goes
+/// through here, whatever its source. It takes nothing for a published point.
 ///
-/// Give it to what collects values and to nothing else; a service that uses values gets a
-/// [`LatestValues`]. Clones share one table.
+/// Give it to what collects values and to nothing else. A service that uses values gets a
+/// [`LatestValues`], and one that publishes some a [handle of its own](Self::publisher_handle). Clones
+/// share one table.
 #[derive(Clone, Debug)]
 pub struct Intake(Arc<Table>);
 
@@ -163,9 +173,7 @@ pub struct LatestValues(Arc<Table>);
 struct Table {
     clock: Clock,
     start: u64,
-    /// The sequence number given last. A writer holds it through its whole change; a reader never
-    /// takes it.
-    sequence: Mutex<u64>,
+    turns: Turns,
     /// The points do not change after the table is made, so finding one takes no lock.
     slots: BTreeMap<PointId, Slot>,
 }
@@ -178,19 +186,26 @@ struct Table {
 /// It is the standard library's lock and not a lock-free pointer, which needs unsafe code that is
 /// hard to prove right: a mistake there can hand a reader the sample of another point.
 #[derive(Debug)]
-struct Slot(Mutex<Arc<Entry>>);
+struct Slot {
+    latest: Mutex<Arc<Entry>>,
+    /// Who writes the point. `None` for one that a device has. It does not change.
+    publisher: Option<Publisher>,
+}
 
 impl Slot {
-    fn new(entry: Entry) -> Self {
-        Self(Mutex::new(Arc::new(entry)))
+    fn new(entry: Entry, publisher: Option<Publisher>) -> Self {
+        Self {
+            latest: Mutex::new(Arc::new(entry)),
+            publisher,
+        }
     }
 
     fn latest(&self) -> Arc<Entry> {
         Arc::clone(&self.lock())
     }
 
-    /// Only a writer whose turn it is calls this.
-    fn replace(&self, entry: Entry) {
+    /// Puts `entry` in the place of the one before it. A writer shows that it has its turn, and has it until this is done.
+    fn replace(&self, _: &Turn, entry: Entry) {
         let entry = Arc::new(entry);
         let before = mem::replace(&mut *self.lock(), entry);
         // The lock is free again before the old entry is.
@@ -199,11 +214,13 @@ impl Slot {
 
     fn lock(&self) -> MutexGuard<'_, Arc<Entry>> {
         // Nothing under the lock can panic, and a pointer is always whole.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.latest.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 /// All that the table knows of one point. It is replaced whole and never changed.
+///
+/// A published point has no device and is never marked down. Its newest word is the last finding of its service.
 ///
 /// `heard` is never after `as_of`. A down mark is the newest word of the device, so its time is
 /// `heard`, and `last` is never after `heard`. An entry never follows one with a later `heard` or
@@ -247,8 +264,21 @@ struct Refused {
 }
 
 impl Intake {
-    /// Makes the table for `points`. An enabled point starts as never read and a disabled one as
-    /// disabled; nothing is carried over from an earlier run.
+    /// The same as [`with_published`](Self::with_published), for a node in which no service publishes a point.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidPoint`] for the first record that the table refuses.
+    pub fn new(
+        points: impl IntoIterator<Item = Point>,
+        clock: Clock,
+        start: u64,
+    ) -> Result<Self, InvalidPoint> {
+        Self::with_published(points, [], clock, start)
+    }
+
+    /// Makes the table for the field points `points` and for those that services publish. An enabled point
+    /// starts as never read and a disabled one as disabled; nothing is carried over from an earlier run.
     ///
     /// Make one table for one start of the node. `start` is the number of that start, which the node store
     /// [gives](kelva_base::store::start::raise), and goes into every [`ReceiveStamp`]. It must be a new number
@@ -259,14 +289,18 @@ impl Intake {
     /// # Errors
     ///
     /// [`InvalidPoint`] for the first record that the table refuses.
-    pub fn new(
+    pub fn with_published(
         points: impl IntoIterator<Item = Point>,
+        published: impl IntoIterator<Item = PublishedPoint>,
         clock: Clock,
         start: u64,
     ) -> Result<Self, InvalidPoint> {
         let enabled_at = clock.now().monotonic();
         let mut slots = BTreeMap::new();
-        for point in points {
+        let field = points.into_iter().map(|point| (point, None));
+        let published = published.into_iter();
+        let published = published.map(|it| (it.point, Some(it.publisher)));
+        for (point, publisher) in field.chain(published) {
             let id = point.id;
             if point.stale_after.is_zero() {
                 return Err(InvalidPoint::NeverUsable(id));
@@ -274,7 +308,11 @@ impl Intake {
             if !has_usable_range(&point.accepts) {
                 return Err(InvalidPoint::UnusableRange(id));
             }
-            let slot = Slot::new(Entry::without_sample(point, enabled_at));
+            let ages = SHORTEST_AGE..=LONGEST_AGE;
+            if publisher.is_some() && !ages.contains(&point.stale_after) {
+                return Err(InvalidPoint::AgeOutOfBounds(id));
+            }
+            let slot = Slot::new(Entry::without_sample(point, enabled_at), publisher);
             if slots.insert(id, slot).is_some() {
                 return Err(InvalidPoint::DuplicateId(id));
             }
@@ -282,7 +320,7 @@ impl Intake {
         Ok(Self(Arc::new(Table {
             clock,
             start,
-            sequence: Mutex::new(0),
+            turns: Turns::default(),
             slots,
         })))
     }
@@ -301,60 +339,40 @@ impl Intake {
     ///
     /// # Errors
     ///
-    /// [`NotTaken`] when the table has no such point, when the point is disabled, when something
+    /// [`NotTaken`] when the table has no such point, when a service publishes it, when it is disabled, when something
     /// newer is known of it, or when the observation is from after now. Its value is not taken in
     /// then, and no sequence number is used. Only one thing changes, and only when the point is
     /// disabled or the observation is outdated: the device answered, so a down mark that is not from
     /// after the observation ends, and a down mark from before it is refused afterwards. An observation
     /// from after now changes nothing, also when it is refused because the point is disabled.
     pub fn take(&self, point: PointId, observation: Observation) -> Result<(), NotTaken> {
-        let slot = self.0.slot(point)?;
-        let mut sequence = self.0.writing();
+        let slot = self.0.field_slot(point)?;
+        let mut turn = self.0.writing();
         let entry = slot.latest();
         let received = observation.arrived.monotonic();
-        let in_time = self.0.in_time(entry.as_of, point, received);
+        let in_time = self.0.in_time(entry.as_of, received);
         let refused = if entry.point.enabled {
-            in_time.err()
+            in_time.err().map(|wrong| wrong.not_taken(point))
         } else {
             Some(NotTaken::Disabled(point))
         };
         if let Some(refused) = refused {
             // A time that has not come yet is a mistake of the caller, and says nothing of the device.
-            if in_time != Err(NotTaken::AfterNow(point))
+            if in_time != Err(WrongTime::AfterNow)
                 && let Some(answered) = entry.answered(received)
             {
-                slot.replace(answered);
+                slot.replace(&turn, answered);
             }
             return Err(refused);
         }
-        let value = observation
-            .value
-            .map_err(BadCause::Unreadable)
-            .and_then(|value| entry.point.check(value))
-            .map_err(|cause| Refused {
-                cause,
-                last_good: entry
-                    .last_good()
-                    .map(|(value, received)| (value.clone(), received)),
-            });
-        *sequence += 1;
+        let value = entry.judged(observation.value.map_err(BadCause::Unreadable));
         let arrival = Arrival {
-            stamp: ReceiveStamp {
-                time: observation.arrived.civil(),
-                start: self.0.start,
-                sequence: *sequence,
-            },
+            stamp: self.0.stamp(&mut turn, observation.arrived),
             received,
             via: observation.via,
             flags: observation.flags,
         };
-        slot.replace(Entry {
-            point: Arc::clone(&entry.point),
-            as_of: received,
-            heard: received,
-            down: None,
-            last: Some(Sample { value, arrival }),
-        });
+        slot.replace(&turn, entry.with_sample(value, arrival));
         Ok(())
     }
 
@@ -372,22 +390,25 @@ impl Intake {
     ///
     /// # Errors
     ///
-    /// [`NotTaken`] when the table has no such point, when the device was heard from after `at`, by
-    /// an answer or another mark, or when `at` is after now. Nothing changes then.
+    /// [`NotTaken`] when the table has no such point, when a service publishes it, when the device was
+    /// heard from after `at`, by an answer or another mark, or when `at` is after now. Nothing changes
+    /// then.
     pub fn mark_down(&self, point: PointId, reason: FieldText, at: Moment) -> Result<(), NotTaken> {
-        let slot = self.0.slot(point)?;
-        let _writing = self.0.writing();
+        let slot = self.0.field_slot(point)?;
+        let turn = self.0.writing();
         let entry = slot.latest();
         let found = at.monotonic();
-        self.0.in_time(entry.heard, point, found)?;
-        slot.replace(Entry {
+        let in_time = self.0.in_time(entry.heard, found);
+        in_time.map_err(|wrong| wrong.not_taken(point))?;
+        let marked = Entry {
             point: Arc::clone(&entry.point),
             // A mark from before the enabling leaves the bound of a sample where it is.
             as_of: entry.as_of.max(found),
             heard: found,
             down: Some(DownMark { reason, at }),
             last: entry.last.clone(),
-        });
+        };
+        slot.replace(&turn, marked);
         Ok(())
     }
 
@@ -402,7 +423,7 @@ impl Intake {
     /// [`UnknownPoint`] when the table has no such point.
     pub fn set_enabled(&self, point: PointId, enabled: bool) -> Result<(), UnknownPoint> {
         let slot = self.0.slot(point)?;
-        let _writing = self.0.writing();
+        let turn = self.0.writing();
         let entry = slot.latest();
         if entry.point.enabled != enabled {
             let point = Point {
@@ -415,14 +436,15 @@ impl Intake {
             } else {
                 entry.as_of
             };
-            slot.replace(Entry {
+            let changed = Entry {
                 point: Arc::new(point),
                 as_of,
                 // Neither the enabling nor the disabling is news of the device.
                 heard: entry.heard,
                 down: entry.down.clone(),
                 last: None,
-            });
+            };
+            slot.replace(&turn, changed);
         }
         Ok(())
     }
@@ -471,29 +493,58 @@ impl Table {
         self.slots.get(&point).ok_or(UnknownPoint(point))
     }
 
-    /// Waits for this writer's turn.
-    fn writing(&self) -> MutexGuard<'_, u64> {
-        // A writer that panicked swapped nothing in, so every entry is whole. At worst it used up a
-        // sequence number.
-        self.sequence.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The same for the driver's side, which writes no other than the points that a device has.
+    fn field_slot(&self, point: PointId) -> Result<&Slot, NotTaken> {
+        let slot = self.slot(point)?;
+        match slot.publisher {
+            None => Ok(slot),
+            Some(_) => Err(NotTaken::Published(point)),
+        }
+    }
+
+    /// Waits for the turn of a writer that is no run of a service.
+    fn writing(&self) -> MutexGuard<'_, Turn> {
+        self.turns.wait()
     }
 
     /// Whether something found at `at` may follow an entry whose bound for it is `bound`: the entry's
     /// `as_of` for a sample, its `heard` for a down mark. Only a writer whose turn it is calls this,
     /// with the entry that is there, and it keeps the turn until it has replaced it.
-    fn in_time(
-        &self,
-        bound: MonotonicTime,
-        point: PointId,
-        at: MonotonicTime,
-    ) -> Result<(), NotTaken> {
+    fn in_time(&self, bound: MonotonicTime, at: MonotonicTime) -> Result<(), WrongTime> {
         if at > self.clock.now().monotonic() {
-            return Err(NotTaken::AfterNow(point));
+            return Err(WrongTime::AfterNow);
         }
         if at < bound {
-            return Err(NotTaken::Outdated(point));
+            return Err(WrongTime::Outdated);
         }
         Ok(())
+    }
+
+    /// The node's mark on the sample that is taken in next, which was found at `at`.
+    const fn stamp(&self, turn: &mut Turn, at: Moment) -> ReceiveStamp {
+        ReceiveStamp {
+            time: at.civil(),
+            start: self.start,
+            sequence: turn.next_number(),
+        }
+    }
+}
+
+/// What is wrong with the time that was given for something, beside what is known of its point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WrongTime {
+    /// It is after the table's own reading of the clock.
+    AfterNow,
+    /// Something newer is known.
+    Outdated,
+}
+
+impl WrongTime {
+    const fn not_taken(self, point: PointId) -> NotTaken {
+        match self {
+            Self::AfterNow => NotTaken::AfterNow(point),
+            Self::Outdated => NotTaken::Outdated(point),
+        }
     }
 }
 
@@ -534,6 +585,30 @@ impl Entry {
             down: down.cloned(),
             last: self.last.clone(),
         })
+    }
+
+    /// What the next sample of the point has for a value: `value` when it passes, and otherwise why it does not, with
+    /// the last good value from before it.
+    fn judged(&self, value: Result<Value, BadCause>) -> Result<Value, Refused> {
+        value
+            .and_then(|value| self.point.check(value))
+            .map_err(|cause| Refused {
+                cause,
+                last_good: self
+                    .last_good()
+                    .map(|(value, received)| (value.clone(), received)),
+            })
+    }
+
+    /// What follows this entry when a sample is taken in.
+    fn with_sample(&self, value: Result<Value, Refused>, arrival: Arrival) -> Self {
+        Self {
+            point: Arc::clone(&self.point),
+            as_of: arrival.received,
+            heard: arrival.received,
+            down: None,
+            last: Some(Sample { value, arrival }),
+        }
     }
 
     /// The last value that passed and when it arrived: that of the last sample, or the one kept from
@@ -684,10 +759,11 @@ pub enum PointState<'a> {
         /// The last good value. `None` when there was none.
         last: Option<LastValue<'a>>,
     },
-    /// The last sample failed a check, and its value is gone. Ends with the next sample that passes,
-    /// or with stale when none comes.
+    /// The last sample has no good value: the one that came failed a check and is gone, or the device gave
+    /// none, or the service that publishes the point says that there is none. Ends with the next sample
+    /// that passes, or with stale when none comes.
     Bad {
-        /// Why the value was refused.
+        /// Why there is no good value.
         cause: &'a BadCause,
         /// The last good value, from before the bad sample. `None` when there was none.
         last: Option<LastValue<'a>>,
@@ -760,7 +836,7 @@ impl fmt::Display for UnknownPoint {
 
 impl Error for UnknownPoint {}
 
-/// Why the intake did not take something in.
+/// Why the intake did not take something in from the driver's side.
 ///
 /// Nothing changed, with one exception: an observation that is refused as [`Disabled`](Self::Disabled)
 /// or [`Outdated`](Self::Outdated) still says that the device answered, unless it is dated after now.
@@ -771,6 +847,8 @@ impl Error for UnknownPoint {}
 pub enum NotTaken {
     /// The table has no point with this id.
     UnknownPoint(PointId),
+    /// A service of the node publishes the point, and no device has it. Nothing changes, whatever was given.
+    Published(PointId),
     /// The point is disabled, so no sample may be collected for it. A down mark is taken all the same,
     /// and never refused for this.
     Disabled(PointId),
@@ -794,6 +872,9 @@ impl fmt::Display for NotTaken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             Self::UnknownPoint(point) => UnknownPoint(point).fmt(f),
+            Self::Published(point) => {
+                write!(f, "a service of the node publishes the point {point}")
+            }
             Self::Disabled(point) => write!(f, "the point {point} is disabled"),
             Self::Outdated(point) => write!(f, "something newer is known of the point {point}"),
             Self::AfterNow(point) => {
@@ -814,6 +895,8 @@ pub enum InvalidPoint {
     UnusableRange(PointId),
     /// The stale-after time is zero, so that no value would ever be fresh.
     NeverUsable(PointId),
+    /// The age declared for a published point is below [`SHORTEST_AGE`] or above [`LONGEST_AGE`].
+    AgeOutOfBounds(PointId),
 }
 
 impl fmt::Display for InvalidPoint {
@@ -828,6 +911,12 @@ impl fmt::Display for InvalidPoint {
             Self::NeverUsable(point) => {
                 write!(f, "the stale-after time of the point {point} is zero")
             }
+            Self::AgeOutOfBounds(point) => write!(
+                f,
+                "the age that is declared for the published point {point} is not from {} to {} s",
+                SHORTEST_AGE.as_secs(),
+                LONGEST_AGE.as_secs(),
+            ),
         }
     }
 }
