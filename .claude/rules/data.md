@@ -48,7 +48,7 @@ tell the lead so this file is corrected.
   very long one is reported, and no change is undone.
 - SQLite is never older than 3.51.3. Inside the process nothing but SQLite opens its database or its index; the store
   alone reads the header of the write-ahead log (AIO-394).
-- From AIO-1265 (v0.5.2) a missing or empty database beside a log that is longer than its header is refused before anything
+- From AIO-1265 (v0.5.3) a missing or empty database beside a log that is longer than its header is refused before anything
   is opened or made, for reading too, because SQLite deletes such a log. A database and its log only ever move together.
   The node store has a mark beside it, the real path of the database with `.begun` after it. With the mark there, a store that
   is missing, empty or a new database (no table and not the node's application id) is refused too, log or no log. Only a start
@@ -81,7 +81,7 @@ tell the lead so this file is corrected.
   site directory and what goes into it refuse them (`data-and-service-patterns.md`, "File formats").
 - At open the crate's exact `CREATE` text is compared with the store's, and any difference is a
   typed refusal before anything is written.
-- From the tag of v0.5.2 to `v0.12` a pull request that changes a table which v0.5.2 has adds a line to
+- From the tag of v0.5.3 to `v0.12` a pull request that changes a table which v0.5.3 has adds a line to
   `docs/layout-1-to-2.md`: what becomes of its old rows (`configuration-identity.md`, AIO-1167).
 - A change, its journal entry and any outbox row it causes are one transaction. A change is
   stored, not stored or not known.
