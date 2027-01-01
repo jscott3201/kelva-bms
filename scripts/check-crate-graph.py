@@ -25,6 +25,7 @@ only because another member turns a feature on fails there.
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import shutil
@@ -68,6 +69,11 @@ def joined(what: str, tables: Iterable[dict]) -> dict:
 
 
 SUBJECTS = (order, for_tests, kernel_clock)
+# The hints and the cases of a module that is not listed would be lost without a word.
+for file in sorted(HERE.parent.glob("crate_graph_*.py")):
+    module = importlib.import_module(file.stem)
+    if module not in SUBJECTS and (hasattr(module, "HINTS") or hasattr(module, "CASES")):
+        sys.exit(f"FAIL: check-crate-graph: {file.name} has hints or cases and is not in SUBJECTS")
 # One line after the findings for each rule they break, in this order.
 HINTS = joined("rule", (subject.HINTS for subject in SUBJECTS))
 
@@ -188,25 +194,29 @@ ABOUT_SEVERAL_SUBJECTS = {
             ("kelva-cli", "kelva-node", None): [],
             ("kelva-points", "kelva-faults", None): [],
             ("kelva-history", "kelva-base", None): ["fault-injection", "journal-schemas", "simulated-clock"],
+            ("kelva-node", "kelva-base", None): for_tests.CLOCK_ON,
             ("kelva-base", "shuttle", None): [],
             ("kelva-bench-device", "shuttle", None): [],
             ("kelva-bench-device", "kelva-kernel-clock", None): [],
             ("kelva-points", "kelva-kernel-clock", None): [],
         },
-        "lints": {"kelva-alarms": ""},
+        "lints": {"": kernel_clock.LINTS[""].replace("forbid", "deny"), "kelva-alarms": "", "kelva-node": ""},
         "refused": [
             "kelva-base -> kelva-drivers (normal): the base may not use the drivers, a layer above",
             "kelva-cli -> kelva-node (normal): the binaries do not use each other",
             f"kelva-cli -> kelva-node (normal): {order.ONLY_BASE}",
             "kelva-points -> kelva-faults (normal): the core may not use the services, a layer above",
             "kelva-history: [dependencies] kelva-base turns on simulated-clock",
+            "kelva-node: [dependencies] kelva-base turns on simulated-clock",
             "kelva-history: [dependencies] kelva-base turns on fault-injection",
             "kelva-history: [dependencies] kelva-base turns on journal-schemas",
             "kelva-base -> shuttle: for tests only",
             f"kelva-bench-device -> {kernel_clock.ASKS}",
             "kelva-bench-device -> shuttle: for tests only",
             f"kelva-points -> {kernel_clock.ASKS}",
+            "Cargo.toml: unsafe_code is not forbidden",
             f"kelva-alarms: {kernel_clock.NO_LINTS}",
+            f"kelva-node: {kernel_clock.NO_LINTS}",
             *(HINTS[rule] for rule in ("layer", "tool", "clock", "faults", "schemas", "library", "lints", "trust")),
         ],
     },
@@ -315,16 +325,23 @@ def self_test() -> None:
             run(graph(str(tree), LAYERS, empty), "--members"),
             "FAIL: cargo resolves no workspace member, so nothing would be built",
         )
-        # A copy of this check in which a case has the name of one in another module.
-        for file in (HERE, *HERE.parent.glob("crate_graph_*.py")):
-            shutil.copy(file, tmp)
-        with open(Path(tmp) / "crate_graph_order.py", "a", encoding="utf-8") as module:
-            module.write('CASES["a_crate_without_lints"] = {}\n')
-        expect(
-            "a_case_name_in_two_modules",
-            run(graph(str(tree), LAYERS, {}), script=Path(tmp) / HERE.name),
-            "FAIL: check-crate-graph: two modules have the case a_crate_without_lints",
-        )
+        unlisted = "crate_graph_newcomer.py has hints or cases and is not in SUBJECTS"
+        # Each runs a copy of this check with one line more, in a module that it has or in one that is new.
+        for name, subject, line, refused in (
+            ("a_case_name_in_two_modules", "order", 'CASES["a_crate_without_lints"] = {}',
+             "two modules have the case a_crate_without_lints"),
+            ("a_rule_name_in_two_modules", "for_tests", 'HINTS["table"] = ""', "two modules have the rule table"),
+            ("a_module_with_cases_that_is_not_listed", "newcomer", "CASES = {}", unlisted),
+            ("a_module_with_hints_that_is_not_listed", "newcomer", "HINTS = {}", unlisted),
+        ):
+            copy = Path(tmp) / name
+            copy.mkdir()
+            for file in (HERE, *HERE.parent.glob("crate_graph_*.py")):
+                shutil.copy(file, copy)
+            with open(copy / f"crate_graph_{subject}.py", "a", encoding="utf-8") as module:
+                module.write(f"{line}\n")
+            done = run(graph(str(tree), LAYERS, {}), script=copy / HERE.name)
+            expect(name, done, f"FAIL: check-crate-graph: {refused}")
 
     lanes = HERE.with_name("ci-lanes.sh")
     for path in INPUTS:

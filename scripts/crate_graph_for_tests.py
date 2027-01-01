@@ -49,7 +49,8 @@ def features_for_tests(packages: dict, base: str, in_bench) -> list[tuple[str, s
 
 
 def libraries_for_tests(name: str, deps: list, packages: dict) -> list[tuple[str, str]]:
-    """Each of TEST_LIBRARIES that the package with this name and these resolved dependencies builds with."""
+    """Each of TEST_LIBRARIES among these resolved dependencies of the package with this name, but for those
+    under [dev-dependencies]. None for a package that is one of TEST_LIBRARIES itself: they name each other."""
     if name in TEST_LIBRARIES:
         return []
     built = {packages[d["pkg"]]["name"] for d in deps if any(k["kind"] != "dev" for k in d["dep_kinds"])}
