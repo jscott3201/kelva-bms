@@ -203,8 +203,8 @@ priority that has a value on the device. A value that somebody else wrote in the
 
 1. Press Ctrl+C, or send `SIGTERM` to the process.
 2. Wait for the line `the node has stopped`. [How long that takes](#how-long-a-stop-takes) depends on the device.
-3. Look at `claims_left` in that line. `0` means that no command of the node is left on the equipment.
-   [A value that the node has no record of](#a-value-that-the-node-has-no-record-of) can still be there.
+3. Look at `claims_left` in that line. `0` means that, as far as the node knows, no command of its own is left on the equipment.
+   [A value that the node does not count as its own](#a-value-that-the-node-does-not-count-as-its-own) can still be there.
 4. If it is not `0`, look for the lines with `a claim`. Each one names a point that may still hold a value of the node.
 
 A command that still waits for its turn when the API is over writes nothing. The log has `a write is refused` with the
@@ -225,7 +225,7 @@ That can happen after the line [`claims from before the machine started wait no 
 
 | `claims_left` | What it means | What to do |
 | --- | --- | --- |
-| `0` | No command of the node is left on the equipment. | Nothing for the node's commands. [A value that the node has no record of](#a-value-that-the-node-has-no-record-of) can still be there. If `unrecorded` is not `0`, see below. |
+| `0` | As far as the node knows, no command of its own is left on the equipment. | Nothing for the node's commands. [A value that the node does not count as its own](#a-value-that-the-node-does-not-count-as-its-own) can still be there. If `unrecorded` is not `0`, see below. |
 | A number | So many values may still be on the equipment. | Start the node again when the device answers. It releases them then, or at its next stop at the latest. |
 | `"not known"` | The node ended before it read its store, or it could not read its ledger at the end. | Start the node again, and stop it when the line `the node runs` is there. |
 
@@ -242,13 +242,13 @@ The last states of the fault rules do not count here. A stop that could not stor
 rest was in order, and the log has a [line with `last state`](#read-the-log). It ends with 1 when the `state writer` itself
 hung or failed during the stop, or when the thread that runs the rules hung.
 
-#### A value that the node has no record of
+#### A value that the node does not count as its own
 
-A point can hold a value at one of the node's priorities that the node has no record of. The node never releases such a
-value, and `claims_left` does not count it. The node ends with 0 all the same.
+A point can hold a value at one of the node's priorities that the node does not count as its own. The node never releases
+such a value, and `claims_left` does not count it. The node ends with 0 all the same.
 
-Such a value can be the node's own. It happens, for example, after the store was replaced or when the device changed the
-number it was sent.
+It can be a value of the node all the same. That happens, for example, after the store was replaced or when the device
+changed the number it was sent.
 
 **What this changes in the building:** when you release such a value, the equipment follows the next priority that has a
 value.
@@ -260,7 +260,10 @@ value.
 4. Release it on the device at that priority, if nobody needs it. To undo this, write that value there again.
 
 No such line does not mean that there is no such value. The node reads the priorities of a point where it holds no value
-only after a start, a lost device or a command. To be sure, look on the device at each point of the `allow_list`.
+only after a start, a lost device or a command.
+
+To be sure, look on the device at each point of the `allow_list`. If `[allow_list]` or `[level_table]` has changed, look
+also at the points and priorities that they had before.
 
 ### How long a stop takes
 
@@ -284,7 +287,7 @@ time by default and then kill the node. Its values then stay on the equipment.
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | You stopped the node, and every part that still ran ended in order. No command of the node is left on the equipment, and the store knows that. [A value that the node has no record of](#a-value-that-the-node-has-no-record-of) can still be there. |
+| 0 | You stopped the node, and every part that still ran ended in order. As far as the node knows, no command of its own is left on the equipment, and the store knows that. [A value that the node does not count as its own](#a-value-that-the-node-does-not-count-as-its-own) can still be there. |
 | 1 | Every other end: the node did not start, a part of it failed, or a command of the node is left. The last lines of the log say which. |
 | 2 | There was no file to read, or the command was wrong. |
 | 3 | The node could not go on and ended itself at once. Its values are still on the equipment. [Start it again](#when-the-node-ends-itself). |
@@ -483,8 +486,8 @@ part of the node itself.
 | `the clock is not trusted` | [`reason`](#keep-the-clock-right) says why, and what to do. `wait` is `untrusted_after_the_wait` when no trusted clock came within the 2 minutes, and `trusted` when one did. |
 | `the clock was stepped` | Somebody or something has set the clock, `amount_ms` milliseconds `forward` or `back`. With the `reason` `first_synchronisation` it was the time service after a start of the machine, and nothing is wrong. |
 | `the system cannot say whether its clock is synchronised` | `error` says why. The node trusts no clock then. There is one such line in each run of the node. |
-| `ledger` | `open` counts the values that the node holds, and `orphans` those at its priorities that it has no record of. `not_read` counts the points whose priorities it had not read when the line was written. No new line comes when it has read them, so `orphans=0` says nothing about these points. |
-| `a slot of the node holds a value without a claim` | The point that `point` names holds a value that the node has no record of. `level` is the command level and `slot` the priority on the device. The node never releases it: [release it yourself](#a-value-that-the-node-has-no-record-of) if nobody needs it. |
+| `ledger` | `open` counts the values that the node holds, and `orphans` those at its priorities that it does not count as its own. `not_read` counts the points whose priorities it had not read when the line was written. No new line comes when it has read them, so `orphans=0` says nothing about these points. |
+| `a slot of the node holds a value without a claim` | The point that `point` names holds a value that the node does not count as its own. `level` is the command level and `slot` the priority on the device. The node never releases it: [release it yourself](#a-value-that-the-node-does-not-count-as-its-own) if nobody needs it. |
 | `claims from before the machine started wait until its clock is known` | The machine has started again, and the node does not trust its clock yet. `claims` counts the points whose value [stays until then](#after-a-loss-of-power). |
 | `claims from before the machine started wait no longer, because the wait for the clock does not end` | After `waited_s` seconds the node still did not know whether its clock is right. It releases each value that still waited. If the line `a look at the parts came late` is right before or after it, the process had stood still for minutes, such as in a paused container. Nothing is wrong with the node then. Otherwise it is a defect of the node: report the line, [stop the node](#stop-the-node) and start it again. That stop may not end. If the node still runs after 5 minutes, send the signal a second time, which ends it at once. The values that are left then stay on the equipment until the next start, so start the node again right away. |
 | `the ledger cannot store` | The disk is full or the store is gone. The node takes no new command, and releases work all the same. If `error` says that another connection keeps the store busy, the disk is well: the node tries each new command. Another program may be writing to the store, or the node itself has a long change under way. If `error` names a table, somebody changed it while the node ran. Stop the node, and look at [what is still on the equipment](#when-the-store-cannot-be-used) before you give it a new `path`. |
@@ -903,8 +906,8 @@ with a new store does not know of them.
 
 Look at the last lines of the log from the last time that the node ran:
 
-- `claims_left=0` means that no command of the node is left on the equipment.
-  [A value that the node has no record of](#a-value-that-the-node-has-no-record-of) can still be there.
+- `claims_left=0` means that, as far as the node knows, no command of its own is left on the equipment.
+  [A value that the node does not count as its own](#a-value-that-the-node-does-not-count-as-its-own) can still be there.
 - With another number, look for the lines with `a claim`, such as `a claim is not released`. Each one names a point that
   may still hold a value of the node. Release it on the device yourself.
 - Without a number, nobody knows. Look at every point in the `allow_list`.
