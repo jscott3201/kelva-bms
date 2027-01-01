@@ -560,10 +560,11 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   other event starts. It puts the three reports in the run's summary, also when a load failed. `CI OK` does not wait for
   it, but a load that fails makes the run red. It keeps no Rust cache.
 - **Repeat job.** The daily run and a run by hand also run every test again and again for 20 minutes ("Tests again and
-  again under load" above), in a job that no other event starts. `CI OK` does not wait for it, but a red test makes the
-  run red, and the run's summary names each. Each name needs an open issue that somebody has picked up, and then merging
-  goes on. Read the names each day and not only the colour: one known test can keep the job red for days and hide a
-  second one. It builds from nothing and keeps no Rust cache.
+  again under load" above), in a job that no other event starts. One whole round of all the tests is expected in that
+  time, sometimes two. `CI OK` does not wait for it, but a red test makes the run red, and the run's summary names each.
+  Each name needs an open issue that somebody has picked up, and then merging goes on. Read the names each day and not
+  only the colour: one known test can keep the job red for days and hide a second one. It builds from nothing and keeps
+  no Rust cache.
 - **ARM64 run.** [`arm64-tests.yml`](../.github/workflows/arm64-tests.yml) runs the gate's test part
   and then its part `clocks` ("Clock reads" above) on 64-bit ARM Linux once a day on `development`, because the
   node ships there and the gate's own runners are x86_64. The second runs when a test failed too, and either

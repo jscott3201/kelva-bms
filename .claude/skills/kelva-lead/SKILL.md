@@ -105,7 +105,8 @@ behind, and a code change waits 6 to 10 minutes for `CI OK` against one for a ch
 
 2. **Scheduled runs.** `gh run list --workflow gate.yml --event schedule --limit 1`, and the same for
    `arm64-tests.yml`. A red one is fixed first, or has an open issue that somebody has picked up.
-   The job `repeat` of the Gate runs every test again and again and names each that was red, in the run's summary.
+   The job `repeat` of the Gate runs every test again and again and names each that was red, in the log of its
+   step: `gh run view <run id> --log-failed | grep 'RED '`.
    Read the names each day and not only the colour: one known test can keep the job red for days and hide a
    second one. Each name needs an open issue of its own that somebody has picked up, and then merging goes on.
    Mending it goes before new work.
