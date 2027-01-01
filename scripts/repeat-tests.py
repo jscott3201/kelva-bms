@@ -132,8 +132,6 @@ def chosen(filterset: str) -> set[Test]:
         build = start([*nextest("list", filterset), "--message-format", "json"], listing)
         wait_for(build)
         end(build)
-        if asked_to_stop:
-            raise NoResult("the command was stopped")
         if build.returncode != PASSED:
             raise NoResult(said(build.returncode))
         listing.seek(0)
@@ -193,8 +191,6 @@ def repeated(filterset: str, minutes: float, runs: int | None) -> tuple[bool, li
         for one in busy_ones:
             os.kill(one, signal.SIGKILL)
             os.waitpid(one, 0)
-    if asked_to_stop:
-        raise NoResult("the command was stopped")
     by_itself = stopped_at == math.inf
     if by_itself and run.returncode not in (PASSED, A_TEST_FAILED):
         raise NoResult(said(run.returncode))
@@ -283,12 +279,15 @@ def main() -> NoReturn:
         good, lines = repeated(options.filterset, options.minutes or MINUTES, runs)
     except (NoResult, Unusable) as why:
         good, lines = False, [*getattr(why, "red", []), f"FAIL: {why}. There is no result."]
+    # At the end, because the signal can come at any time before, also while the report is read.
+    if asked_to_stop:
+        good, lines = False, ["FAIL: the command was stopped. There is no result."]
     print("\n".join(lines), flush=True)
     sys.exit(0 if good else 1)
 
 
-# All that the profile `repeat` may say beside what it takes from `ci`. Anything more, such as a filter or a limit of its
-# own, would judge a test in another way than the gate does, and without the report there is no result.
+# All that the profile `repeat` may say beside what it takes from `ci`. Anything more, such as a filter or a limit,
+# would judge a test in another way than the gate does, and without the report there is no result.
 PROFILE = {
     "inherits": "ci",
     "status-level": "fail",
@@ -484,7 +483,7 @@ def self_test() -> None:
             (tree / name).write_bytes((ROOT / name).read_bytes())
         (programs / "cargo").write_text(STAND_IN.replace("{python}", sys.executable))
         (programs / "cargo").chmod(0o755)
-        environment = os.environ | {"PATH": f"{programs}{os.pathsep}{os.environ['PATH']}"}
+        environment = os.environ | {"PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "PYTHONPATH": str(tree)}
 
         def run(
             case: str,
@@ -492,7 +491,7 @@ def self_test() -> None:
             *arguments: str,
             send: tuple[signal.Signals, ...] = (),
             group: bool = False,
-            modules: str = "",
+            at_start: str = "",
             matches: str = "matches",
             **plan: object,
         ) -> None:
@@ -509,8 +508,9 @@ def self_test() -> None:
             command = ["bash", str(tree / ".agents/gate.sh"), "repeat", "all()", *arguments]
             pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
             alone = 0 if group else -1
-            patched = environment | {"PYTHONPATH": modules}
-            with subprocess.Popen(command, env=patched, process_group=alone, **pipes) as process:
+            # Python runs this file at its start.
+            (tree / "sitecustomize.py").write_text(at_start)
+            with subprocess.Popen(command, env=environment, process_group=alone, **pipes) as process:
                 running = time.monotonic() + 30
                 while send and not (programs / str(whole["hangs"])).exists() and time.monotonic() < running:
                     time.sleep(0.02)
@@ -550,15 +550,23 @@ def self_test() -> None:
         run("the_time_is_over", (0, "1 test run cut off"), "--minutes", "0.05", **stopped)
         expect("a_time_alone_asks_for_no_count", told("run")[4:5], ["--stress-duration=63s"])
         no = "There is no result."
-        # Python runs this at its start: the wall clock jumps when a program is two seconds old.
-        (tree / "sitecustomize.py").write_text(
+        # The wall clock jumps when a program is two seconds old.
+        jump = (
             "import time\nreal, old = time.time, time.monotonic() + 2\n"
             "time.time = lambda: real() + 6 * (time.monotonic() > old)\n"
         )
         once = report_of([(A, SHORT, PANIC), (B, SHORT, None)], WHOLE, [(A, SHORT, None), abort])
         named = f"RED 1 of 2 runs: {A}\n"
         clock_set, plan = (1, f"{named}FAIL: the clock was set during the run. {no}"), stopped | {"report": once}
-        run("a_clock_that_is_set_forward", clock_set, "--minutes", "0.05", modules=str(tree), **plan)
+        run("a_clock_that_is_set_forward", clock_set, "--minutes", "0.05", at_start=jump, **plan)
+        # The signal comes when the program opens the report to read it.
+        signalled = (
+            "import os, pathlib, signal\nreal = pathlib.Path.open\ndef opened(path, *rest, **more):\n"
+            "    rest == ('rb',) and path.name == 'junit.xml' and os.kill(os.getpid(), signal.SIGTERM)\n"
+            "    return real(path, *rest, **more)\npathlib.Path.open = opened\n"
+        )
+        late = (1, f"FAIL: the command was stopped. {no}")
+        run("a_signal_while_the_report_is_read", late, "--runs", "2", at_start=signalled, report=two)
         run("a_filter_that_matches_no_test", (1, f"the filter matches no test. {no}"), matches="mismatch")
         run("a_filter_that_nextest_cannot_read", (1, f"cannot read the filter. {no}"), list=94)
         run("a_build_that_fails", (1, f"the build failed. {no}"), list=101)
