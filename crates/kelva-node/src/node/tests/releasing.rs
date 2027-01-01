@@ -27,6 +27,8 @@ const SETPOINT: Simulated = Simulated::SupplyAirTemperatureSetpoint;
 impl Running {
     /// Takes the power from the node, and waits until its driver has ended and nothing of it has the store open any more. A
     /// test that has a handle of its own on a part of this node lets go of it before.
+    ///
+    /// The second at the end is for a frame that waits in the link: it can still leave after the driver has ended (AIO-1413).
     pub async fn crash(mut self) {
         // A node that has stopped has neither, and no power can be taken from it.
         let store = self.node.parts.store.as_ref().unwrap().closing();
@@ -35,7 +37,6 @@ impl Running {
         // its own, which the driver ends and not who asked for it.
         drop(self.node);
         store.wait_after("the driver", driver.stop()).await;
-        // A frame that waits in the link can still leave after the driver has ended (AIO-1413).
         sleep(SECOND).await;
     }
 
@@ -223,25 +224,34 @@ async fn a_killed_node_sends_nothing_more() {
     assert_eq!(sent(), before);
 }
 
-/// The read of a release is on its way when the power goes. A driver that went on would empty the slot after its answer.
+/// A release has asked what its slot holds when the power goes. A driver that went on would empty the slot after the answer.
 #[tokio::test(start_paused = true)]
 async fn a_node_that_is_killed_in_the_middle_of_a_release_never_finishes_it() {
     let (building, node) = Building::with_node().await;
     let claim = node.turn_on_the_fan().await.parse().unwrap();
+    // The command path looks at the slots after its start, and that is over by then.
+    sleep(10 * SECOND).await;
     building.device.answer_after(SECOND / 2);
-    let sent = || building.link.sent_by_node().len();
-    let before = sent();
+    let sent = || building.link.sent_by_node();
+    let before = sent().len();
+    // Only an order asks for the slots: property 87, after the tag of a property in such a request.
+    let (object, slots) = (FAN.object().encode(), [0x09, 87]);
+    let asks_for_them = || {
+        sent()[before..].iter().any(|frame| {
+            frame.windows(4).any(|it| it == object) && frame.windows(2).any(|it| it == slots)
+        })
+    };
     let commands = &node.node.parts.authority.as_ref().unwrap().commands;
     drop(commands.release(ReleaseRequest {
         claim,
         by: Writer::PersonAsNamed(PersonName::new("Grace").unwrap()),
         reason: None,
     }));
-    until("the release asks the device", || sent() > before).await;
+    until("the release asks for the slots", asks_for_them).await;
     node.crash().await;
-    let before = sent();
+    let before = sent().len();
     sleep(600 * SECOND).await;
-    assert_eq!((sent(), building.slot(FAN).await), (before, Some(ON)));
+    assert_eq!((sent().len(), building.slot(FAN).await), (before, Some(ON)));
 }
 
 /// Gives the node a driver that has its link when `opens` is over, and waits until that has begun. It blocks a thread, and a

@@ -653,6 +653,9 @@ impl Node {
 
     /// Takes the power from the node: nothing of it is sent or stored any more, and nothing of it has the store open. A test
     /// that has a handle of its own on the node lets go of it before.
+    ///
+    /// The step at the end is for what was cut off and has nothing of the store, such as the driver, whose end nobody waits for
+    /// here. An order of it can have a frame that waits in the link after that too (AIO-1413).
     pub async fn crash(self, site: &Site) {
         self.is_dead.store(true, Ordering::Relaxed);
         self.path.abort();

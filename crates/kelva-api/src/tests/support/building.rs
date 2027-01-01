@@ -438,6 +438,8 @@ impl Node {
     ///
     /// The task that brings news to the streams is ended here by hand. [`Api`] does not end it when it is dropped, as the
     /// server of a real node does, and the task asks the store for events for as long as it runs.
+    ///
+    /// The step at the end is for a frame that waits in the link: it can still leave after the driver has ended (AIO-1413).
     pub async fn crash(mut self) {
         let (store, driver) = (self.store.clone(), self.driver.take().unwrap());
         self.path.abort();

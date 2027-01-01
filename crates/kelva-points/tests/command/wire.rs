@@ -661,6 +661,8 @@ mod tests {
     use std::pin::pin;
     use std::task::Poll;
 
+    use kelva_bench_device::InMemoryLink;
+
     use super::*;
     use crate::support::{SECOND, SETPOINT, Site, set};
 
@@ -679,7 +681,7 @@ mod tests {
             wire: Arc::clone(&site.wire),
             is_dead: Arc::clone(&node.is_dead),
         };
-        let mut sends = pin!(cable.send_unicast(&write, &[127, 0, 0, 1, 0xBA, 0xC0]));
+        let mut sends = pin!(cable.send_unicast(&write, &InMemoryLink::DEVICE_MAC));
         let now = poll_fn(|context| Poll::Ready(sends.as_mut().poll(context))).await;
         assert!(now.is_pending(), "it does not wait in the cable");
         node.crash(&site).await;
