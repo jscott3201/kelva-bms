@@ -402,6 +402,10 @@ async fn a_repeat_finds_its_open_claim_at_once_and_only_for_the_same_request() {
             let (unit, scale) = (Unit::DegreesCelsius, Scale::Difference);
             request.unit = Some(PointUnit { unit, scale });
         }),
+        same_but(|request| {
+            let (unit, scale) = (Unit::DegreesFahrenheit, Scale::Absolute);
+            request.unit = Some(PointUnit { unit, scale });
+        }),
         lasting(MINUTE, set("a", 21.0)),
         turn("a", true),
         set("b", 21.0),

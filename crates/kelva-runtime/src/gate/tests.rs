@@ -6,7 +6,7 @@
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::id::PointId;
-use kelva_points::point::{Accepts, Point, Scale};
+use kelva_points::point::{Accepts, Point, Scale, Unit};
 use kelva_points::sample::{Observation, Via};
 use kelva_points::table::{Intake, Quality};
 use kelva_points::text::FieldText;
@@ -58,7 +58,11 @@ fn a_value_of_another_kind_or_unit_than_was_bound_does_not_pass() {
         scale: Scale::Difference,
         ..TEMPERATURE
     };
-    for unit in [None, Some(difference)] {
+    let fahrenheit = PointUnit {
+        unit: Unit::DegreesFahrenheit,
+        ..TEMPERATURE
+    };
+    for unit in [None, Some(difference), Some(fahrenheit)] {
         let wrong_unit = number(input.admit(&Value::Number(20.0), unit));
         assert_eq!(wrong_unit, Err(HoldCause::WrongUnit));
     }
