@@ -65,7 +65,7 @@ leave behind is a value that it wrote.
 | The node or its machine | The values that the node wrote stay on the equipment until it runs again. |
 
 The last row is the one to plan for.
-[When the node ends itself](/configure/run-and-stop-the-node/#when-the-node-ends-itself) says what to do.
+[When the node ends itself](/configure/when-a-part-of-the-node-fails/#when-the-node-ends-itself) says what to do.
 
 ## What Kelva does not need
 
@@ -81,8 +81,9 @@ The versions are plans, and a plan can change. The
 | --- | --- |
 | Search the network for devices, and read many of them | v0.3 |
 | Sign-in, and an API that other computers can reach | v0.4 |
-| Alarms, a history of the readings, and the first web pages | v0.5 |
-| Many fault rules, and a fault case that people work on | v0.5.1 |
+| The first web pages, and a history of the readings | v0.4 |
+| Alarms | v0.5 |
+| Many fault rules, and a fault case that people work on | v0.5.2 |
 | Commands to real equipment | v0.6 |
 | Schedules | v0.8 |
 | Control sequences | v0.10 |

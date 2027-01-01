@@ -17,9 +17,10 @@
 //! that comes in place of an entry that was held back or refused has the time when it was made.
 //!
 //! `node.clock.stepped` and `node.clock.trust_changed` tell of [the clock](super::timekeeping), and are stored in the same
-//! way, one a minute of each at most. The first look of a boot always has an entry. The last look of a node that is stopped
-//! in order is the exception to the minute: it has an entry of the trust at once when the clock is synchronised or when the
-//! journal misses a change, because the next process goes on from there.
+//! way, one a minute of each at most. The first look of a boot always has an entry. Its place among the entries of the start
+//! is not fixed, because another thread stores it. The last look of a node that is stopped in order is the exception to the
+//! minute: it has an entry of the trust at once when the clock is synchronised or when the journal misses a change, because
+//! the next process goes on from there.
 //!
 //! `node.zone_data.changed` tells of the [zone data](super::zone_data) that the node uses. It is stored in the change that
 //! counts the start too, when the newest entry of the kind does not have the same.

@@ -142,9 +142,9 @@ the lead reads the latest scheduled runs of the Gate and the ARM64 tests on `dev
 is fixed first, or has an open issue that somebody has picked up. Releases go from `development` to
 `main` by the steps in [`docs/release.md`](docs/release.md) and are tagged `vX.Y.Z`, the version in
 the root `Cargo.toml`; the release pull request and the one that brings `main` back are merged with a
-merge commit, never squashed. One kind of release does not go through `main`: a patch of v0.5.2, supported
+merge commit, never squashed. One kind of release does not go through `main`: a patch of v0.5.3, supported
 until `v0.12` is released, which holds fixes only and is tagged on a branch of its own, `release/0.5`
-([`docs/release.md`](docs/release.md), "A patch of v0.5.2"). `main` and `development` each take a change
+([`docs/release.md`](docs/release.md), "A patch of v0.5.3"). `main` and `development` each take a change
 only through a pull request, require `CI OK` on a branch that is up to date with them, and refuse force
 pushes and deletion, and the commit a release merge leaves on `main` gets its own `CI OK`. A tag ruleset
 keeps a `v*` tag from being moved or deleted. While these settings stand they bind everyone, the owner's account included;
@@ -226,7 +226,7 @@ goes in a pull request of the design lead, and is reviewed like any other.
     YAML are only for tools that are not ours (owner, 2026-12-23). The node file and `npm-licences.toml`
     are TOML until AIO-1126 and AIO-1128 (v0.3 Collect).
     Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
-    importer, no dual-read path. Two freezes are the exception. The first is one layout, that of v0.5.2
+    importer, no dual-read path. Two freezes are the exception. The first is one layout, that of v0.5.3
     Install, from its tag through its patches: a site on it keeps everything when it moves to `v0.12`
     (owner, 2026-12-24). It is layout number 1, and `v0.12`, which has number 2, converts it once; the
     builds between the two change in place and convert nothing (design lead, 2026-12-24). The second is
@@ -242,7 +242,7 @@ goes in a pull request of the design lead, and is reviewed like any other.
     keeps the format revision it was sealed with, a new revision appears only at a minor version's
     first candidate, and every build reads every revision the node has written with a bounded
     hostile-input reader and refuses a newer one it does not know with a typed error. Until 1.0 every
-    build from `v0.12` on carries every conversion since the layout of v0.5.2. The node store reads only its
+    build from `v0.12` on carries every conversion since the layout of v0.5.3. The node store reads only its
     own layout; an older exchange file is converted when it is loaded, and a sealed file is read in its own
     revision (owner, 2026-12-19,
     2026-12-20 and 2026-12-21; `docs/design/configuration-identity.md`, question 7;

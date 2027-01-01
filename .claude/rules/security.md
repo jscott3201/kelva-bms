@@ -30,7 +30,7 @@ move in here with the code of that release.
 - A second factor is required by default for Administrator, Engineer, Security administrator and
   Owner (the last two a design-lead call); a site may relax it per role for
   local sign-ins, audited. Every remote sign-in needs one whatever the role's setting: a fixed
-  floor (L4), on every remote road from v0.6.
+  floor (L4), on every remote road from v0.6.1.
 - Owner, 2026-12-24: each proof of an account is a typed row, and a session lists the proofs given with kind and
   time. The node names the next step of a sign-in; no page or tool holds a rule on which role needs what. Nobody
   sets another person's password: an invite code, shown once and kept as a hash, lets the person set it, and is void
@@ -81,7 +81,7 @@ move in here with the code of that release.
   refused, password or not (F5).
 - One egress guard serves every outbound client the node makes on the management side, each registered
   with it by kind; an unregistered kind cannot connect. It resolves and checks the address at every
-  connect, pins it for the request and refuses redirects (F6, AIO-825). It is built at v0.4 Serve
+  connect, pins it for the request and refuses redirects (F6, AIO-825). It is built at v0.4.3 Run
   (AIO-868). The node's HTTP goes through one client of its own on `hyper` and rustls, not `reqwest`: no
   node crate reaches the management side with another, and a library that needs HTTP is given ours
   (owner, 2026-12-23). What a destination trusts stays with its purpose in the key register. The
@@ -120,26 +120,26 @@ move in here with the code of that release.
   a new outbound call, once that suite has started.
   A milestone closes only when its security gate in the note is green.
 - The suites, each with the release it starts in: S1 authorization matrix (v0.4). S2 parser fuzzing (log store
-  segments and indexes v0.3.1; request bodies, the filter, cursors and the updater's request reader v0.4; what else
+  segments and indexes v0.3.1; request bodies v0.4; the filter and cursors v0.4.1; the updater's request reader v0.4.3; what else
   exists by then v0.6; each later parser in the release that first opens it). S3 sign-in and sessions (v0.4).
-  S4 workspace in a real browser (v0.5; the listener's headers, cookies and Origin rules v0.4). S5 origin and
-  listener truth (v0.4; the port scan v0.5.2). S6 egress guard (v0.4, then each client when it registers). S7 supply
-  chain (v0.4). S8 field adversary on the bench (v0.5.2 for what a node that only reads can get, the rest v0.6).
+  S4 workspace in a real browser (v0.4.2; the listener's headers, cookies and Origin rules v0.4). S5 origin and
+  listener truth (v0.4; the port scan v0.5.3). S6 egress guard (v0.4.3, then each client when it registers). S7 supply
+  chain (v0.4.3). S8 field adversary on the bench (v0.5.3 for what a node that only reads can get, the rest v0.6).
   S9 hard stop and degraded node (v0.6). S10 agent red team (v0.11). S11 update and restore attacks (the updater's
-  inbox and requests v0.4, the bundle v0.5.2, the rest v0.12). S12 host hardening (the parser child's and the
-  updater's units v0.4, the node's unit and the install checks v0.5.2, the rest v0.12).
+  inbox and requests v0.4.3, the bundle v0.5.3, the rest v0.11.4). S12 host hardening (the parser child's and the
+  updater's units v0.4.3, the node's unit and the install checks v0.5.3, the rest v0.12).
 
 ## Later releases, in their notes
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.5.2 Install | A smaller host firewall profile, made from the interface roles, for a node that only reads | `node-lifecycle-security.md` |
-| v0.6 Command | The remote flag on grants, and what a remote session may never do | `remote-administration.md` |
+| v0.5.3 Install | A smaller host firewall profile, made from the interface roles, for a node that only reads | `node-lifecycle-security.md` |
+| v0.6.1 Groups and remote | The remote flag on grants, and what a remote session may never do | `remote-administration.md` |
 | v0.8.1 Operate | Access windows, standing remote access for outside parties, and the console's remote access switch, which no restore, return or rollback opens | `remote-administration.md` |
-| v0.8.1 Operate | The sealed frame, the only place in the workspace that opens a PDF, and only where the browser keeps it apart (U13) | `operator-workspace.md` |
+| v0.8.2 Records | The sealed frame, the only place in the workspace that opens a PDF, and only where the browser keeps it apart (U13) | `operator-workspace.md` |
 | v0.11 Agents | The point roles no agent grant may cover, and every point closed to agents until an Administrator opens it | `command-authority.md` |
-| v0.12 First release | Access that was ended stays ended, and a tripped stop switch stays tripped, when a restore, return or rollback puts an older store in place; remote access is closed until that is done | `node-updater.md` |
-| v0.12 First release | The host firewall profile the package ships, made from v0.11.2's exposure statement in place of the interface roles | `node-lifecycle-security.md`, `threat-model.md` |
+| v0.11.4 Update | Access that was ended stays ended, and a tripped stop switch stays tripped, when a restore, return or rollback puts an older store in place; remote access is closed until that is done | `node-updater.md` |
+| v0.11.4 Update | The host firewall profile the full package ships, made from v0.11.2's exposure statement in place of the interface roles | `node-lifecycle-security.md`, `threat-model.md` |
 | v0.11.2 to v0.17 | Certificates, revocation, the key rotations and the certificate tooling | `certificates-and-keys.md`, `certificate-tooling.md` |
 | Not scheduled | SNMP polls and the notification listener: off by default, its switch in the node settings file, field interfaces only, with their firewall rows | `snmp-driver.md`, `threat-model.md` |
 | v0.13 Link | The site link | `site-link.md` |

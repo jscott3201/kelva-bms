@@ -12,7 +12,7 @@ use super::TimeOutOfRange;
 pub const LEN: usize = 26;
 
 /// Crockford base 32 in lower case. It is in ASCII order, so texts sort as their values do.
-const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+pub const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 
 const TIME_BITS: u32 = 48;
 const RANDOM_BITS: u32 = 80;

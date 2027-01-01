@@ -456,10 +456,13 @@ async fn what_a_scan_thread_tells_at_its_end_has_an_entry_before_that_of_the_sto
     // The clock goes on so fast here that the thread of the node can lose a frame as well.
     let entries = entries(&building.folder).into_iter();
     let entries = entries.filter(|(.., body)| body["thread"] != THREAD);
-    let kinds: Vec<_> = entries.map(|(kind, ..)| kind).collect();
+    // Another thread stores the first answer on the clock beside the start, so its place is a matter of the machine.
+    let (of_the_trust, kinds): (Vec<_>, Vec<_>) = entries
+        .map(|(kind, ..)| kind)
+        .partition(|kind| kind == "node.clock.trust_changed");
+    assert_eq!(of_the_trust.len(), 1);
     let expected = [
         "node.zone_data.changed",
-        "node.clock.trust_changed",
         "model.draft.opened",
         "model.revision.published",
         "node.file_authority.changed",

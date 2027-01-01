@@ -31,4 +31,4 @@ them.
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.12 First release | The release workflow: signed manifests, the rebuild job, provenance and the immutable release | `releases-and-channels.md` |
+| v0.11.4 Update | The release workflow: signed manifests, the rebuild job, provenance and the immutable release | `releases-and-channels.md` |

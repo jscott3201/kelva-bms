@@ -376,7 +376,7 @@ export function DeviceCounters({ device, since, counters = [] }) {
   );
 }
 
-// ---------- manual readings (rounds, v0.10) ----------
+// ---------- manual readings (rounds, v0.10.2) ----------
 export function ReadingRound({ title, readings = [] }) {
   return (
     <section className="kv-card kv-round" aria-label={title}>

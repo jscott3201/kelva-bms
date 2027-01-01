@@ -1,0 +1,24 @@
+[package]
+name = "kelva-bench-plant"
+description = "The gate plant of the bench: one air handler and five VAV boxes, as physics on simulated time."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# No dependency: one that brings in `std` would bring its maths functions back (`src/lib.rs`).
+
+[lib]
+# Built without `std` in every build. A build for unit tests or benchmarks would load it, so it has neither, and the
+# tests are all in `tests/`.
+test = false
+bench = false
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

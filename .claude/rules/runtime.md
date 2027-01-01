@@ -113,7 +113,7 @@ that the table at the end names before you build a part of it.
 - When wall time jumps forward and the boot clock did not see it, time may have been lost, as
   after a hypervisor pause: each tracker is told, the next frame is not continuous, and a last
   good value from before the loss ends. Engine time does not jump.
-- Shedding (v0.5.1): a rule that overloads by itself, shadows, fault rules, never an active
+- Shedding (v0.5.2): a rule that overloads by itself, shadows, fault rules, never an active
   sequence; by processor time over 5 min.
 
 ## Supervision
@@ -137,12 +137,12 @@ that the table at the end names before you build a part of it.
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.5.1 Faults | Trials, gates, suppressors and making a rule live; a set started in trial | `fault-detection.md` |
-| v0.5.1 Faults | Cases: one per rule and subject, their evidence, re-test and close; replaced rules | `fault-detection.md` |
+| v0.5.2 Faults | Trials, gates, suppressors and making a rule live; a set started in trial | `fault-detection.md` |
+| v0.5.2 Faults | Cases: one per rule and subject, their evidence, re-test and close; replaced rules | `fault-detection.md` |
 | v0.7 Diagnose | Live logic values and the case snapshot | `graph-views.md`, `runtime-host.md` |
-| v0.8.1 Operate | The findings report | `fault-detection.md` |
+| v0.8.2 Records | The findings report | `fault-detection.md` |
 | v0.10 Sequences | Replay: `kelva-runtime` owns the run and defines the frame source as a port; first thing shed | `graph-views.md`, `runtime-host.md` |
 | v0.10 Sequences | A unit value as an input: bound by name, constant within a site revision, never missing; a missing one stops that deployment's start only | `engineering-workflows.md` |
-| v0.10 Sequences | Promotion: the closed-loop receipt, the waiver and who sees them; tuned values | `sequence-deployment.md`, `fault-detection.md` |
+| v0.10 Sequences | Promotion: the closed-loop receipt, the waiver and who sees them; tuned values (v0.10.2) | `sequence-deployment.md`, `fault-detection.md` |
 | v0.10.1 Engineer | Replay on the canvas, comparing two revisions, checks on a drawing, test attempts, kept tests; the roll out: its states, the proving time, what trouble is, a start of the node stops it, going back goes on past a failure, a unit that a person stopped by hand is left alone | `engineering-workflows.md` |
 | v0.17 Integrate | Fault rule choices in a file pack | `fault-detection.md`, `engineering-commissioning.md` |

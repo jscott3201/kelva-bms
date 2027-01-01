@@ -4,6 +4,7 @@ use std::any::TypeId;
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::select;
 
@@ -236,6 +237,49 @@ fn a_ulid_of_more_than_128_bits_is_refused() {
     }
 }
 
+// What has the form of an id.
+
+/// The form, looked for at every place of the text instead of piece by piece.
+fn first_by_hand(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let is_word = |ch: &char| matches!(ch, 'a'..='z' | '0'..='9' | '_');
+    let has_the_form = |piece: &[char]| {
+        piece[..2].iter().all(|ch| ch.is_ascii_lowercase())
+            && piece[2] == '_'
+            && piece[3..]
+                .iter()
+                .all(|ch| is_word(ch) && !matches!(ch, '_' | 'i' | 'l' | 'o' | 'u'))
+    };
+    let mut places = chars.windows(ID_LEN).enumerate();
+    let found = places.find(|(at, piece)| {
+        let is_alone = !chars[..*at].last().is_some_and(is_word)
+            && !chars.get(at + ID_LEN).is_some_and(is_word);
+        is_alone && has_the_form(piece)
+    });
+    found.map(|(_, piece)| piece.iter().collect())
+}
+
+#[test]
+fn the_form_of_an_id_asks_neither_for_a_registered_prefix_nor_for_128_bits() {
+    let id = equipment_text();
+    for text in [
+        id.clone(),
+        format!("zz{}", &id[2..]),
+        with_byte(&id, 3, '8'),
+        with_byte(&id, 3, 'z'),
+    ] {
+        assert_eq!(first_by_form(&text), Some(&text[..]));
+    }
+}
+
+#[test]
+fn a_ulid_is_written_with_32_characters() {
+    let all: Vec<u8> = (0..=u8::MAX)
+        .filter(|byte| is_ulid_character(*byte))
+        .collect();
+    assert_eq!(all, b"0123456789abcdefghjkmnpqrstvwxyz");
+}
+
 // Kinds kept apart.
 
 /// The module's `compile_fail` example passes on any compile error, so it cannot show this alone.
@@ -309,6 +353,25 @@ proptest! {
                 );
             }
         }
+    }
+
+    /// Most of these have an id, or something close to one, beside other text.
+    #[test]
+    fn the_first_id_in_a_text_is_the_first_piece_with_its_form(
+        pieces in vec(
+            prop_oneof![
+                3 => "[a-z]{2}_[0-9a-hjkmnp-tv-z]{26}",
+                1 => "[a-zA0-9]{2}[_0-][0-9a-zA_]{25,27}",
+                1 => "[a-z0-9]{2}[_0-][0-9a-hjkmnp-tv-z]{26}",
+                3 => "[/. A\u{e9}]",
+                1 => "[a-z0-9_]{1,2}",
+                1 => any::<String>(),
+            ],
+            0..8,
+        )
+    ) {
+        let text = pieces.concat();
+        prop_assert_eq!(first_by_form(&text).map(str::to_owned), first_by_hand(&text));
     }
 
     #[test]
