@@ -20,7 +20,7 @@ use super::{Shared, Store};
 
 /// How long a store may take to close. It is more than the three seconds after which one that closes lets a checkpoint go on
 /// by itself.
-const CLOSES_WITHIN: Duration = Duration::from_secs(10);
+pub const CLOSES_WITHIN: Duration = Duration::from_secs(10);
 
 /// A place in each change of a [service](super::ServiceWriter), one in its start and one in its look for the files, on the
 /// thread of that service, and one in every reading.

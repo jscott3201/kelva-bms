@@ -1,30 +1,53 @@
 //! What becomes of the claims when the node stops, and when it starts again.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+
 use kelva_base::id::PointId;
+use kelva_base::store::faults::CLOSES_WITHIN;
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::Point as Simulated;
+use kelva_drivers::bacnet::start_on;
 use kelva_points::command::{
     Answer, AskedEnd, ClaimState, Level, PersonName, RequestKey, WriteRequest, Writer,
 };
 use kelva_points::point::{PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
+use tokio::task::yield_now;
 use tokio::time::{Instant, sleep};
 
-use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, setpoint};
+use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, setpoint, until};
 use crate::node::{Part, StepEnd};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 const SETPOINT: Simulated = Simulated::SupplyAirTemperatureSetpoint;
 
 impl Running {
-    /// Takes the power from the node, and waits until nothing of it has the store open any more. A test that has a handle of
-    /// its own on a part of this node lets go of it before.
-    pub async fn crash(self) {
+    /// Takes the power from the node, and waits until its driver has ended and nothing of it has the store open any more. A
+    /// test that has a handle of its own on a part of this node lets go of it before.
+    pub async fn crash(mut self) {
         // A node that has stopped has none, and no power can be taken from it.
         let store = self.node.parts.store.as_ref().unwrap().closing();
+        let driver = self.node.parts.driver.take();
+        // First what asks for writes, so that no order follows while the driver ends.
         drop(self.node);
+        if let Some(driver) = driver {
+            // An order to write runs in a task of its own. It ends with the driver, and not with who asked for it.
+            let ends = tokio::spawn(driver.task.stop());
+            let since = std::time::Instant::now();
+            while !ends.is_finished() {
+                let waited = since.elapsed();
+                assert!(
+                    waited < CLOSES_WITHIN,
+                    "the driver still runs after {CLOSES_WITHIN:?}"
+                );
+                thread::sleep(SECOND / 1000);
+                yield_now().await;
+            }
+        }
         store.wait().await;
-        // Every task that was cut off is gone after this, and so nothing of the node sends.
         sleep(SECOND).await;
     }
 
@@ -210,6 +233,27 @@ async fn a_killed_node_sends_nothing_more() {
     let before = sent();
     sleep(600 * SECOND).await;
     assert_eq!(sent(), before);
+}
+
+/// On several threads a task that was cut off goes on to its next wait, and it may send until then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_kill_waits_for_a_driver_that_takes_its_time_to_end() {
+    let (building, mut node) = Building::with_node().await;
+    let steps = Arc::new(AtomicUsize::new(0));
+    let (link, step) = (building.link.clone(), Arc::clone(&steps));
+    let opens_slowly = move || {
+        step.store(1, Ordering::SeqCst);
+        thread::sleep(2 * SECOND);
+        step.store(2, Ordering::SeqCst);
+        Ok(link.node_port())
+    };
+    let settings = building.configuration().site().network().clone();
+    let (clock, heartbeat) = (building.clock.clock(), Heartbeat::default());
+    let slow = start_on(settings, clock, heartbeat, opens_slowly).unwrap();
+    node.node.parts.driver.as_mut().unwrap().task = slow.task;
+    until("it opens its link", || steps.load(Ordering::SeqCst) == 1).await;
+    node.crash().await;
+    assert_eq!(steps.load(Ordering::SeqCst), 2);
 }
 
 /// A test that went on would have the killed node beside the next one.
