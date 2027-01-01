@@ -2,7 +2,7 @@
 title: Keep the clock and the time zone right
 description: Let the node trust the clock of its machine, and see which time zone data it uses and why.
 sidebar:
-  order: 3
+  order: 4
 ---
 
 Run a time service on the machine of the node, so that the node can trust the clock. This page also says why the node
@@ -73,6 +73,8 @@ the node file is not used` tells you which case it is:
 - `somebody else has set that of the site`: the site keeps it as well.
 
 ### Release the values before a new store takes the time zone of the file
+
+Of the three cases above, the first one needs no new store.
 
 In the last two cases only a new store takes the time zone of the file. The old store has the journal, the fault events and
 the record of the values on the equipment, and the new one does not.

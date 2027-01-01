@@ -2,11 +2,11 @@
 title: When a fault rule finds nothing
 description: Tell a fault rule that still warms up from one that is parked, and get a parked one going again.
 sidebar:
-  order: 6
+  order: 7
 ---
 
-A fault rule finds nothing before its first run, while it warms up, and when it is parked. This page says how to tell
-them apart, and what to do about a rule that is parked.
+This page says why a fault rule can find nothing, for example because it still warms up or because it is parked. It also
+says how you see which it is, and what to do about a rule that is parked.
 
 ## When a fault rule first runs
 

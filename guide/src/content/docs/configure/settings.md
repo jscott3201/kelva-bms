@@ -1,6 +1,8 @@
 ---
 title: Look up a setting
 description: See the settings of the node, such as how long it waits for a part that hangs, with the default and the bounds of each.
+sidebar:
+  order: 11
 ---
 
 The table has the settings of the node, each with its default and its bounds. Nobody can change a setting on a running node

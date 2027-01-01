@@ -2,7 +2,7 @@
 title: See what the node uses
 description: See how much the node writes and how much memory it takes, and when it restarts too often or its flash wears out.
 sidebar:
-  order: 8
+  order: 9
 ---
 
 The log says once an hour how much the node writes and how much memory it takes. This page says what the figures mean,

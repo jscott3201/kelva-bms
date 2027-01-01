@@ -2,7 +2,7 @@
 title: What the node keeps
 description: See what the node stores of its starts, its stops and the changes in between, and when an entry is missing.
 sidebar:
-  order: 9
+  order: 10
 ---
 
 In its store the node keeps a record of its starts, its stops and what changed in between. This page says what each entry

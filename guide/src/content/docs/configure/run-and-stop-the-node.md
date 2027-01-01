@@ -2,7 +2,7 @@
 title: Run the node and stop it
 description: Start the node from its configuration file, see that it works, stop it, and check what it left on the equipment.
 sidebar:
-  order: 2
+  order: 3
 ---
 
 You run the node from its configuration file. When you stop it, it first releases every value that it holds on the
@@ -202,7 +202,7 @@ store and looks at the device first:
   over. Otherwise the node releases it.
 - If only the node ended, the value stays until its time is over or you stop the node.
 - If somebody else wrote another value in the meantime, the node leaves that one alone.
-- If [the start is refused](/configure/when-the-node-does-not-start/#a-start-that-is-refused-releases-nothing), for
+- If [the start is refused](/configure/when-the-node-does-not-start/#when-a-refused-start-releases-nothing), for
   example because of a mistake in the configuration file, the node does none of this. The value stays until a start
   succeeds.
 

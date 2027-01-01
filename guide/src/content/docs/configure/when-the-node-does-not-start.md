@@ -2,10 +2,11 @@
 title: When the node does not start
 description: Find the cause in the log, release what is still on the equipment, and put back a copy of the store.
 sidebar:
-  order: 4
+  order: 5
 ---
 
-The log says why the node does not start, and this page says what to do about it.
+This page has a table of causes that keep the node from starting, and says what to do about each. After the table come
+the steps for a value that is still on the equipment, and for a copy of the store.
 
 The line `the node does not start` gives the cause:
 
@@ -15,18 +16,18 @@ The line `the node does not start` gives the cause:
 | `another node has the store open` | Two nodes cannot share a store. Stop the other one, or give this one a `path` of its own. |
 | `the store cannot be locked` | The folder of the store is not there, or the node may not write in it. |
 | `the store cannot be opened` | The file belongs to another program, is damaged or has a table of another shape, or the disk is full. The words after the colon say which, and what to do. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
-| `the site configuration in the store cannot be read`, `the node cannot run the site`, or any other cause that names the site or a draft | The configuration file cannot become the site revision that the node runs by. The line says what is in the way and what to do. Do it in that order. A copy of the store comes last, because [you lose something with it](#what-you-lose-with-a-copy-of-the-store). [Such a start releases nothing](#a-start-that-is-refused-releases-nothing): if the last run left a value on the equipment, it stays there until a start gets through. |
-| `the start cannot record what the node file says of the allow list, the level table and the commands per minute` | One of these three [has changed](/configure/what-the-node-keeps/#what-the-store-keeps-of-each-start-and-stop), or the store has no record of them yet, and it does not take one now. The cause can also be that the store cannot be read, and then the file need not have changed. The node commands nothing without the record. The words after the colon say what is in the way and what to do. [Such a start releases nothing](#a-start-that-is-refused-releases-nothing): if the last run left a value on the equipment, it stays there until a start gets through. |
+| `the site configuration in the store cannot be read`, `the node cannot run the site`, or any other cause that names the site or a draft | The configuration file cannot become the site revision that the node runs by. The line says what is in the way and what to do. Do it in that order. A copy of the store comes last, because [you lose something with it](#what-you-lose-with-a-copy-of-the-store). [Such a start releases nothing](#when-a-refused-start-releases-nothing): if the last run left a value on the equipment, it stays there until a start gets through. |
+| `the start cannot record what the node file says of the allow list, the level table and the commands per minute` | One of these three [has changed](/configure/what-the-node-keeps/#what-the-store-keeps-of-each-start-and-stop), or the store has no record of them yet, and it does not take one now. The cause can also be that the store cannot be read, and then the file need not have changed. The node commands nothing without the record. The words after the colon say what is in the way and what to do. [Such a start releases nothing](#when-a-refused-start-releases-nothing): if the last run left a value on the equipment, it stays there until a start gets through. |
 | `this start cannot be counted` | The disk is full or fails, or somebody has changed the store. Read the words after the colon. When it is the disk, make room and start the node again. |
 | `command authority does not start`, `the fault events in the store cannot be opened`, or `the claims in the store cannot be opened for the API` | Read the words after the colon. [What to do with the store](#when-the-store-cannot-be-used) depends on them. |
 | `the store does not take what the fault rule runs with` | The node stores the program and the binding of the rule before the rule runs. The words after the first colon say why it could not. If the disk is full, make room. If another connection keeps the store busy, the node has waited 5 seconds for it: close the program that has the store open. Then start the node again. With any other words the store itself is damaged or was changed, and starting again does not help: [put back a copy of the store](#put-back-a-copy-of-the-store). Without a copy, look at [what is still on the equipment](#release-the-values-before-you-give-the-node-a-new-path) before you give the node a new `path`. As at any stop, the node has released the values that it held, and `claims_left` counts those that are left. |
 | `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |
 | `the clock of the system did not answer in time` | The system took more than 20 seconds to say what time it is and whether that is right. Start the machine again. If that does not help, look for a fault of the machine or its system. |
 
-## A start that is refused releases nothing
+## When a refused start releases nothing
 
-This holds for a mistake in the configuration file, and for each cause in the table whose row leads here. If the last
-run left a value on the equipment, it stays there until a start gets through.
+A refused start releases nothing when the configuration file has a mistake, and for each cause in the table whose row
+leads here. If the last run left a value on the equipment, it stays there until a start gets through.
 [After a loss of power](/configure/run-and-stop-the-node/#after-a-loss-of-power) says what that start does with the value.
 
 ## When the store cannot be used
@@ -83,6 +84,8 @@ what you still need.
 After such a start, a new command to a point can be refused for some seconds with 409 `earlier_claim_open`. That happens
 when the copy still has a value that was being changed. The [answer](/api/command-a-point/#if-a-command-is-refused) says
 how long to wait.
+
+### When there is no copy of the store
 
 Without a copy, the rule runs again with an empty store. That one has no fault event, no journal and no record of a command
 from before. Give the node a new `path`, after you have

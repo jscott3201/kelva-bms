@@ -2,7 +2,7 @@
 title: When a part of the node fails
 description: See what a failed part means for the building, bring the API back, and start a node again that ended itself.
 sidebar:
-  order: 5
+  order: 6
 ---
 
 This page says what the node does when one of its parts fails, and what you do then. You bring back an API that answers
@@ -110,6 +110,8 @@ until the node runs again.
    | `the stop does not come to its end` | A stop. `part` is the part that was being stopped. |
    | `nobody watches the parts of the node any more` | What looks for parts that hang. |
    | `the task that runs the node failed` | What starts and stops the parts. The line `a panic` before it has the cause. |
+
+### Release the values yourself when the node ends again and again
 
 If the node ends with 3 again and again, it cannot take care of its values:
 

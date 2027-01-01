@@ -2,13 +2,12 @@
 title: Read the log
 description: Look up a line of the log, follow a write through it, and see why the write ended.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 Look up a line of the log in the table, and see what it means and what to do.
 
-Other pages have the lines about [systemd](/configure/run-and-stop-the-node/#under-systemd),
-[the stop](/configure/run-and-stop-the-node/#stop-the-node),
+Other pages have more lines: those about [systemd](/configure/run-and-stop-the-node/#under-systemd),
 [a node that does not start](/configure/when-the-node-does-not-start/),
 [a fault rule that is parked](/configure/when-a-fault-rule-finds-nothing/#when-a-fault-rule-is-parked) and
 [what the node uses](/configure/see-what-the-node-uses/).
@@ -23,7 +22,7 @@ part of the node itself.
 
 | Line | What it tells |
 | --- | --- |
-| `this system does not name its boots, so a node that runs releases the claims from before its start` | The system is not Linux, or the node may not read `/proc/sys/kernel/random/boot_id`. So the node cannot tell whether the machine has started again, and once it runs it [releases what an earlier start has left](/configure/run-and-stop-the-node/#after-a-loss-of-power). Nothing is released yet when the line comes, and [a start that is refused releases nothing](/configure/when-the-node-does-not-start/#a-start-that-is-refused-releases-nothing). |
+| `this system does not name its boots, so a node that runs releases the claims from before its start` | The system is not Linux, or the node may not read `/proc/sys/kernel/random/boot_id`. So the node cannot tell whether the machine has started again, and once it runs it [releases what an earlier start has left](/configure/run-and-stop-the-node/#after-a-loss-of-power). Nothing is released yet when the line comes, and [a start that is refused releases nothing](/configure/when-the-node-does-not-start/#when-a-refused-start-releases-nothing). |
 | `this start has its number` | `start` counts the starts of the node with this store. It is higher at each start, also after the clock was set back. A store that you restore from a copy goes on from the number of the copy. |
 | `the node file has changed the site` | The configuration file says something else than the site revision before. The node has [published a new one](/configure/run-and-stop-the-node/#what-a-start-does-with-a-changed-file) and runs by it. `revision` is its number, and `change` says what has changed. There is one line for each thing, and after 100 of them one line counts the rest. The first start with a store has one line for the whole site. If a name or a reason has changed, the line says only that. |
 | `this site revision is in force` | The node runs by the site revision with the number `revision`. With `published_by="the node file"`, `file` is the SHA-256 digest of the configuration file that has published it. On Linux `sha256sum node.toml` prints that of a file, so you can find the right one among older files. It need not be the file of this start: that one can say the same of the site in other words. |
