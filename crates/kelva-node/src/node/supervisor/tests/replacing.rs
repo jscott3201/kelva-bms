@@ -125,7 +125,8 @@ pub async fn the_rule_goes_on(monitor: &Monitor, building: &Building) {
 }
 
 /// Commands the fan every ten seconds, for fifteen seconds each time. The store can be too busy for a claim. Then the node is
-/// right to refuse it and to say: ask again with the same key. This does so a second later, as a client does.
+/// right to refuse it and to say: ask again with the same key. This does so a second later, as a client does. Such a refusal
+/// has one of two codes. Whatever else says the same, a defect of the node for one, fails the test.
 pub async fn renew(api: Api, building: &Building) {
     /// A claim has five seconds left when it is renewed. After those the same request makes a new claim, and renews none. So
     /// a renewal that is refused this often, a second apart, is lost.
@@ -134,6 +135,7 @@ pub async fn renew(api: Api, building: &Building) {
         "value": {"kind": "boolean", "boolean": true}, "level": "operator", "by": "Ada", "reason": "Filter change",
         "ends": {"after_ms": 15_000},
     });
+    let mut before = Json::Null;
     for renewal in 0_u32.. {
         let key = format!("renewal-{renewal}");
         let under_way = building.commands.lock().await;
@@ -141,7 +143,9 @@ pub async fn renew(api: Api, building: &Building) {
         let claim = loop {
             let answer = api.command_with_key(&key, fan(), &body).await;
             let (status, answer) = answer.unwrap();
-            if answer["ask_again_with"] != "same_key" {
+            let code = &answer["code"];
+            let is_busy = code == "storage_failed" || code == "storage_not_known";
+            if !is_busy || answer["ask_again_with"] != "same_key" {
                 assert_eq!(status, 200, "{answer}");
                 break answer;
             }
@@ -149,10 +153,8 @@ pub async fn renew(api: Api, building: &Building) {
             assert!(refused < TOO_OFTEN, "the renewal is lost: {answer}");
             sleep(SECOND).await;
         };
-        // Who asks again gets the claim as it stands then. Only the next key renews one that is over.
-        if refused > 0 && claim["state"]["is"] == "over" {
-            continue;
-        }
+        assert_ne!(claim["id"], before, "a new key got an earlier claim");
+        before = claim["id"].clone();
         assert_eq!(building.slot(FAN).await, Some(ON));
         drop(under_way);
         sleep(10 * SECOND).await;
@@ -205,6 +207,16 @@ async fn a_loader_that_panics_is_replaced_three_times_and_parked_after_that_whil
     let claims = building.ledger();
     let is_renewed = claims.iter().any(|claim| claim == "over - - replaced");
     assert!(is_renewed, "{claims:?}");
+    // None ran out before the next one was made.
+    let taken: Vec<_> = claims
+        .iter()
+        .filter(|claim| *claim != "refused - - -")
+        .collect();
+    let mut but_the_last = taken.iter().rev().skip(1);
+    assert!(
+        but_the_last.all(|claim| *claim == "over - - replaced"),
+        "{claims:?}"
+    );
     // The clock goes on so fast that some of the starts have an entry of their own.
     let mut causes = causes(&building);
     causes.retain(|cause| !["started", "back_off_over"].map(Json::from).contains(cause));
