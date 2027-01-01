@@ -32,7 +32,7 @@ site. The controllers keep running their own loops.
 | If you | Kelva is being built to | Planned for |
 | --- | --- | --- |
 | **Run a building** | Show every point with its unit, its age and whether it can be trusted, and the building's alarms and fault cases | v0.5, fault cases v0.5.1 |
-| **Integrate building systems** | Scan the building's BACnet network, let you choose the points, and work beside a BACnet or Haystack compatible building management system (BMS) without replacing it | v0.3 over BACnet, v0.12 over Haystack |
+| **Integrate building systems** | Scan the building's BACnet network, let you choose the points, and work beside a BACnet or Haystack compatible building management system (BMS) without replacing it | v0.3 and v0.3.1 over BACnet, v0.12 over Haystack |
 | **Look for faults and waste** | Run the open library's HVAC fault rules, each made live after a trial you review, and say *not evaluated* when the data is not good enough to judge | v0.5.1 |
 | **Write control sequences** | Run a new sequence in shadow beside the control you have (it works out what it would write, and writes nothing), compare the two, then promote it or roll it back | v0.10 |
 | **Write software for buildings** | Offer one HTTP and JSON API with an event stream, which Kelva's own web workspace uses too | v0.1, then every version |
@@ -106,21 +106,21 @@ The guide takes it from there, step by step:
 | In the guide | What it helps you do |
 | --- | --- |
 | [Write the configuration file](https://jscott3201.github.io/kelva-bms/configure/write-the-configuration-file/) | Tell Kelva about a device, its points, and what may be commanded |
-| [Run the node and stop it](https://jscott3201.github.io/kelva-bms/configure/run-and-stop-the-node/) | Start it, see that it works, and stop it without leaving a value on the equipment |
+| [Run the node and stop it](https://jscott3201.github.io/kelva-bms/configure/run-and-stop-the-node/) | Start it, see that it works, stop it, and check what it left on the equipment |
 | [Read points and follow the stream](https://jscott3201.github.io/kelva-bms/api/read-points-and-follow-the-stream/) | Read values and faults from your own software |
 | [Command a point and release it](https://jscott3201.github.io/kelva-bms/api/command-a-point/) | Write one value for a time, see what came of it, and let it go |
 | [API reference](https://jscott3201.github.io/kelva-bms/reference/) | Look up every operation, error and type of the API, or download its OpenAPI description for your own tools |
 
 ## Roadmap
 
-**v0.1 and v0.2 are done, and v0.3 comes next.** Versions have no dates. Each ships when its work is proven.
+**v0.1 and v0.2 are done, and v0.3 is being built.** Versions have no dates. Each ships when its work is proven.
 
 | Version | What it adds |
 | --- | --- |
 | v0.1 Thin slice | One simulated controller, read and written from end to end: one fault rule, one recorded fault, one command |
 | v0.2 Core | The base for everything after it: records that survive a power cut, every change to the site's device, points and fault rule kept as a numbered revision, a clock that is checked before it is trusted, fault rules that go on after a short stop, and parts that are started again after a fault, or set aside when they keep failing |
 | v0.3 Collect | BACnet discovery and collection from the controllers that you choose, each value with its age and how far it can be trusted |
-| v0.3.1 Model | The node knows the building's equipment and not only its points, keeps its own log, checks its own records every day, and holds the evidence for why a value is old. The pages for it follow in v0.5.1 and v0.7 |
+| v0.3.1 Model | The node knows the building's equipment and not only its points, takes the changes that a controller reports by itself, can join a BACnet/IP network from another IP subnet, finds a controller that moved to another address, keeps its own log, checks its own records every day, and holds the evidence for why a value is old. The pages for it follow in v0.5.1 and v0.7 |
 | v0.4 Serve | First boot and sign-in, rights and roles, and the API on the management network |
 | v0.5 Watch | Alarms, history and trends, and the first web pages over the collected data |
 | v0.5.1 Faults | Fault rules and fault cases, a one-command demo, and a preview for developers |
