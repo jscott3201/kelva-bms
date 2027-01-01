@@ -13,7 +13,7 @@ use kelva_base::digest::Digest;
 use kelva_base::store::StoreError;
 use rusqlite::Transaction;
 
-use super::{Digests, Lists, Unreadable, read_record};
+use super::{Digests, Lists, Unreadable, parts::expect_no_long_name, read_record};
 use crate::draft::{RowDigest, digest_of_row, published_by};
 use crate::plan::{Rules, record_of};
 use crate::rows::{self, Records, RowId};
@@ -184,6 +184,11 @@ pub(crate) fn last_changes_by<'a>(
         are: None,
     };
     let mut open: Vec<_> = sections.into_iter().map(open).collect();
+    match expect_no_long_name(moment, of) {
+        Err(Unreadable::Store(error)) => return Err(error),
+        Err(_) => return Ok(answers),
+        Ok(()) => {}
+    }
     let mut newer = of.clone();
     while !open.is_empty() && left.revisions > 0 {
         left.revisions -= 1;
@@ -268,7 +273,7 @@ impl<'a> Open<'a> {
         left: &mut Left,
         of: &Digests,
     ) -> Result<Vec<RowDigest>, Stuck> {
-        let lists = Lists::read(moment, of, [self.section])?;
+        let lists = Lists::read_more(moment, of, [self.section])?;
         let (records, ()) = lists.rows(moment, self.section, |document| {
             let rest = left.text.checked_sub(document.length());
             left.text = rest.ok_or(Stuck::Here)?;

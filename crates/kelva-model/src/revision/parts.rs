@@ -88,6 +88,17 @@ impl<'a> Lists<'a> {
         of: &'a Digests,
         sections: impl IntoIterator<Item = Section>,
     ) -> Result<Self, Unreadable> {
+        expect_no_long_name(moment, of)?;
+        Self::read_more(moment, of, sections)
+    }
+
+    /// The same for somebody who has [asked](expect_no_long_name) before in this transaction. That looks at every row, so who
+    /// reads many revisions does it once.
+    pub(super) fn read_more(
+        moment: &Transaction<'_>,
+        of: &'a Digests,
+        sections: impl IntoIterator<Item = Section>,
+    ) -> Result<Self, Unreadable> {
         let nothing = PartList::default().digest();
         let list = |section| {
             let list = if of.cite(section).section_digest == nothing {
@@ -103,6 +114,7 @@ impl<'a> Lists<'a> {
     /// Those of every section, for the next revision. A section with nothing in it is looked up as well: a row that
     /// somebody has put under an old number there is no part of this revision, and would be one of the next.
     pub(super) fn of_a_base(moment: &Transaction<'_>, of: &'a Digests) -> Result<Self, Unreadable> {
+        expect_no_long_name(moment, of)?;
         let list = |section| Ok((section, list(moment, of, section)?));
         Self::held(moment, of, Section::ALL.into_iter().map(list))
     }
@@ -112,7 +124,6 @@ impl<'a> Lists<'a> {
         of: &'a Digests,
         lists: impl Iterator<Item = Result<(Section, PartList), Unreadable>>,
     ) -> Result<Self, Unreadable> {
-        expect_no_long_name(moment, of)?;
         let lists = lists.collect::<Result<_, _>>()?;
         expect_its_changes(moment, of)?;
         Ok(Self { of, lists })
@@ -198,7 +209,10 @@ impl<'a> Lists<'a> {
 /// Refuses when a row has a longer name than there can be, whatever its number is. Each look-up that meets such a name in the
 /// index loads it to compare it, so this is asked once before them. It loads none, and it asks the index that they go
 /// through: in an altered store that one can have a name that the table does not have.
-fn expect_no_long_name(moment: &Transaction<'_>, of: &Digests) -> Result<(), Unreadable> {
+pub(super) fn expect_no_long_name(
+    moment: &Transaction<'_>,
+    of: &Digests,
+) -> Result<(), Unreadable> {
     let sql = "\
 SELECT EXISTS (
     SELECT 1 FROM model_revision_part INDEXED BY model_revision_part_by_part
