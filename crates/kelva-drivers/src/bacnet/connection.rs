@@ -600,9 +600,52 @@ pub(super) fn own_text(error: &dyn std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bacnet_types::error::{Lifecycle, Refusal};
+    use std::future::poll_fn;
+    use std::task::Poll;
+    use std::thread;
+    use std::time::UNIX_EPOCH;
 
+    use bacnet_types::error::{Lifecycle, Refusal};
+    use kelva_base::clock::SimulatedClock;
+    use kelva_bench_device::InMemoryLink;
+
+    use super::super::board::tests::board;
     use super::*;
+    use crate::contract::{Cause, Operation};
+
+    /// The link ends on another thread while the driver looks whether the answer is there, and the answer is there
+    /// a moment later.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_answer_that_came_by_the_end_of_the_link_counts() {
+        for has_answer in [true, false] {
+            let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+            let link = InMemoryLink::new();
+            let limits = Arc::new(RequestLimits::new(1));
+            let connection = Connection::open(link.node_port(), &board.settings, limits);
+            let connection = connection.await.unwrap();
+            let call = board.begin(None, Cause::Collection, Operation::Poll);
+            let mut is_first = true;
+            let part = poll_fn(|_| {
+                if !is_first && has_answer {
+                    return Poll::Ready(Ok(7));
+                }
+                is_first = false;
+                link.end_receiving();
+                for _ in 0..2_000 {
+                    if connection.client.receive_end().is_some() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Poll::Pending
+            });
+            let done = timeout(OPENING, connection.charge(&call, part)).await;
+            match done.unwrap() {
+                Ok(answer) => assert!(has_answer && answer == 7),
+                Err(error) => assert!(!has_answer && Why::of(&error) == Why::Link, "{error:?}"),
+            }
+        }
+    }
 
     #[test]
     fn only_a_failure_of_this_side_counts_as_one_of_the_link() {
