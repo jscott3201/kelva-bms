@@ -39,7 +39,7 @@ fn a_table_that_is_missing_is_empty_for_a_look_and_is_still_missing_after_it() {
     assert_eq!(seen(&look), Ok((words(&["one"]), 0)));
     assert_eq!(look.check(&[LETTERS, NOTES], &["base_old"]), Ok(()));
     assert!(folder.files() == before, "the file changed");
-    let missing = open_to_read(&folder.file(), &[LETTERS]).map(drop);
+    let missing = open_to_read(&folder.file(), "base", &[LETTERS]).map(drop);
     assert_eq!(missing, Err(StoreError::NoTable));
     assert_eq!(look.in_the_way(), None);
     // The next one who writes takes what the look has left beside the file.
@@ -110,7 +110,7 @@ fn a_look_leaves_a_log_that_lies_alone_and_says_that_it_does() {
         assert_eq!(look.check(&[NOTES], &[]), Err(StoreError::Gone), "{case}");
         let alone = InTheWay::LogAlone { bytes, is_there };
         assert_eq!(look.in_the_way(), Some(alone), "{case}");
-        let refused = open_to_read(&path, &[NOTES]).map(drop);
+        let refused = open_to_read(&path, "base", &[NOTES]).map(drop);
         assert_eq!(refused, Err(StoreError::Gone), "{case}");
         seen(&look).unwrap_err();
         assert!(left.files() == before, "the files changed: {case}");
@@ -145,7 +145,7 @@ fn a_log_with_nothing_but_its_header_is_as_none_and_one_byte_more_is_not() {
             assert_eq!(look.check(&[NOTES], &[]).is_ok(), is_as_none, "{case}");
             assert_eq!(look.in_the_way().is_none(), is_as_none, "{case}");
             let has_no_table =
-                open_to_read(&folder.file(), &[NOTES]).unwrap_err() == StoreError::NoTable;
+                open_to_read(&folder.file(), "base", &[NOTES]).unwrap_err() == StoreError::NoTable;
             assert_eq!(has_no_table, is_there && is_as_none, "{case}");
             assert!(folder.files() == before, "the files changed: {case}");
         }

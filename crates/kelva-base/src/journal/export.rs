@@ -7,7 +7,7 @@ use std::fmt;
 use std::io::{self, Write};
 use std::time::SystemTime;
 
-use rusqlite::{Connection, OptionalExtension, Statement, named_params};
+use rusqlite::{OptionalExtension, Statement, Transaction, named_params};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 use super::bytes::Value;
@@ -15,7 +15,7 @@ use super::check::{Broken, COLUMNS, Damage, Entries, Stored, is_of_a_page, why};
 use super::entry::Subject;
 use super::stamp::micros;
 use crate::id::EntityId;
-use crate::store::StoreError;
+use crate::store::{Reader, Ready, StoreError};
 
 /// Which entries an [`export`] takes: those for which everything holds that is given here. The default takes all.
 ///
@@ -80,10 +80,10 @@ AND (:from IS NULL OR at_utc_us >= :from) AND (:until IS NULL OR at_utc_us < :un
 
 /// The entry `:first` alone. SQLite looks at no row after it, which can be on a damaged page. It names the entity
 /// because every value that is given needs a place.
-const ITS_OWN_ROW: &str = "base_journal WHERE sequence = :first AND :entity IS :entity";
+pub(super) const ITS_OWN_ROW: &str = "base_journal WHERE sequence = :first AND :entity IS :entity";
 
 /// Asks for the lowest number from `:first` to `:last` among those of `found_in`, if [`REST`] holds for it.
-fn question(found_in: &str) -> String {
+pub(super) fn question(found_in: &str) -> String {
     format!(
         "SELECT sequence FROM {found_in} AND sequence BETWEEN :first AND :last AND {REST} \
          ORDER BY sequence LIMIT 1"
@@ -119,13 +119,15 @@ impl Filter {
     /// `its_own` is the question of [`ITS_OWN_ROW`].
     fn takes(
         &self,
-        its_own: &mut Statement<'_>,
+        view: &Transaction<'_>,
+        its_own: &mut Ready<Statement<'_>>,
         sequence: i64,
         entry: &Stored<'_>,
     ) -> rusqlite::Result<bool> {
         if self.is_only_by_number() {
             return Ok(true);
         }
+        let its_own = its_own.within(view);
         Ok(self.is_about(entry) && self.ask(its_own, sequence, sequence)?.is_some())
     }
 
@@ -161,18 +163,19 @@ impl Filter {
     /// The answer to one of the [`questions`](Self::questions).
     fn next(
         &self,
-        reader: &Connection,
-        question: &mut Statement<'_>,
+        reader: &Reader,
+        question: &mut Ready<Statement<'_>>,
         first: i64,
         last: i64,
     ) -> Result<Option<i64>, NotExported> {
-        match self.ask(question, first, last) {
+        let answer = reader.read(|view| match self.ask(question.within(view), first, last) {
             // The number is that of the row to which the index leads. One from before would be found again and again.
             Ok(Some(number)) if !(first..=last).contains(&number) => Err(NotExported::Index),
-            Ok(found) => Ok(found),
-            Err(error) if is_of_a_page(&error) => self.next_one_by_one(reader, first, last),
-            Err(error) => Err(NotExported::Store(why(reader, error))),
-        }
+            Ok(found) => Ok(Some(found)),
+            Err(error) if is_of_a_page(&error) => Ok(None),
+            Err(error) => Err(why(view, error).into()),
+        })?;
+        answer.map_or_else(|| self.next_one_by_one(reader, first, last), Ok)
     }
 
     /// The same without a question, which ends at a damaged page before it has an answer. The page can be behind `last`,
@@ -180,16 +183,18 @@ impl Filter {
     /// takes should have been the answer, and is not passed over.
     fn next_one_by_one(
         &self,
-        reader: &Connection,
+        reader: &Reader,
         first: i64,
         last: i64,
     ) -> Result<Option<i64>, NotExported> {
-        let store = |error| NotExported::Store(why(reader, error));
-        let mut entries = Entries::of(reader).map_err(store)?;
-        let mut its_own = reader.prepare(&question(ITS_OWN_ROW)).map_err(store)?;
+        let mut entries = reader.prepare(Entries::of, why)?;
+        let mut its_own = reader.prepare(|it| it.prepare(&question(ITS_OWN_ROW)), why)?;
         for sequence in first.max(1)..=last {
-            let takes = |entry: &Stored<'_>| self.takes(&mut its_own, sequence, entry);
-            if read(reader, &mut entries, sequence, takes)?.map_err(store)? {
+            let takes = |view: &Transaction<'_>, entry: &Stored<'_>| {
+                let is_taken = self.takes(view, &mut its_own, sequence, entry);
+                is_taken.map_err(|error| why(view, error))
+            };
+            if read(reader, &mut entries, sequence, takes)?? {
                 return Err(NotExported::Index);
             }
         }
@@ -231,18 +236,19 @@ impl Filter {
 /// [`NotExported`]. What was written before it stands, and after an error of `to` a part of an entry can be the last
 /// that it has.
 pub fn export(
-    reader: &Connection,
+    reader: &Reader,
     filter: &Filter,
     format: Format,
     to: &mut impl Write,
 ) -> Result<u64, NotExported> {
-    let store = |error| NotExported::Store(why(reader, error));
-    let newest = "SELECT max(sequence) FROM base_journal";
-    let newest: Option<i64> = match reader.query_row(newest, [], |row| row.get(0)) {
-        // The export goes on until it is there, and names it.
-        Err(error) if is_of_a_page(&error) => Some(i64::MAX),
-        newest => newest.map_err(store)?,
-    };
+    let newest: Option<i64> = reader.read(|view| {
+        let newest = "SELECT max(sequence) FROM base_journal";
+        match view.query_row(newest, [], |row| row.get(0)) {
+            // The export goes on until it is there, and names it.
+            Err(error) if is_of_a_page(&error) => Ok(Some(i64::MAX)),
+            newest => newest.map_err(|error| why(view, error)),
+        }
+    })?;
     // No entry has a higher number than the store can hold.
     let stored = |number| i64::try_from(number).unwrap_or(i64::MAX);
     // A row that somebody has written below 1 is not passed over.
@@ -250,12 +256,12 @@ pub fn export(
     let last = newest.map_or(i64::MIN, |newest| {
         filter.last.map_or(newest, |last| newest.min(stored(last)))
     });
-    let mut entries = Entries::of(reader).map_err(store)?;
-    let mut its_own = reader.prepare(&question(ITS_OWN_ROW)).map_err(store)?;
+    let mut entries = reader.prepare(Entries::of, why)?;
+    let mut its_own = reader.prepare(|it| it.prepare(&question(ITS_OWN_ROW)), why)?;
     // The next number of each. Only the one whose number was taken is asked again, so none walks a way twice.
     let mut numbers = Vec::new();
     for question in filter.questions() {
-        let mut question = reader.prepare(&question).map_err(store)?;
+        let mut question = reader.prepare(|it| it.prepare(&question), why)?;
         let next = filter.next(reader, &mut question, first, last)?;
         numbers.push((question, next));
     }
@@ -273,9 +279,9 @@ pub fn export(
             break;
         };
         line.clear();
-        let write = |entry: &Stored<'_>| -> Result<(), NotExported> {
-            let is_taken = filter.takes(&mut its_own, sequence, entry);
-            if !is_taken.map_err(store)? {
+        let write = |view: &Transaction<'_>, entry: &Stored<'_>| -> Result<(), NotExported> {
+            let is_taken = filter.takes(view, &mut its_own, sequence, entry);
+            if !is_taken.map_err(|error| why(view, error))? {
                 return Err(NotExported::Index);
             }
             Ok(format.write(entry, &mut line)?)
@@ -299,18 +305,19 @@ pub fn export(
 
 /// Gives `take` the entry `sequence`, in a view that has ended when this returns.
 fn read<T>(
-    reader: &Connection,
-    entries: &mut Entries<'_>,
+    reader: &Reader,
+    entries: &mut Ready<Entries<'_>>,
     sequence: i64,
-    take: impl FnOnce(&Stored<'_>) -> T,
+    take: impl FnOnce(&Transaction<'_>, &Stored<'_>) -> T,
 ) -> Result<T, NotExported> {
-    let view = reader.unchecked_transaction();
-    let _view = view.map_err(|error| NotExported::Store(why(reader, error)))?;
-    let read = entries.read(sequence, take);
-    let read = read.and_then(|read| read.ok_or(Damage::Missing.into()));
-    read.map_err(|error| match error.at(reader, sequence) {
-        Ok(broken) => NotExported::Damaged(broken),
-        Err(error) => NotExported::Store(error),
+    reader.read(|view| {
+        let entries = entries.within(view);
+        let read = entries.read(sequence, |entry| take(view, entry));
+        let read = read.and_then(|read| read.ok_or(Damage::Missing.into()));
+        read.map_err(|error| match error.at(view, sequence) {
+            Ok(broken) => NotExported::Damaged(broken),
+            Err(error) => NotExported::Store(error),
+        })
     })
 }
 
@@ -425,6 +432,12 @@ pub enum NotExported {
     Index,
     /// Whoever gets the export takes no more, such as a full disk or a connection that is gone.
     Writer(io::Error),
+}
+
+impl From<StoreError> for NotExported {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
 }
 
 impl From<io::Error> for NotExported {

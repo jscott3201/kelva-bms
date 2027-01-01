@@ -9,6 +9,7 @@ mod entries;
 mod exporting;
 mod kinds;
 mod known;
+mod listed;
 mod newest;
 mod of_kind;
 mod reading;
@@ -28,8 +29,8 @@ use crate::clock::trust::{ClockTrust, SimulatedTrust};
 use crate::clock::{BootId, SimulatedClock};
 use crate::id::{AgentId, DeviceId, EquipmentId, Id, Kind, PersonId, PointId, ServiceId};
 use crate::redacted::Personal;
-use crate::store::tests::{Folder, other};
-use crate::store::{ChangeError, Store, Writer, open_to_read};
+use crate::store::tests::{self as store_tests, Folder, other};
+use crate::store::{self, ChangeError, Store, Writer, open_to_read};
 
 /// A record that a test changes along with an entry. It is told apart from another one by its words.
 const NOTES: Shape = Shape {
@@ -53,14 +54,19 @@ fn open(folder: &Folder) -> (Store, Writer) {
     (store, writer)
 }
 
-/// A connection that only reads.
-fn read(folder: &Folder) -> Connection {
-    open_to_read(&folder.file(), &TABLES).unwrap()
+/// Whoever checks the journal or exports it.
+fn read(folder: &Folder) -> store::Reader {
+    open_to_read(&folder.file(), "base", &TABLES).unwrap()
+}
+
+/// A plain connection that only reads.
+fn plain(folder: &Folder) -> Connection {
+    store_tests::plain(folder, &TABLES)
 }
 
 /// The answers to a question for one text.
 fn ask(folder: &Folder, question: &str) -> Vec<String> {
-    let reader = read(folder);
+    let reader = plain(folder);
     let mut question = reader.prepare(question).unwrap();
     let answers = question.query_map([], |row| row.get(0)).unwrap();
     answers.map(Result::unwrap).collect()
@@ -159,7 +165,7 @@ fn check(folder: &Folder) -> Checked {
     check_by(&read(folder))
 }
 
-fn check_by(reader: &Connection) -> Checked {
+fn check_by(reader: &store::Reader) -> Checked {
     let clock = stamps().0.clock();
     check_chain(reader, ChainPlace::BEGINNING, SECOND, &clock)
 }
@@ -167,7 +173,7 @@ fn check_by(reader: &Connection) -> Checked {
 /// Every entry of the journal: its number and its body, after its hash and that of the one before it were worked out
 /// again from what the store has.
 fn checked(folder: &Folder) -> Vec<(i64, Json)> {
-    let reader = read(folder);
+    let reader = plain(folder);
     let mut all = reader
         .prepare("SELECT * FROM base_journal ORDER BY sequence")
         .unwrap();
@@ -370,7 +376,7 @@ fn renumber(folder: &Folder, page: usize, place: u8, number: u8) {
 
 /// The numbers for which SQLite finds a row with the right hash.
 fn that_can_be_found(folder: &Folder) -> Vec<u64> {
-    let raw = read(folder);
+    let raw = plain(folder);
     let moment = raw.unchecked_transaction().unwrap();
     let mut entries = Entries::of(&moment).unwrap();
     let mut can_be = |it: &i64| matches!(entries.read(*it, |_| ()), Ok(Some(())));

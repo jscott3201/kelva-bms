@@ -349,7 +349,7 @@ fn a_store_without_its_log_does_no_harm_to_those_who_came_after_it() {
             drop((store, writer));
             drop(process);
         }
-        let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+        let reader = plain(&folder, &[NOTES]);
         let check = "PRAGMA integrity_check";
         let found: String = reader.query_row(check, [], |row| row.get(0)).unwrap();
         assert_eq!(found, "ok", "the store is last: {store_is_last}");
@@ -393,7 +393,7 @@ fn nobody_reads_a_file_that_was_emptied_so_its_log_stays_and_the_end_of_the_stor
         for refused in [
             store.writer(&[NOTES]).map(drop),
             of_a_service.map(drop),
-            open_to_read(&folder.file(), &[NOTES]).map(drop),
+            open_to_read(&folder.file(), "base", &[NOTES]).map(drop),
         ] {
             assert_eq!(refused, Err(StoreError::Gone), "{nothing:?}");
         }

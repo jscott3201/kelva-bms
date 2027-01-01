@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use tokio::task::yield_now;
 
+use super::reads::Reads;
 use super::wait::Wait;
 use super::{Shared, Store};
 
@@ -108,31 +109,40 @@ impl Store {
         Closing {
             store: Arc::downgrade(&self.0),
             is_open: Arc::downgrade(&self.0.is_open),
+            reads: Arc::downgrade(&self.0.reads),
         }
+    }
+
+    /// From now on a read transaction of this store is a [long](super::ReadTimes::long) one when it is open for longer than
+    /// this, and not only after five seconds.
+    pub fn a_long_read_is(&self, long: Duration) {
+        self.0.reads.long_is(long);
     }
 }
 
-/// Tells when a store is closed: when every writer, the store's own connection and the thread of the
-/// [checkpoint](super::Checkpoints) have let go of it. Nothing of the node that had it can change a file of the store after
-/// that, and the next node opens one of its own. This does not keep it open.
+/// Tells when a store is closed: when every writer, the store's own connection, the thread of the
+/// [checkpoint](super::Checkpoints) and every [reader](super::Reader) have let go of it. Nothing of the node that had it can
+/// change a file of the store after that, and the next node opens one of its own. This does not keep it open.
 ///
-/// A connection that [only reads](super::open_to_read) is not counted. It changes no file when it closes. One that opens after
-/// the store has closed makes the log and its index beside the file.
+/// A reader counts from when it was opened until it is dropped, also while it reads nothing, and when it was opened while the
+/// store was open. One that opens after the store has closed is not counted, and makes the log and its index beside the file.
 #[derive(Clone, Debug)]
 pub struct Closing {
     store: Weak<Shared>,
     is_open: Weak<()>,
+    /// The store has it, and each of its readers. It is asked when the store is gone.
+    reads: Weak<Reads>,
 }
 
 impl Closing {
-    /// Waits until the store is closed, for ten seconds of real time at most.
+    /// Waits until the store is closed and every reader of it is, for ten seconds of real time at most.
     ///
     /// The other tasks of the runtime go on meanwhile, because one that was cut off lets go of what it has only when its
     /// runtime comes to it. A paused clock of Tokio stands still.
     ///
     /// # Panics
     ///
-    /// When the store is still open then. Something of the node goes on, or the test itself has a handle of the store.
+    /// When the store or a reader is still open then. Something of the node goes on, or the test itself has one of the two.
     pub async fn wait(&self) {
         self.wait_after("nothing", ready(())).await;
     }
@@ -168,6 +178,14 @@ impl Closing {
             format!(
                 "the store is still open after {limit:?}. Handles and writers that have it: {holders}. With none it is the \
                  store's own connection or the thread of the checkpoint."
+            )
+        })
+        .await;
+        let has_no_reader = |_: &mut Context<'_>| self.reads.strong_count() == 0;
+        until(&wait, has_no_reader, || {
+            let readers = self.reads.strong_count();
+            format!(
+                "the store is still open to read after {limit:?}. Readers that have it: {readers}."
             )
         })
         .await;
