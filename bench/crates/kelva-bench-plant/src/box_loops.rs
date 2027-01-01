@@ -25,8 +25,8 @@ impl ZoneControl {
         flow: LoopState::AT_REST,
     };
 
-    /// A step of the zone loops, then the airflow setpoint, then the flow loop, and the command of the damper that comes
-    /// out. `design_airflow` is that of the box.
+    /// A step of the zone loops, then the airflow setpoint, then the flow loop, and the command of the damper that
+    /// comes out. `design_airflow` is that of the box.
     pub(crate) fn after(
         &self,
         tuning: &Tuning,

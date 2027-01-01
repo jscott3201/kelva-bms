@@ -12,7 +12,8 @@ use crate::readable::{Fold, values_of_loops};
 /// 30 hours from 18:00 on, so over midnight.
 const UNTIL_MS: u64 = DAY_MS + 6 * HOUR_MS;
 
-/// The fold over the state and everything of `readable::values_of_loops`, at the beginning of each step of the run below.
+/// The fold over the state and everything of `readable::values_of_loops`, at the beginning of each step of the run
+/// below.
 ///
 /// It moves when the loops, the sensors or the physics change, and then the pull request says why. `docs/testing.md`,
 /// "The gate plant", has the steps.
