@@ -25,7 +25,7 @@ from nextest_report import GOOD, Unusable, results_of
 
 ROOT = Path(__file__).resolve().parent.parent
 # In seconds. A test that took just this long is not slow.
-LIMIT = 60
+LIMIT = 5
 # By GITHUB_EVENT_NAME: how a line about a slow test begins, and the exit code for one.
 EVENTS = {
     "schedule": ("::error::", 1),
