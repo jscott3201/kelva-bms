@@ -386,16 +386,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 began, here, action = time.time(), Path(__file__).parent, sys.argv[2]
+report = here.parent / "target/nextest/repeat/junit.xml"
 plan = json.loads((here / "plan").read_text())
 
 
 def leave(*_):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    start, length = datetime.fromtimestamp(began, timezone.utc).isoformat(), str(time.time() - began)
+    # As nextest, which ends some time after the last test.
+    time.sleep(0.5 if plan["hangs"] else 0)
     if action == "list":
         print(json.dumps(plan["tests"]))
     elif plan["report"] is not None:
-        report = here.parent / "target/nextest/repeat/junit.xml"
-        start = datetime.fromtimestamp(began, timezone.utc).isoformat()
-        length = str(time.time() - began)
         report.write_text(plan["report"].replace("BEGAN", start).replace("LENGTH", length))
     (here / (action + " left")).touch()
     sys.exit(plan[action])
