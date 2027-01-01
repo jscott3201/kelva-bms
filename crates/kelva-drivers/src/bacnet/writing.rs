@@ -328,7 +328,8 @@ impl<T: TransportPort + 'static> Run<T> {
             }
         };
         let opening = connection.gate.open(allowed, Box::new(question));
-        let sent = in_time(board, call.charge(send(connection, work)), end).await;
+        let sent = connection.charge(call, send(connection, work));
+        let sent = in_time(board, sent, end).await;
         let taken = match opening.close() {
             Passage::Handed { taken } => taken,
             Passage::Stopped(why) => return Err(why),
@@ -438,7 +439,8 @@ async fn send<T: TransportPort + 'static>(
 }
 
 fn answer_of(error: &OpsError) -> WriteAnswer {
-    // The stack reads the slots itself after a release. That may fail when the release did not.
+    // The stack reads the slots itself after a release. That may fail when the release did not. Where the end of the
+    // link cuts that read off before it went out, the answer to the release is lost with it.
     if error.written().is_some() {
         return WriteAnswer::Accepted;
     }

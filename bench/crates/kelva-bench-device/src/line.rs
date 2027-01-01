@@ -38,15 +38,22 @@ pub struct InMemoryLink(Arc<Ends>);
 struct Ends {
     /// The link's side of the device that was attached last.
     device: Mutex<Option<Arc<LoopbackTransport>>>,
-    /// Where the frames for the node go, while it has a port open.
-    node: Mutex<Option<mpsc::Sender<ReceivedNpdu>>>,
+    /// The way to the node, while it has a port open.
+    node: Mutex<Option<OpenPort>>,
     /// The way to a port of the node that hears nothing any more. It is kept so that the port does
     /// not learn of it.
-    silenced: Mutex<Option<mpsc::Sender<ReceivedNpdu>>>,
+    silenced: Mutex<Option<OpenPort>>,
     sent_by_node: Mutex<Vec<Bytes>>,
     node_cut_off: AtomicBool,
     /// Where the device is, once a test has moved it.
     moved_to: Mutex<Option<[u8; 6]>>,
+}
+
+/// The link's side of a port that the node has open. Dropped, it ends the receive side of the port.
+struct OpenPort {
+    to_node: mpsc::Sender<ReceivedNpdu>,
+    /// What the port answers when it is asked whether it was closed on purpose.
+    closed: Arc<AtomicBool>,
 }
 
 impl Ends {
@@ -70,7 +77,10 @@ impl InMemoryLink {
     /// before it when it starts.
     #[must_use]
     pub fn node_port(&self) -> NodePort {
-        NodePort(self.clone())
+        NodePort {
+            link: self.clone(),
+            closed: Arc::default(),
+        }
     }
 
     /// The address of whatever device is on the link now, also before there is one.
@@ -100,9 +110,18 @@ impl InMemoryLink {
 
     /// Ends the receive side of the node's open port and nothing else: the port still sends, and what
     /// comes for the node is lost until it opens another. The stack's UDP port is left like this when
-    /// a read from its socket fails.
+    /// the reads from its socket have failed for ten seconds on end.
     pub fn end_receiving(&self) {
         lock(&self.0.node).take();
+    }
+
+    /// Ends the receive side of the node's open port as [`Self::end_receiving`] does, and lets the port
+    /// say that it was closed on purpose: somebody closed it past the client that uses it.
+    pub fn close_node(&self) {
+        if let Some(port) = lock(&self.0.node).take() {
+            // The client asks the port as soon as its receive side has ended, which it does when `port` is dropped.
+            port.closed.store(true, Ordering::Release);
+        }
     }
 
     /// Lets the node's open port hear nothing any more, without a sign of it, until the node opens
@@ -121,7 +140,7 @@ impl InMemoryLink {
     pub fn hand_to_node_from(&self, mac: [u8; 6], npdu: Bytes) {
         let frame = ReceivedNpdu::unverified(npdu, mac.into(), false, vec![], None);
         if let Some(node) = &*lock(&self.0.node) {
-            let _ = node.try_send(frame);
+            let _ = node.to_node.try_send(frame);
         }
     }
 
@@ -142,10 +161,9 @@ impl InMemoryLink {
         tokio::spawn(async move {
             while let Some(mut frame) = from_device.recv().await {
                 frame.source_mac = ends.device_mac().into();
-                let node = lock(&ends.node).clone();
-                if let Some(node) = node {
+                if let Some(node) = &*lock(&ends.node) {
                     // A frame that finds the queue full is lost, as on the real links.
-                    let _ = node.try_send(frame);
+                    let _ = node.to_node.try_send(frame);
                 }
             }
         });
@@ -175,26 +193,50 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// The node's end of an [`InMemoryLink`].
-pub struct NodePort(InMemoryLink);
+pub struct NodePort {
+    link: InMemoryLink,
+    /// Whether it was closed on purpose since it last started.
+    closed: Arc<AtomicBool>,
+}
+
+impl NodePort {
+    /// Closes the port, unless it is closed already. The port that the node opened after this one goes on.
+    fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+        let is_this = |port: &mut OpenPort| Arc::ptr_eq(&port.closed, &self.closed);
+        lock(&self.link.0.node).take_if(is_this);
+    }
+}
 
 impl TransportPort for NodePort {
     async fn start(&mut self) -> Result<mpsc::Receiver<ReceivedNpdu>, Error> {
-        if self.0.0.node_cut_off.load(Ordering::Relaxed) {
+        if self.link.0.node_cut_off.load(Ordering::Relaxed) {
             return Err(cut_off());
         }
         let (to_node, from_link) = mpsc::channel(QUEUE_FRAMES);
-        *lock(&self.0.0.node) = Some(to_node);
+        self.closed.store(false, Ordering::Release);
+        let closed = Arc::clone(&self.closed);
+        *lock(&self.link.0.node) = Some(OpenPort { to_node, closed });
         Ok(from_link)
     }
 
     async fn stop(&self) -> Result<(), Error> {
+        self.close();
         Ok(())
     }
 
+    fn abort(&self) {
+        self.close();
+    }
+
+    fn closed_on_purpose(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
-        match self.0.send(npdu)? {
+        match self.link.send(npdu)? {
             // A device that stopped does not take the frame, and the node does not learn of it.
-            Some(device) if mac == self.0.0.device_mac() => {
+            Some(device) if mac == self.link.0.device_mac() => {
                 let _ = device.send_unicast(npdu, &DEVICE_MAC).await;
             }
             _ => {}
@@ -203,7 +245,7 @@ impl TransportPort for NodePort {
     }
 
     async fn send_broadcast(&self, npdu: &[u8]) -> Result<(), Error> {
-        if let Some(device) = self.0.send(npdu)? {
+        if let Some(device) = self.link.send(npdu)? {
             let _ = device.send_broadcast(npdu).await;
         }
         Ok(())

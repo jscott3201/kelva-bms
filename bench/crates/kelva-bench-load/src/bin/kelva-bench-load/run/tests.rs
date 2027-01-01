@@ -217,12 +217,12 @@ async fn a_device_that_dies_in_silence_ends_the_run_without_a_report_and_with_it
     }
 }
 
-/// Out of service, an input refuses its change. An accumulator takes the pulses and drops them, so that nobody would
-/// know.
+/// Out of service, an input keeps its change for later and an accumulator drops the pulses. Neither refuses, so that
+/// nobody would know.
 #[tokio::test]
 async fn a_change_that_its_point_does_not_take_ends_the_run_with_the_device_and_the_object() {
     let settings = settings(mix_that_changes_every(1), LONGEST_RUN);
-    for (class, why) in [(0, "cannot change "), (4, "changed ")] {
+    for class in [0, 4] {
         let (devices, asker) = start(&settings).await.unwrap();
         let place = devices[2].0;
         let mut plan = Plan::new(&settings.mix, SEED, 2);
@@ -242,7 +242,7 @@ async fn a_change_that_its_point_does_not_take_ends_the_run_with_the_device_and_
         written.await.unwrap();
         let ended = change(&settings, devices, &asker, pending());
         let said = timeout(LONG, ended).await.unwrap().err().unwrap();
-        let expected = place.failed(format!("{why}{object}"));
+        let expected = place.failed(format!("changed {object}"));
         assert!(said.starts_with(&expected), "{said}");
     }
 }
