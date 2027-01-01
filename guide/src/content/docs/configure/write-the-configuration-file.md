@@ -310,8 +310,8 @@ One table for each point. No two points may have the same id, or the same object
 | `object_instance` | The instance of the object. | 0 to 4194302 |
 | `property` | The property that is read. | `present-value` |
 | `kind` | What its values are. | The kind that fits the object type |
-| `unit` | The unit of a number. | `DEG_C` (degrees Celsius), or `none`. Only for `number` |
-| `scale` | Whether a temperature is a reading or a difference of two. | `absolute` or `difference`. Only with a unit other than `none` |
+| `unit` | The unit of a number. | One from the table of units below, or `none`. Only for `number` |
+| `scale` | Whether a temperature is a reading or a difference of two. With a unit that is no temperature, write `absolute`. At a pressure the word does not mean absolute pressure: the node does not tell it from gauge pressure. | `absolute` or `difference`. Only with a unit other than `none` |
 | `range` | The lowest and the highest value that can be true. Anything outside counts as bad. | Two rising numbers. For `multistate`, states from 1 to 4294967295. Only for `number` and `multistate` |
 | `stale_after_seconds` | How old a value may get, in seconds, before the node stops trusting it. | 13 to 900 |
 
@@ -323,6 +323,44 @@ These object types go with each kind:
 | `boolean` | `binary-input`, `binary-output`, `binary-value` |
 | `multistate` | `multi-state-input`, `multi-state-output`, `multi-state-value` |
 | `text` | `characterstring-value` |
+
+These are the units:
+
+| `unit` | What it is |
+| --- | --- |
+| `DEG_C` | Degrees Celsius |
+| `DEG_F` | Degrees Fahrenheit |
+| `K` | Kelvins |
+| `PA` | Pascals |
+| `KiloPA` | Kilopascals |
+| `PSI` | Pounds per square inch |
+| `IN_H2O` | Inches of water |
+| `M3-PER-SEC` | Cubic metres per second |
+| `M3-PER-HR` | Cubic metres per hour |
+| `L-PER-SEC` | Litres per second |
+| `FT3-PER-MIN` | Cubic feet per minute (cfm) |
+| `GAL_US-PER-MIN` | US gallons per minute (gpm) |
+| `M-PER-SEC` | Metres per second |
+| `FT-PER-MIN` | Feet per minute (fpm) |
+| `W` | Watts |
+| `KiloW` | Kilowatts |
+| `BTU_IT-PER-HR` | British thermal units per hour (Btu/h) |
+| `TON_FG` | Tons of refrigeration |
+| `KiloW-HR` | Kilowatt-hours |
+| `THM_US` | US therms |
+| `M3` | Cubic metres |
+| `GAL_US` | US gallons |
+| `UNITLESS` | A number for which the device says that it has no unit, such as a fraction from 0 to 1 |
+| `PERCENT` | Percent, also of relative humidity |
+| `PPM` | Parts per million |
+
+Write the unit that the device itself gives for the object. The node does not convert the number, and a point whose
+device gives another unit, or none, is bad. If the unit of the device is not in the table, write `none`: the node then
+takes every number as it comes. It refuses a command to such a point, unless the device itself says that the object has
+no unit.
+
+A device can also give relative humidity for a point in `PERCENT`, or the unit of a difference for a point with the scale
+`difference`. The node reads such a point, and refuses a command to it with `device_unit_differs`.
 
 The node reads every point each 5 seconds and waits up to 3 seconds for an answer. Below 13 seconds, one
 missed read would make a point stale.

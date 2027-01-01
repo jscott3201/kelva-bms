@@ -3,6 +3,8 @@
 use core::error::Error;
 use core::fmt;
 
+use crate::Setpoints;
+
 /// The coldest temperature that the plant takes, °C: there is none below absolute zero.
 const COLDEST: f64 = -273.15;
 
@@ -85,6 +87,98 @@ impl fmt::Display for SetupError {
 }
 
 impl Error for SetupError {}
+
+/// Why the loops cannot be made from a tuning.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TuningError {
+    /// A number is none, or out of the range that it may have by itself.
+    Number(OutOfRange),
+    /// The fan would start after the occupancy begins.
+    MorningStartAfterOccupancy {
+        /// When the fan starts, in milliseconds since midnight.
+        morning_start_ms: u64,
+        /// When the occupancy begins, in milliseconds since midnight.
+        occupied_from_ms: u64,
+    },
+    /// The occupancy ends before it begins, or after the day does.
+    EndOfOccupancy {
+        /// When it begins, in milliseconds since midnight.
+        occupied_from_ms: u64,
+        /// When it ends, in milliseconds since midnight.
+        occupied_until_ms: u64,
+    },
+    /// The heating setpoint of a pair is not below its cooling setpoint.
+    HeatingNotBelowCooling(Setpoints),
+    /// A setpoint of the night is not outside the pair of the occupancy.
+    NightInsideOccupied {
+        /// The pair of the night.
+        night: Setpoints,
+        /// The pair of the occupancy.
+        occupied: Setpoints,
+    },
+    /// The least airflow is above that with the heating loop at its end, both as parts of the design airflow.
+    LeastAirflowAboveHeating {
+        /// The least airflow.
+        least: f64,
+        /// The airflow with the heating loop at its end.
+        heating: f64,
+    },
+    /// The idle band is so long that no part has room between two of them.
+    NoRoomBetweenIdleBands(f64),
+    /// Both ends of the supply air reset are at the same outdoor air, so there is no line between them.
+    ResetWithoutLength {
+        /// The outdoor air of both ends, °C.
+        outdoor_air: f64,
+    },
+}
+
+impl fmt::Display for TuningError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Number(of) => write!(f, "the loops cannot run with this number: {of}"),
+            Self::MorningStartAfterOccupancy {
+                morning_start_ms,
+                occupied_from_ms,
+            } => write!(
+                f,
+                "the morning start is {morning_start_ms} ms after midnight, and the occupancy begins earlier, at \
+                 {occupied_from_ms} ms"
+            ),
+            Self::EndOfOccupancy {
+                occupied_from_ms,
+                occupied_until_ms,
+            } => write!(
+                f,
+                "the occupancy ends {occupied_until_ms} ms after midnight, and may end from its beginning at \
+                 {occupied_from_ms} ms to the end of the day at {} ms",
+                crate::DAY_MS
+            ),
+            Self::HeatingNotBelowCooling(Setpoints { heating, cooling }) => write!(
+                f,
+                "the heating setpoint of {heating} °C is not below the cooling setpoint of {cooling} °C"
+            ),
+            Self::NightInsideOccupied { night, occupied } => write!(
+                f,
+                "the setpoints of the night, {} and {} °C, are not outside those of the occupancy, {} and {} °C",
+                night.heating, night.cooling, occupied.heating, occupied.cooling
+            ),
+            Self::LeastAirflowAboveHeating { least, heating } => write!(
+                f,
+                "the least airflow is {least} of the design airflow, above the {heating} for heating"
+            ),
+            Self::NoRoomBetweenIdleBands(band) => write!(
+                f,
+                "idle bands of {band} leave no room for a part of 1 between two of them"
+            ),
+            Self::ResetWithoutLength { outdoor_air } => write!(
+                f,
+                "both ends of the supply air reset are at an outdoor air of {outdoor_air} °C"
+            ),
+        }
+    }
+}
+
+impl Error for TuningError {}
 
 /// Why the plant did not move to the time that it was given.
 #[derive(Clone, Copy, Debug, PartialEq)]

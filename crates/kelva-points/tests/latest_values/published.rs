@@ -455,6 +455,10 @@ fn a_run_gets_no_handle_for_what_it_may_not_write_and_a_refusal_leaves_room_for_
         unit: Unit::DegreesCelsius,
         scale: Scale::Difference,
     };
+    let fahrenheit = PointUnit {
+        unit: Unit::DegreesFahrenheit,
+        scale: Scale::Absolute,
+    };
     let mut open = Vec::new();
     for (point, kind, unit, expected) in [
         (4, Kind::Number, right.unit, NoHandle::NotPublished(id(4))),
@@ -472,6 +476,12 @@ fn a_run_gets_no_handle_for_what_it_may_not_write_and_a_refusal_leaves_room_for_
             1,
             Kind::Number,
             Some(difference),
+            NoHandle::OtherUnit(id(1)),
+        ),
+        (
+            1,
+            Kind::Number,
+            Some(fahrenheit),
             NoHandle::OtherUnit(id(1)),
         ),
         (2, Kind::Boolean, right.unit, NoHandle::OtherUnit(id(2))),
