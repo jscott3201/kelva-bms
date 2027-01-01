@@ -100,7 +100,8 @@ impl<T: TransportPort + 'static> Network<T> {
         }
     }
 
-    /// Whether the driver was stopped. Until then, a link that was open and is not there any more has failed.
+    /// Whether the driver was stopped. Until then, whoever had a link and finds none in its next turn has lost it to
+    /// a failure: while one is closed for a new one, nobody has a turn.
     pub(super) fn is_ended(&self) -> bool {
         matches!(&*self.link(), Link::Ended)
     }
@@ -273,18 +274,30 @@ where
             reason = "how long the link has been open, on Tokio's clock"
         )]
         let opened = Instant::now();
-        // A read under way sees the end of the link too, and its record says that the link failed.
         let reads = collect(board, &connection, &mut plan, opened);
-        quiet = match connection.while_it_hears(reads).await {
-            Err(end) => return no_longer_receives(end),
-            Ok(Ok(quiet)) => Some(quiet),
-            // When the link hears nothing any more, every request fails for that, and the reason says more.
-            Ok(Err(LinkFailed(text))) => {
-                let end = connection.client.receive_end();
-                return end.map_or(text, no_longer_receives);
-            }
+        quiet = match until_it_fails(&connection, reads).await {
+            Ok(quiet) => Some(quiet),
+            Err(LinkFailed(text)) => return text,
         };
         network.close().await;
+    }
+}
+
+/// What `reads` over `connection` end with, or why the link failed.
+///
+/// A read under way sees the end of the link too, and its record says that the link failed.
+async fn until_it_fails<T: TransportPort + 'static, V>(
+    connection: &Connection<T>,
+    reads: impl Future<Output = Result<V, LinkFailed>>,
+) -> Result<V, LinkFailed> {
+    match connection.while_it_hears(reads).await {
+        Err(end) => Err(LinkFailed(no_longer_receives(end))),
+        Ok(Ok(done)) => Ok(done),
+        // When the link hears nothing any more, every request fails for that, and the reason says more.
+        Ok(Err(LinkFailed(text))) => {
+            let end = connection.client.receive_end();
+            Err(LinkFailed(end.map_or(text, no_longer_receives)))
+        }
     }
 }
 
@@ -567,6 +580,8 @@ async fn call<T: TransportPort + 'static>(
 
 #[cfg(test)]
 mod tests {
+    use std::future::poll_fn;
+    use std::task::Poll;
     use std::time::UNIX_EPOCH;
 
     use bacnet_client::client::ReceiveEnd;
@@ -606,6 +621,26 @@ mod tests {
             let failure = timeout(SECOND, running).await.unwrap().unwrap();
             assert_eq!(failure, no_longer_receives(ReceiveEnd::Stopped));
         }
+    }
+
+    /// On another thread the link may end after the reads were looked at. A read under way then records why it ended
+    /// only if it is looked at once more.
+    #[tokio::test]
+    async fn the_reads_are_looked_at_once_more_when_the_link_has_ended() {
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let link = InMemoryLink::new();
+        let limits = Arc::new(RequestLimits::new(1));
+        let connection = Connection::open(link.node_port(), &board.settings, limits);
+        let connection = connection.await.unwrap();
+        link.end_receiving();
+        let end = connection.client.receive_ended().await;
+        let mut looks = 0;
+        let reads = poll_fn(|_| {
+            looks += 1;
+            Poll::<Result<(), LinkFailed>>::Pending
+        });
+        let LinkFailed(text) = until_it_fails(&connection, reads).await.unwrap_err();
+        assert_eq!((looks, text), (2, no_longer_receives(end)));
     }
 
     #[tokio::test]

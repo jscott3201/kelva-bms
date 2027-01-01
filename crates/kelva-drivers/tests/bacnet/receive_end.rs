@@ -373,8 +373,9 @@ async fn a_read_now_that_waits_between_two_requests_when_the_receive_side_ends_h
     }
 }
 
-/// The stack notes the end and then fails what is open. Between the two the driver may look, on another thread. What it
-/// does then has a test without chance. This one holds that the driver's loop comes to that with the real stack.
+/// The stack notes the end and then fails what is open. Between the two the driver may look, on another thread. That
+/// it looks once more then has its test without chance beside the loop, in `network.rs`: here it seldom comes to that.
+/// This one holds that with the real stack and real threads no read is given up, and each is told of the failed link.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn on_several_threads_a_regular_read_under_way_when_the_receive_side_ends_has_a_failed_link()
 {

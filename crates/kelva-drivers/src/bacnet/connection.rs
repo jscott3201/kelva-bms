@@ -632,7 +632,8 @@ mod tests {
                 _ => Poll::Pending,
             })
         };
-        for answer in [Some(7), None] {
+        // So often, because a look in any order would pass now and then.
+        for answer in [Some(7), None].repeat(20) {
             let read = connection.while_it_hears(at_the_second_look(answer));
             assert_eq!(read.await, answer.ok_or(end));
             let call = board.begin(None, Cause::Collection, Operation::Poll);
