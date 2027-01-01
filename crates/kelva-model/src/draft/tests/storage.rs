@@ -220,8 +220,8 @@ fn a_disk_that_fills_up_has_every_draft_with_its_entry() {
 fn a_change_on_a_head_that_is_altered_is_refused() {
     for (does, part) in [
         (
-            "UPDATE model_section_document SET document = replace(document, 'Fan', 'Van')",
-            Part::Section(Section::Drivers),
+            "UPDATE model_section_part SET document = replace(document, 'Fan', 'Van')",
+            Part::OfSection(Section::Drivers, PartName::WITHOUT_ID),
         ),
         (
             "UPDATE model_revision SET publisher = 'somebody else'",

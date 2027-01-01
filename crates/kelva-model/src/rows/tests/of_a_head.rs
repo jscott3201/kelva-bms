@@ -9,7 +9,7 @@ use crate::plan::Rules;
 use crate::plan::tests::size::section as many;
 use crate::plan::tests::{RULES, grant, gt, pt};
 use crate::record::RECORDS;
-use crate::revision::Base;
+use crate::revision::{Base, Part};
 
 fn records(point: &str) -> Value {
     json!({
@@ -86,8 +86,9 @@ fn a_site_without_a_revision_has_no_rows_and_that_is_no_error() {
 /// Something else than what was published is given out for nothing in the world: the parts of the node run on it.
 #[test]
 fn a_head_or_a_section_that_is_not_as_it_was_published_gives_no_rows() {
-    let drivers = Part::Section(Section::Drivers);
-    let document = "UPDATE model_section_document SET document =";
+    let of_the_point = pt(1)[27..].parse().unwrap();
+    let drivers = Part::OfSection(Section::Drivers, of_the_point);
+    let document = "UPDATE model_section_part SET document =";
     let of_drivers = "WHERE document LIKE '%Blower%'";
     for (does, part) in [
         (
@@ -97,7 +98,7 @@ fn a_head_or_a_section_that_is_not_as_it_was_published_gives_no_rows() {
         // That of the revision before.
         (
             format!(
-                "{document} (SELECT document FROM model_section_document WHERE document LIKE '%\"Fan\",%') {of_drivers}"
+                "{document} (SELECT document FROM model_section_part WHERE document LIKE '%\"Fan\",%') {of_drivers}"
             ),
             drivers,
         ),
@@ -107,7 +108,7 @@ fn a_head_or_a_section_that_is_not_as_it_was_published_gives_no_rows() {
             drivers,
         ),
         (
-            format!("DELETE FROM model_section_document {of_drivers}"),
+            format!("DELETE FROM model_section_part {of_drivers}"),
             drivers,
         ),
         (
@@ -136,7 +137,7 @@ fn a_head_or_a_section_that_is_not_as_it_was_published_gives_no_rows() {
         // What nobody has asked for keeps nobody from the rest.
         let others = read(&mut site.writer, &[Section::Access, Section::Model]);
         match part {
-            Part::Section(_) => assert_eq!(others.unwrap().rows().len(), 3, "{does}"),
+            Part::OfSection(..) => assert_eq!(others.unwrap().rows().len(), 3, "{does}"),
             _ => assert_eq!(others, Err(altered), "{does}"),
         }
     }
@@ -155,8 +156,9 @@ fn a_section_that_has_no_rows_of_records_gives_none() {
         r#"{"point":{"pt_1":{},"pt_1":{}}}"#,
         r#"{"point":{"pt_1":{"name":"Fan"}}"#,
     ] {
-        let mut site = with(&[SectionDocument::with(Section::Drivers, text.to_owned())]);
-        let (revision, part) = (1, Part::Section(Section::Drivers));
+        let mut site = with(&[of_text(Section::Drivers, text)]);
+        let part = Part::OfSection(Section::Drivers, PartName::WITHOUT_ID);
+        let revision = 1;
         let altered = HeadNotRead::Unreadable(Unreadable::Altered { revision, part });
         let read = read(&mut site.writer, &[Section::Drivers]);
         assert_eq!(read, Err(altered), "{text}");
@@ -170,7 +172,7 @@ fn a_record_outside_the_section_that_it_is_declared_for_is_refused_by_its_name()
     let right = point(Section::Drivers);
     // It is neither the first nor the last record there.
     let among = r#"{"aaa":{"a":{}},"point":{"pt_1":{"name":"Fan"}},"zzz":{"z":{}}}"#;
-    let among = SectionDocument::with(Section::Settings, among.to_owned());
+    let among = of_text(Section::Settings, among);
     for sections in [
         vec![point(Section::Settings)],
         vec![right.clone(), point(Section::Settings)],
@@ -237,7 +239,7 @@ fn what_is_read_takes_no_more_memory_than_a_plan_may_and_the_refusal_says_by_how
     let base = site.writer.read(Base::read).unwrap();
     let head = site.writer.read(revision::head).unwrap().unwrap();
     let weight: usize = sections.iter().map(|it| head.document(*it).weight()).sum();
-    assert!(weight < base.weight_with(&[]).unwrap());
+    assert!(weight < base.weight_with(&[]));
     let names = ["device", "point", "point", "role", "grant"];
     let most = weight + names.map(by_itself).iter().sum::<usize>();
     let rules = |heaviest_load| Rules {
@@ -256,7 +258,7 @@ fn what_is_read_takes_no_more_memory_than_a_plan_may_and_the_refusal_says_by_how
 #[test]
 fn a_section_that_is_too_large_is_refused_before_anything_is_built_of_it() {
     let first = many(Section::Model, "point_meaning", 1, r#"{"class":"Fan"}"#);
-    let no_rows = SectionDocument::with(Section::Drivers, r#"{"point":[]}"#.to_owned());
+    let no_rows = of_text(Section::Drivers, r#"{"point":[]}"#);
     let most = first.weight() + by_itself("point_meaning") + no_rows.weight();
     let mut site = with(&[first, no_rows]);
     let mut by = |heaviest_load| {
@@ -267,7 +269,8 @@ fn a_section_that_is_too_large_is_refused_before_anything_is_built_of_it() {
         read_by(rules, &mut site.writer, &[Section::Model, Section::Drivers]).unwrap_err()
     };
     assert_eq!(by(most - 1), HeadNotRead::TooLarge { by: 1 });
-    let (revision, part) = (1, Part::Section(Section::Drivers));
+    let part = Part::OfSection(Section::Drivers, PartName::WITHOUT_ID);
+    let revision = 1;
     let altered = HeadNotRead::Unreadable(Unreadable::Altered { revision, part });
     assert_eq!(by(most), altered);
 }

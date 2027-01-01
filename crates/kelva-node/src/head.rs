@@ -74,9 +74,17 @@ pub use self::telling::{
 
 /// The tables that the steps use: those of the site revisions and of the drafts, and two of the journal. A start makes the
 /// ones that are missing before the first step.
-pub const TABLES: [Shape; 6] = {
-    let ([documents, revisions], [drafts, changes]) = (revision::SHAPES, draft::SHAPES);
-    [documents, revisions, drafts, changes, SHAPE, SUBJECT_SHAPE]
+pub const TABLES: [Shape; 7] = {
+    let ([parts, changed_parts, revisions], [drafts, changes]) = (revision::SHAPES, draft::SHAPES);
+    [
+        parts,
+        changed_parts,
+        revisions,
+        drafts,
+        changes,
+        SHAPE,
+        SUBJECT_SHAPE,
+    ]
 };
 
 /// The whole head, or a site without one.

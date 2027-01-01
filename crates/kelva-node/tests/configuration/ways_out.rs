@@ -312,17 +312,19 @@ async fn a_change_of_the_same_row_and_one_after_the_other_while_a_start_publishe
 #[tokio::test]
 async fn what_no_start_can_publish_needs_the_former_file_and_the_node_runs_with_it() {
     let (old, new) = (accepted(&good()), renamed());
-    // The digest of the section as the new file has it.
+    // The digest of the one part that the new file changes.
     let twin = {
         let mut twin = Starts::after(&old).await;
         twin.start(&new).await.unwrap().unwrap();
-        let sql = "SELECT sections ->> 'drivers' FROM model_revision WHERE number = 2";
-        let digest = twin.ask(sql).remove(0);
-        digest.rsplit(':').next().unwrap().to_owned()
+        let sql = "SELECT hex(digest) FROM model_revision_part WHERE revision = 2";
+        let [digest] = twin.ask(sql).try_into().unwrap();
+        digest
     };
     for does in [
-        format!("INSERT INTO model_section_document VALUES (x'{twin}', '{{}}')"),
+        format!("INSERT INTO model_section_part VALUES (x'{twin}', '{{}}')"),
         "UPDATE model_draft SET site_revision = 2 WHERE state = 'published'".to_owned(),
+        // The next revision would take it for a part that it has emptied.
+        "INSERT INTO model_revision_part VALUES (2, 'access', '_', NULL)".to_owned(),
     ] {
         let mut starts = Starts::after(&old).await;
         starts.by_hand(&does);
@@ -333,7 +335,7 @@ async fn what_no_start_can_publish_needs_the_former_file_and_the_node_runs_with_
             };
             let is_it = matches!(
                 &**why,
-                Refused::Revision(NotPublished::OtherContent(_))
+                Refused::Revision(NotPublished::OtherContent(..) | NotPublished::NamedLater { .. })
                     | Refused::Draft(DraftRefused::IsAnotherDraft(2))
             );
             assert!(is_it, "{refused}");

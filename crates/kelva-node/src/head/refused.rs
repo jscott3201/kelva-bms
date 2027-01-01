@@ -317,7 +317,8 @@ fn of_the_publication(why: &Refused) -> &'static str {
             NotPublished::NotOneLine(_)
             | NotPublished::TooManyPins
             | NotPublished::SectionTwice(_)
-            | NotPublished::OtherContent(_),
+            | NotPublished::OtherContent(..)
+            | NotPublished::NamedLater { .. },
         )
         | Refused::WhichNodeFile => FORMER_FILE,
         Refused::Plan(PlanRefused::Draft(why)) | Refused::Draft(why) => of_a_draft(why),

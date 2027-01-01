@@ -53,9 +53,10 @@ fn a_revision_that_somebody_has_altered_refuses_the_rollback() {
         (format!("{sets} = {number}"), number, Part::Record)
     };
     let drivers = |name, number| {
-        let sets = "UPDATE model_section_document SET document = replace(document, 'Fan";
+        let sets = "UPDATE model_section_part SET document = replace(document, 'Fan";
         let does = format!("{sets} {name}', 'Fan') WHERE document LIKE '%Fan {name}\"%'");
-        (does, number, Part::Section(Section::Drivers))
+        let part = pt(1)[27..].parse().unwrap();
+        (does, number, Part::OfSection(Section::Drivers, part))
     };
     let renames = |name: u8| json!([point(1, &format!("Fan {name}"))]);
     let of_three = [1, 2, 4].map(|number| drivers(number, number));
@@ -95,10 +96,7 @@ fn a_store_that_cannot_be_read_refuses_the_rollback() {
     let of_a_draft = StoreError::OtherShape("model_draft").into();
     for (table, why) in [
         ("model_revision", of_a_revision("model_revision")),
-        (
-            "model_section_document",
-            of_a_revision("model_section_document"),
-        ),
+        ("model_section_part", of_a_revision("model_section_part")),
         ("model_draft", of_a_draft),
     ] {
         let node = Node::after(&revisions);
@@ -331,7 +329,7 @@ fn a_rollback_that_no_plan_would_have_room_for_is_refused_before_a_draft_is_open
     let whole = node.rolls_back(2, 2).unwrap().draft.unwrap();
     let writer = &mut node.site.writer;
     let load = writer.read(|moment| {
-        let base = revision::Base::read(moment)?.weight_with(&[])?;
+        let base = revision::Base::read(moment)?.weight_with(&[]);
         Ok::<_, DraftRefused>(base + draft::texts(moment, whole.id)?.weight())
     });
     let load = load.unwrap();

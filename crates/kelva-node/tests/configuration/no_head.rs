@@ -92,18 +92,20 @@ async fn a_head_that_is_damaged_or_unknown_in_any_section_is_refused_and_nothing
     let file = accepted(&good());
     for section in Section::ALL {
         let mut starts = Starts::after(&file).await;
-        let digest = starts.ask(&format!(
-            "SELECT sections ->> '{}' FROM model_revision",
-            section.name()
-        ));
-        let digest = digest[0].rsplit(':').next().unwrap().to_owned();
-        starts.by_hand(&format!(
-            "UPDATE model_section_document SET document = document || ' ' WHERE lower(hex(digest)) = '{digest}'"
-        ));
+        let name = section.name();
+        let of_parts = format!("SELECT digest FROM model_revision_part WHERE section = '{name}'");
+        // One that is empty has no part that somebody could alter, and gets one.
+        let is_empty = starts
+            .ask(&format!("SELECT hex(digest) FROM ({of_parts})"))
+            .is_empty();
+        starts.by_hand(&if is_empty {
+            format!("INSERT INTO model_revision_part SELECT 1, '{name}', '_', digest FROM model_section_part LIMIT 1")
+        } else {
+            format!("UPDATE model_section_part SET document = document || ' ' WHERE digest IN ({of_parts})")
+        });
         let refused = starts.start(&renamed()).await.unwrap_err();
         assert!(matches!(refused, NoHead::NotRead(_)), "{refused:?}");
-        // The empty sections are one document, and the first of them is named.
-        let begins = "the site configuration in the store cannot be read: the site revision 1 is not as it was published: its section ";
+        let begins = "the site configuration in the store cannot be read: the site revision 1 is not as it was published: ";
         says(&refused, begins, NO_START_GETS_OUT);
         assert_eq!(starts.count(), ["1", "0"]);
 

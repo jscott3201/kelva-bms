@@ -50,10 +50,38 @@ Do not go by the exit code. It is 1 also when every value was released and the s
 
 | Words after the colon | What it means | How to release the values |
 | --- | --- | --- |
-| `has another shape than this node's` | Another version of the node made the store, or somebody changed the table that the line names. | Run the version that made it with the old store, and stop it. If that version refuses the store with the same words, no version can start with it. This is so when v0.1 was started on a store of v0.2.0. Move the store away with its `-wal` and `-shm` files and start the node with a new one: the line `a slot of the node holds a value without a claim` names each value that is still there on a point of the `allow_list` whose device answers. Look at every other point on its device. Release each value on the device yourself. If a person changed the table, do the same. |
+| `has another shape than this node's` | Another version of the node made the store, or somebody changed the table that the line names. v0.2 and v0.3 each refuse a store of the other, and change nothing in it. | Run the version that made it with the old store, and stop it. From v0.2, follow [the steps to v0.3](#move-a-node-from-v02-to-v03). If that version refuses the store with the same words, no version can start with it. This is so when v0.1 was started on a store of v0.2.0. Move the store away with its `-wal` and `-shm` files and start the node with a new one: the line `a slot of the node holds a value without a claim` names each value that is still there on a point of the `allow_list` whose device answers. Look at every other point on its device. Release each value on the device yourself. If a person changed the table, do the same. |
 | `the start counter of the node store has its highest number` | Somebody changed the store. No node can start with it any more. | Release them on the device yourself. |
 | `the last entry of the node journal` | Somebody changed the store. No node can start with it any more. | Release them on the device yourself. |
 | `database disk image is malformed` | The file is damaged, and no version can read it. | Release them on the device yourself. |
+
+## Move a node from v0.2 to v0.3
+
+v0.3 needs a new store. It converts nothing: the fault events, the journal, the site revisions and the record of commands
+stay in the old one. Only v0.2 knows which values it has left on the equipment, so let v0.2 release them first.
+
+**What this changes in the building:** the stop of v0.2 releases every value that it holds. After the start of v0.3,
+command again what you still need.
+
+1. Leave the program of v0.2, its configuration file and its store with the `-wal` and `-shm` files where they are. If you
+   move the store away and v0.2 starts again after a crash, it begins with an empty one and releases nothing.
+2. Copy the configuration file under another name, and keep the ids, the `allow_list` and the `level_table` as they are. In
+   the copy, give `[store]` a new `path`. Name the time zone of the site as `time_zone` in `[site]` if it is not there.
+3. Check the copy with v0.3 while v0.2 runs: `kelva-node --check <file>`. Go on when it accepts the file, and when the
+   site that the first start would publish is what you expect.
+4. [Stop v0.2](/configure/run-and-stop-the-node/#stop-the-node) and look for `claims_left=0` in its last line. With any
+   other answer, or none, start v0.2 again with its own file, and stop it again when the device answers.
+5. Look through the log of this last run of v0.2 for `a slot of the node holds a value without a claim`. `claims_left`
+   does not count these values. Release each one on the device yourself.
+6. Start v0.3 with the copy, and change the service to it. When every device has answered, look for the same line in its
+   log.
+
+If v0.2 is down already, after a crash or a loss of power, start it once more with its own file and store, and go on with
+step 4. Do not start v0.3 first: with a new store it says `claims_left=0` also when a value of v0.2 is still on the
+equipment.
+
+To go back, take the same steps the other way round: stop v0.3, look for `claims_left=0`, and start v0.2 with its own file
+and its old store.
 
 ## Put back a copy of the store
 

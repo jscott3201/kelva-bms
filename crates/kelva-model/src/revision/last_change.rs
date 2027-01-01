@@ -13,7 +13,7 @@ use kelva_base::digest::Digest;
 use kelva_base::store::StoreError;
 use rusqlite::Transaction;
 
-use super::{Digests, Unreadable, document, read_record};
+use super::{Digests, Lists, Unreadable, read_record};
 use crate::draft::{RowDigest, digest_of_row, published_by};
 use crate::plan::{Rules, record_of};
 use crate::rows::{self, Records, RowId};
@@ -47,30 +47,32 @@ pub const MOST_REVISIONS_BACK: u64 = 10_000;
 
 /// The most bytes of sections that one question reads.
 ///
-/// That is enough for about 5,900 changes of a section with 256 points, and for about 300 of one with 5,000 points. Only
+/// That is enough for more than 5,000 changes of a section with 256 points, and for about 300 of one with 5,000 points. Only
 /// the revisions that change the section of a row count, and never those that change only other sections. For a row that
 /// was changed longer ago the answer is that [nobody can say](ChangedBy::NobodyCanSay), and never that it is the node
 /// file's.
 ///
-/// A section can go past the limit by one document, of 8 MiB at most, because it is read before anybody looks at how long
-/// it is.
+/// The last section that is read can go past the limit, because its parts are read before anybody looks at how long they
+/// are. One that a node has published has 8 MiB at most.
 ///
-/// Measured until the limit was reached, with a release build on macOS, everything in the cache of the system and other
-/// builds running, the longest of several runs:
+/// Measured until the limit was reached, with a release build on Linux, everything in memory and other builds running, the
+/// longest of three runs:
 ///
 /// | Every revision changes a section with | Changes | Seconds for all of its rows | For one |
 /// | --- | --- | --- | --- |
-/// | 256 points | 5,888 | 1.7 | 1.1 |
-/// | 5,000 points | 300 | 1.8 | 1.1 |
-/// | 20,000 rows of one short field | 158 | 2.8 | 1.6 |
-/// | 2,400 rows of one short field, and always another one | 1,332 | 3.1 | 1.5 |
-/// | 60 rows of 60,000 bytes | 35 | 0.9 | 0.5 |
+/// | 256 points in as many parts | 5,216 | 10.5 | 6.1 |
+/// | 256 points in 100 parts | 5,608 | 4.1 | 3.5 |
+/// | 1,024 points in as many parts | 1,302 | 7.4 | 6.2 |
+/// | 5,000 points in 100 parts | 300 | 2.8 | 1.9 |
+/// | 20,000 rows of one short field | 159 | 9.5 | 4.1 |
+/// | 2,400 rows of one short field, and always another one | 1,318 | 3.8 | 2.8 |
+/// | 60 rows of 60,000 bytes | 36 | 1.3 | 0.8 |
 ///
-/// So the text is not all that costs: many short rows take longer than a few long ones, and to find the author of a
-/// revision that is an answer takes up to 75 microseconds. A step of a start has 20 seconds, and a small box can take ten
-/// times as long as that machine. There 5,000 points would take about 18 of them, and many short rows more than all. The
-/// node file has 256 points at most. A site with no others takes as long only after thousands of changes, and after 300 a
-/// tenth of a second.
+/// So the text is not all that costs: many parts and many short rows take longer than a few long ones, because every part of
+/// both sections is looked up and read, also one that no revision changed. To find the author of a revision that is an
+/// answer takes up to 75 microseconds. A step of a start has 20 seconds, and a small box can take ten times as long as that
+/// machine. The node file has 256 points at most, and each can be in a part of its own. There they would take all of the 20
+/// seconds after about 1,000 changes, and six after 300.
 pub const MOST_TEXT_BACK: usize = 128_000_000;
 
 const NOT_KNOWN: LastChange = LastChange {
@@ -266,14 +268,18 @@ impl<'a> Open<'a> {
         left: &mut Left,
         of: &Digests,
     ) -> Result<Vec<RowDigest>, Stuck> {
-        let document = document(moment, of, self.section)?;
-        let rest = left.text.checked_sub(document.text().len());
-        left.text = rest.ok_or(Stuck::Here)?;
-        // No node has published one that is heavier, and it could take all the memory that there is.
-        if document.weight() > rules.heaviest_head {
-            return Err(Stuck::Here);
-        }
-        let records = rows::built(of, &document)?;
+        let lists = Lists::read(moment, of, [self.section])?;
+        let (records, ()) = lists.rows(moment, self.section, |document| {
+            let rest = left.text.checked_sub(document.length());
+            left.text = rest.ok_or(Stuck::Here)?;
+            // No node has published one that is heavier, and it could take all the memory that there is.
+            let is_too_heavy = document.weight() > rules.heaviest_head;
+            if is_too_heavy {
+                Err(Stuck::Here)
+            } else {
+                Ok(())
+            }
+        })?;
         let rows = self.rows.iter().map(|row| digest_in(&records, row));
         rows.collect()
     }

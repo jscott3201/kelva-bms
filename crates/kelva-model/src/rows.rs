@@ -1,7 +1,7 @@
 //! What a revision says, as records by id.
 //!
-//! This is the one place that knows how a section is stored. The [plan](crate::plan) and a [draft](crate::draft) read
-//! rows, and never the document of a section.
+//! The [plan](crate::plan) and a [draft](crate::draft) read rows, and never the document of a section or how it is
+//! stored.
 //!
 //! Whoever has rows that did not come out of a draft, such as those that the node file says, reads those [of the
 //! head](HeadRows) and asks for the [difference](Difference). It names each row as a plan does, and it is what a draft of
@@ -11,7 +11,6 @@ mod difference;
 mod of_a_head;
 
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 
 use rusqlite::Transaction;
 use serde_json::{Map, Value};
@@ -21,7 +20,7 @@ pub use self::of_a_head::{HeadNotRead, HeadRows};
 use crate::canonical;
 use crate::document::{DocumentRefused, SectionDocument};
 use crate::record::Record;
-use crate::revision::{self, Digests, Part, Unreadable};
+use crate::revision::{Digests, Lists, Unreadable, section_parts::PartName};
 use crate::section::Section;
 
 /// The fields of one row, by their names.
@@ -66,32 +65,38 @@ impl<'a, 'c> Rows<'a, 'c> {
         }
     }
 
-    /// The rows of `section`.
-    fn section(&mut self, section: Section) -> Result<&Records, Unreadable> {
-        match self.sections.entry(section) {
-            Entry::Occupied(records) => Ok(records.into_mut()),
-            Entry::Vacant(place) => {
-                let of = self.of;
-                let records = of.map(|revision| read(self.moment, revision, section));
-                Ok(place.insert(records.transpose()?.unwrap_or_default()))
-            }
+    /// Reads each of these sections that was not read before.
+    fn read(&mut self, sections: &[Section]) -> Result<(), Unreadable> {
+        let missing = sections.iter().copied();
+        let missing = missing.filter(|it| !self.sections.contains_key(it));
+        let missing: Vec<_> = missing.collect();
+        let Some(of) = self.of.filter(|_| !missing.is_empty()) else {
+            let none = missing.into_iter().map(|it| (it, Records::new()));
+            self.sections.extend(none);
+            return Ok(());
+        };
+        let lists = Lists::read(self.moment, of, missing.iter().copied())?;
+        for section in missing {
+            let (records, ()) = lists.rows(self.moment, section, |_| Ok::<_, Unreadable>(()))?;
+            self.sections.insert(section, records);
         }
+        Ok(())
     }
 
-    /// Whether `section` has the same content here and there. It reads no document.
+    /// Whether `section` has the same content here and there. It reads no part.
     pub(crate) fn has_the_same(&self, other: &Self, section: Section) -> bool {
         let digest = |of: &Digests| of.cite(section).section_digest;
         self.of.map(digest) == other.of.map(digest)
     }
 
-    /// What these sections take in memory. It reads one document at a time, and keeps none.
+    /// What these sections take in memory. It reads one of them at a time, and keeps none.
     pub(crate) fn weight_of(&self, sections: &[Section]) -> Result<usize, Unreadable> {
-        let Some(revision) = self.of else {
+        let Some(of) = self.of else {
             return Ok(0);
         };
+        let lists = Lists::read(self.moment, of, sections.iter().copied())?;
         let documents = sections.iter();
-        let documents =
-            documents.map(|section| revision::document(self.moment, revision, *section));
+        let documents = documents.map(|section| lists.document(self.moment, *section));
         documents.map(|document| Ok(document?.weight())).sum()
     }
 
@@ -101,8 +106,10 @@ impl<'a, 'c> Rows<'a, 'c> {
         record: &Record,
         key: &str,
     ) -> Result<Option<&Fields>, Unreadable> {
-        let records = self.section(record.section)?;
-        Ok(records.get(record.name).and_then(|rows| rows.get(key)))
+        self.read(&[record.section])?;
+        let records = self.sections.get(&record.section);
+        let rows = records.and_then(|records| records.get(record.name));
+        Ok(rows.and_then(|rows| rows.get(key)))
     }
 
     /// The row, of a record that nobody has declared here. It can be in any of these sections.
@@ -111,18 +118,14 @@ impl<'a, 'c> Rows<'a, 'c> {
         sections: &[Section],
         row: &RowId,
     ) -> Result<Option<&Fields>, Unreadable> {
-        for section in sections {
-            self.section(*section)?;
-        }
+        self.read(sections)?;
         let mut sections = sections.iter().filter_map(|it| self.sections.get(it));
         Ok(sections.find_map(|records| records.get(&row.record)?.get(&row.key)))
     }
 
     /// Every section, also one without a row. They belong to the caller then.
     pub(crate) fn all(mut self) -> Result<BTreeMap<Section, Records>, Unreadable> {
-        for section in Section::ALL {
-            self.section(section)?;
-        }
+        self.read(&Section::ALL)?;
         Ok(self.sections)
     }
 }
@@ -138,24 +141,19 @@ pub(crate) fn section<T, E: From<Unreadable>>(
     let Some(of) = of else {
         return Ok((Records::new(), may(0)?));
     };
-    let document = revision::document(moment, of, section)?;
-    let allowed = may(document.weight())?;
-    Ok((built(of, &document)?, allowed))
+    let lists = Lists::read(moment, of, [section])?;
+    lists.rows(moment, section, |document| may(document.weight()))
 }
 
-fn read(moment: &Transaction<'_>, of: &Digests, section: Section) -> Result<Records, Unreadable> {
-    built(of, &revision::document(moment, of, section)?)
-}
-
-/// The rows of a document that the revision with these digests has. Ask how much [memory](SectionDocument::weight) that takes
-/// before.
-pub(crate) fn built(of: &Digests, document: &SectionDocument) -> Result<Records, Unreadable> {
-    let records = canonical::read(document.text()).ok().and_then(records);
-    // The digest is right, so somebody has worked it out again for something that no node writes.
-    records.ok_or(Unreadable::Altered {
-        revision: of.revision(),
-        part: Part::Section(document.section()),
-    })
+/// The rows of the part with this name, which has this text. `None` when it is no part of this name: when something else
+/// than rows is in it, a record without one, or a row whose key belongs to another part. No node writes such a one.
+pub(crate) fn of_part(name: PartName, text: &str) -> Option<Records> {
+    let records = canonical::read(text).ok().and_then(records)?;
+    let is_right = records.values().all(|rows| {
+        let mut keys = rows.keys();
+        !rows.is_empty() && keys.all(|key| PartName::of_key(key) == name)
+    });
+    is_right.then_some(records)
 }
 
 fn records(document: Value) -> Option<Records> {

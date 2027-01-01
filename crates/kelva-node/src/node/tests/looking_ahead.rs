@@ -130,9 +130,9 @@ async fn the_check_refuses_what_the_start_refuses_and_in_its_words() {
     drop(other);
     let letter = Building::new().await;
     fs::write(letter.store(), "a letter that somebody wrote ".repeat(100)).unwrap();
-    let altered = after("UPDATE model_section_document SET document = document || ' '").await;
+    let altered = after("UPDATE model_section_part SET document = document || ' '").await;
     let lost = after("").await;
-    lost.break_table("model_section_document");
+    lost.break_table("model_section_part");
     let with_row = async |section, row| {
         let building = after("").await;
         SiteStore::at(&building.store()).put(&[(section, row)]);

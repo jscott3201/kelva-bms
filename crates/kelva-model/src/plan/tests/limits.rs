@@ -6,7 +6,7 @@ use crate::revision::tests::by_hand;
 
 /// What the head takes.
 fn weight(site: &mut Site) -> usize {
-    let weight = |moment: &Transaction<'_>| Base::read(moment)?.weight_with(&[]);
+    let weight = |moment: &Transaction<'_>| Base::read(moment).map(|base| base.weight_with(&[]));
     site.writer.read(weight).unwrap()
 }
 
@@ -178,8 +178,7 @@ fn every_section_of_the_older_head_that_a_draft_touches_counts() {
     let mut site = Site::empty();
     site.head(None, &head("Fan"));
     let older = documents(&head("Fan"));
-    let older = older.iter().filter(|it| it.text() != "{}");
-    let older: usize = older.map(SectionDocument::weight).sum();
+    let older: usize = older.iter().map(SectionDocument::weight).sum();
     let draft = site.open(1);
     let changes = json!([
         ["point", pt(2), { "name": "Pump" }],
