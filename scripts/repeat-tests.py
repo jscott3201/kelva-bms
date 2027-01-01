@@ -48,6 +48,8 @@ TESTS_PER_CORE, LOAD_PER_CORE = 3, 1.5
 # What nextest says with its exit code when it ran no test.
 NEXTEST_SAYS = {94: "nextest cannot read the filter", 101: "the build failed"}
 PASSED, A_TEST_FAILED = 0, 100
+# What the report calls a run that nextest ended at the time limit for one test, and that limit in seconds.
+TIMED_OUT, TEST_LIMIT = "test timeout", 120
 # The report gives a start and a length to a millisecond each, read from two clocks with other work in between. So a
 # test that seems to have ended this many seconds before the stop may have been ended by it.
 UNSURE = 0.1
@@ -215,6 +217,7 @@ def verdict(
     red: Counter[Test] = Counter()
     rounds: defaultdict[int | None, set[Test]] = defaultdict(set)
     cut_off: list[Result] = []
+    late = 0
     for result in results:
         if result.ended > stopped_at - UNSURE:
             cut_off.append(result)
@@ -224,6 +227,8 @@ def verdict(
         rounds[result.round].add(test)
         if result.fault is not None:
             red[test] += 1
+            # With a message the test had also failed by itself, before the limit or at the signal.
+            late += result.fault == TIMED_OUT and result.message is None
     whole = sum(reached >= tests for reached in rounds.values())
     unreached = len(tests - ran.keys())
     lines = [f"RED {times} of {ran[test]} runs: {' '.join(test)}" for test, times in red.most_common()]
@@ -235,7 +240,8 @@ def verdict(
     asked = f"{runs} asked for" if runs else "no count asked for"
     done = f"{counted(whole, 'whole round')} of {counted(len(tests), 'test')}, {asked}"
     if red:
-        lines.append(f"FAIL: {counted(len(red), 'test')} red. {done}.")
+        by_limit = f"{late} of them only by the time limit of {TEST_LIMIT} seconds"
+        lines.append(f"FAIL: {counted(len(red), 'test')} red in {counted(red.total(), 'run')}, {by_limit}. {done}.")
     elif whole:
         over = "" if whole == runs else ": the time was over first" if runs else " in the time"
         lines.append(f"Repeat OK: {done}{over}. None was red.")
@@ -302,7 +308,11 @@ A, B = "lamp tests::a", "lamp::walk b"
 SHORT = "0.002"
 # The length of a test that a stop ended, and the start of every test. The stand-in for nextest puts both in.
 TO_THE_END, BEGAN = "LENGTH", "BEGAN"
-PANIC, ABORT = "test failure with exit code 101", "test abort"
+# What the report has for a red test that panicked, that only ended with a status, and that a signal ended. Then for one
+# that ran into the time limit, and one that had panicked before that.
+PANIC, STATUS = 'message="panicked at a" type="test failure with exit code 101"', 'type="test failure with exit code 1"'
+ABORT = 'message="process aborted with signal 15 (SIGTERM)" type="test abort"'
+LATE, PANIC_AND_LATE = 'type="test timeout"', 'message="panicked at a" type="test timeout"'
 Round = list[tuple[str, str, str | None]]
 WHOLE: Round = [(A, SHORT, None), (B, SHORT, None)]
 
@@ -315,7 +325,7 @@ def report_of(*rounds: Round) -> str:
             suites.append(f'    <testsuite name="{binary}@stress-{number}">')
             for name, seconds, fault in tests:
                 if name.split()[0] == binary:
-                    inner = f'<failure type="{fault}">it says why</failure>' if fault else ""
+                    inner = f"<failure {fault}>it says why</failure>" if fault else ""
                     suites.append(
                         f'        <testcase name="{name.split()[1]}" classname="{binary}" '
                         f'timestamp="{BEGAN}" time="{seconds}">{inner}</testcase>'
@@ -326,6 +336,7 @@ def report_of(*rounds: Round) -> str:
 
 CUT_OFF = ["1 test run cut off by the end of the time: neither red nor green.", f"CUT OFF after 100 s: {B}"]
 TIME_OVER = "Repeat OK: 1 whole round of 2 tests, 200 asked for: the time was over first. None was red."
+ONE_RED = "FAIL: 1 test red in 1 run, 0 of them only by the time limit of 120 seconds."
 NO_ROUND = "FAIL: the time was over before one whole round. None was red, and this says nothing about the"
 # The rounds of a run that was stopped 100 seconds after its tests began, how many were asked for, whether all is well,
 # and the lines that it says.
@@ -352,19 +363,19 @@ VERDICTS = {
         [WHOLE, [(A, SHORT, None), (B, SHORT, PANIC)]],
         2,
         False,
-        [f"RED 1 of 2 runs: {B}", "FAIL: 1 test red. 2 whole rounds of 2 tests, 2 asked for."],
+        [f"RED 1 of 2 runs: {B}", f"{ONE_RED} 2 whole rounds of 2 tests, 2 asked for."],
     ),
     "a_red_test_in_the_last_round_that_is_not_whole": (
         [WHOLE, WHOLE, [(B, "99.800", PANIC)]],
         200,
         False,
-        [f"RED 1 of 3 runs: {B}", "FAIL: 1 test red. 2 whole rounds of 2 tests, 200 asked for."],
+        [f"RED 1 of 3 runs: {B}", f"{ONE_RED} 2 whole rounds of 2 tests, 200 asked for."],
     ),
     "a_red_test_before_one_round_was_whole": (
         [[(A, SHORT, PANIC)]],
         200,
         False,
-        [f"RED 1 of 1 runs: {A}", "FAIL: 1 test red. 0 whole rounds of 2 tests, 200 asked for."],
+        [f"RED 1 of 1 runs: {A}", f"{ONE_RED} 0 whole rounds of 2 tests, 200 asked for."],
     ),
     "the_test_that_is_red_most_often_comes_first": (
         [[(A, SHORT, None), (B, SHORT, PANIC)], [(A, SHORT, PANIC), (B, SHORT, PANIC)]],
@@ -373,7 +384,8 @@ VERDICTS = {
         [
             f"RED 2 of 2 runs: {B}",
             f"RED 1 of 2 runs: {A}",
-            "FAIL: 2 tests red. 2 whole rounds of 2 tests, 2 asked for.",
+            "FAIL: 2 tests red in 3 runs, 0 of them only by the time limit of 120 seconds. 2 whole rounds of 2 tests, "
+            "2 asked for.",
         ],
     ),
     "a_test_that_the_stop_ended_is_not_red": (
@@ -471,6 +483,8 @@ def self_test() -> None:
     expect("the_gate_runs_on_after_a_failure", profiles["ci"]["fail-fast"], False)
     tables = [table for profile in profiles.values() for table in (profile, *profile.get("overrides", []))]
     expect("no_profile_retries_a_test", [table["retries"] for table in tables if table.get("retries")], [])
+    limits = [table["slow-timeout"] for table in tables if table is not profiles["default"] and "slow-timeout" in table]
+    expect("one_time_limit_holds_for_every_test", limits, [{"period": "30s", "terminate-after": TEST_LIMIT // 30}])
     for case, profile, same in (
         ("a_repeated_test_is_judged_as_in_the_gate", profiles["repeat"], True),
         ("a_profile_with_a_filter_of_its_own", PROFILE | {"default-filter": "test(a)"}, False),
@@ -589,6 +603,10 @@ def self_test() -> None:
         run("another_fault_of_nextest", (1, f"nextest ended with status 104. {no}"), list=104)
         run("a_run_that_leaves_no_report", (1, "nextest is missing"), "--runs", "2")
         run("a_report_that_is_cut_off", (1, "nextest is cut off"), "--runs", "2", report=two[:-30])
+        # Of a run that ended at the limit, one that failed, and one that did both, the first alone counts.
+        limits = report_of([(A, "120.010", LATE), (B, SHORT, STATUS)], [(A, "120.010", PANIC_AND_LATE), WHOLE[1]])
+        by_limit = (1, "2 tests red in 3 runs, 1 of them only by the time limit of 120 seconds.")
+        run("a_red_run_by_the_time_limit_alone", by_limit, "--runs", "2", run=100, report=limits)
         # Somebody else stopped nextest: what was red in a round before is named, and never the test that this ended.
         alone = "FAIL: nextest ended by itself with status 100"
         run("nextest_that_is_stopped_alone", (1, f"{named}{alone}"), "--runs", "4", run=100, report=once)

@@ -67,6 +67,9 @@ class Result(NamedTuple):
     seconds: float
     # What nextest calls the fault of a red test, such as "test timeout". None for a green one.
     fault: str | None
+    # The panic or error that nextest found in what a red test printed, or the signal that ended it. None when nextest
+    # found nothing, as for one that only ran into the time limit.
+    message: str | None = None
 
 
 def results_of(report: Path, limit: int = LIMIT) -> list[Result]:
@@ -93,7 +96,7 @@ def results_of(report: Path, limit: int = LIMIT) -> list[Result]:
                 ended = began.timestamp() + seconds
                 results.append(Result(suite[0], attributes["name"], suite[1], ended, seconds, None))
             elif name in FAULTS:
-                results[-1] = results[-1]._replace(fault=attributes["type"])
+                results[-1] = results[-1]._replace(fault=attributes["type"], message=attributes.get("message"))
         except (KeyError, ValueError) as error:
             raise Unusable(Reason.UNKNOWN, f"<{name}>: {error}") from error
 
@@ -150,7 +153,7 @@ running 1 test
 FIRST = datetime.fromisoformat("2027-01-01T03:56:42.934+00:00").timestamp()
 IN_IT = [
     Result("lamp", "tests::passes", 0, FIRST + 0.002, 0.002, None),
-    Result("lamp", "tests::panics", 0, FIRST + 0.003, 0.003, "test failure with exit code 101"),
+    Result("lamp", "tests::panics", 0, FIRST + 0.003, 0.003, "test failure with exit code 101", "panicked at src/lib.rs:5:27"),
     Result(
         "lamp",
         "tests::leaks",
@@ -159,7 +162,15 @@ IN_IT = [
         0.504,
         "test exited with code 0, but leaked handles so was marked failed",
     ),
-    Result("lamp::walk", "waits", 12, FIRST + 3.003 + 1.455, 1.455, "test abort"),
+    Result(
+        "lamp::walk",
+        "waits",
+        12,
+        FIRST + 3.003 + 1.455,
+        1.455,
+        "test abort",
+        "process aborted with signal 15 (SIGTERM)",
+    ),
 ]
 # Each replaces one text of the good report, and names why the report is refused.
 CASES = {
