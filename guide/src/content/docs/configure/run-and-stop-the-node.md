@@ -247,16 +247,21 @@ hung or failed during the stop, or when the thread that runs the rules hung.
 A point can hold a value at one of the node's priorities that the node has no record of. The node never releases such a
 value, and `claims_left` does not count it. The node ends with 0 all the same.
 
+It can be a value of the node itself, for example after the store was replaced, or when the device changed the number
+that it was sent.
+
 **What this changes in the building:** when you release such a value, the equipment follows the next priority that has a
-value on the device.
+value.
 
 1. Look in the log of this run for the lines `a slot of the node holds a value without a claim`. Each one names the `point`,
    the `level` and the `slot`.
 2. Find out who wrote the value.
-3. Release it on the device at that priority, if nobody needs it.
+3. Note the value that the device holds at that priority.
+4. Release it on the device at that priority, if nobody needs it. To undo this, write that value there again.
 
-No such line means only that the node saw no such value. It looks when the device answers. If the device did not answer
-in this run, or you need to be sure, look on the device at each point of the `allow_list`.
+No such line does not mean that there is no such value. The node reads the priorities of a point that it holds no value
+on only after a start, after it lost the device, or for a command. To be sure, look on the device at each point of the
+`allow_list`.
 
 ### How long a stop takes
 
@@ -280,8 +285,8 @@ time by default and then kill the node. Its values then stay on the equipment.
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | You stopped the node, every part that still ran ended in order, no command of the node is left on the equipment, and the store knows that. [A value that the node has no record of](#a-value-that-the-node-has-no-record-of) can still be there. |
-| 1 | Every other end: the node did not start, a part of it failed, or a value is left. The last lines of the log say which. |
+| 0 | You stopped the node, and every part that still ran ended in order. No command of the node is left on the equipment, and the store knows that. [A value that the node has no record of](#a-value-that-the-node-has-no-record-of) can still be there. |
+| 1 | Every other end: the node did not start, a part of it failed, or a command of the node is left. The last lines of the log say which. |
 | 2 | There was no file to read, or the command was wrong. |
 | 3 | The node could not go on and ended itself at once. Its values are still on the equipment. [Start it again](#when-the-node-ends-itself). |
 
@@ -419,11 +424,11 @@ up in the last hour.
 A start whose entry cannot be stored does not run.
 
 This version does not check its store by itself. It finds damage when it reads the damaged place, which can be long after
-the damage was done. Some damage it never finds: after a crash or a loss of power, damage in the `-wal` file can take away
-the newest changes without any message.
+the damage was done.
 
-So keep [copies of the store](#put-back-a-copy-of-the-store) that were made while the node was stopped, and more than the
-newest one.
+Some damage it never finds. After a crash or a loss of power, damage in the `-wal` file can take away the newest changes
+without any message. So keep [copies of the store](#put-back-a-copy-of-the-store) that were made while the node was
+stopped, and more than the newest one.
 
 A stop also stores the last state of each fault rule, such as how long a delay has run. It replaces what the stop before
 it stored. The node looks at its clock right before that, and stores no state when it finds that time was lost, for example
@@ -479,7 +484,7 @@ part of the node itself.
 | `the clock is not trusted` | [`reason`](#keep-the-clock-right) says why, and what to do. `wait` is `untrusted_after_the_wait` when no trusted clock came within the 2 minutes, and `trusted` when one did. |
 | `the clock was stepped` | Somebody or something has set the clock, `amount_ms` milliseconds `forward` or `back`. With the `reason` `first_synchronisation` it was the time service after a start of the machine, and nothing is wrong. |
 | `the system cannot say whether its clock is synchronised` | `error` says why. The node trusts no clock then. There is one such line in each run of the node. |
-| `ledger` | `open` counts the values that the node holds. `orphans` counts values at the node's priorities that it has no record of. `not_read` counts the points whose priorities the node had not read when the line was written. The line comes when `orphans` or the error of the store changes, and no new one comes when the node has read those points. So `orphans=0` beside a `not_read` above `0` says only that the node has found none yet. |
+| `ledger` | `open` counts the values that the node holds, and `orphans` those at its priorities that it has no record of. `not_read` counts the points whose priorities it had not read when the line was written. No new line comes when it has read them, so `orphans=0` says nothing about these points. |
 | `a slot of the node holds a value without a claim` | The point that `point` names holds a value that the node has no record of. `level` is the command level and `slot` the priority on the device. The node never releases it: [release it yourself](#a-value-that-the-node-has-no-record-of) if nobody needs it. |
 | `claims from before the machine started wait until its clock is known` | The machine has started again, and the node does not trust its clock yet. `claims` counts the points whose value [stays until then](#after-a-loss-of-power). |
 | `claims from before the machine started wait no longer, because the wait for the clock does not end` | After `waited_s` seconds the node still did not know whether its clock is right. It releases each value that still waited. If the line `a look at the parts came late` is right before or after it, the process had stood still for minutes, such as in a paused container. Nothing is wrong with the node then. Otherwise it is a defect of the node: report the line, [stop the node](#stop-the-node) and start it again. That stop may not end. If the node still runs after 5 minutes, send the signal a second time, which ends it at once. The values that are left then stay on the equipment until the next start, so start the node again right away. |
@@ -510,7 +515,7 @@ part of the node itself.
 | `the runtime of the services does nothing any more, so the API answers nobody` | Every thread that the API could run on has hung for `silent_s` seconds. The node goes on with its automation, and [a restart brings the API back](#when-the-api-no-longer-answers). The line comes once. |
 | `the runtime of the services goes on, and the API can answer again` | One of these threads is free again. |
 | `the runtime of the services does everything late` | The API had too much to do for `late_s` seconds in a row. It may still answer, but slowly. If it ends meanwhile, the node starts no other one before this is over. The line comes once, and again only when the API was in time in between. Send it fewer requests at a time. If nobody sends many, report the line. |
-| `a part ended without being asked` | A part failed. `cause` says why, and `before` is the state that the part had. When the line goes on with `and the node cannot go on without it`, the node [ends itself](#when-the-node-ends-itself). When it goes on with `and the node stops`, the node [stops in order](#stop-the-node) and releases its values, and the exit code is 1. |
+| `a part ended without being asked` | A part failed: `cause` says why, and `before` is the state that the part had. When the line goes on with `and the node cannot go on without it`, the node [ends itself](#when-the-node-ends-itself). When it goes on with `and the node stops`, the node stops with exit code 1. Look at [`claims_left`](#what-is-left-after-a-stop), as after every stop. |
 | `the node cannot go on without a part that failed` | The node [ends itself](#when-the-node-ends-itself) with 3. `part` names the part, and `cause` says whether it was `silent` or `ended_unasked`. With `part=core_runtime`, or with `also_silent="core_runtime"` beside another part, not only one part hung: nothing went on any more that reads the equipment and commands it. `core_runtime_answers=false` says the same of the last second, and `service_runtime_answers=false` says it of the API. `core_runtime_late_ms` and `service_runtime_late_ms` are how many milliseconds late each of the two was with what it does once a second. |
 | `the stop does not come to its end` | A stop took longer than `limit_s` seconds. The node ends itself with 3. `part` is the part that was being stopped. The other fields say the same as in the line `the node cannot go on without a part that failed`, one row up. |
 | `nobody watches the parts of the node any more` | What looks for parts that hang has failed. The node [ends itself](#when-the-node-ends-itself) with 3. |
