@@ -32,7 +32,10 @@ code of that release.
 - A person may state that a device gives a value in the point's unit (`stated_unit`). It cures only a
   unit the device does not say, sets a mark, and ends with what it is about.
 - Every change that a reader of the table would see goes on the stream, after the table, under its lock.
-- A published point is written by its service's handle alone; look at the pass inside the table's lock.
+- A published point has no device. One run of its service writes it, through a handle: look at the pass inside the
+  table's lock and keep that lock until the value is in, make no second handle while the last one's pass is good, and
+  refuse the driver's side. A finding has the time at which it was found; a value that cannot be used makes the point
+  bad at once.
 - The latest-value table lives in memory, not in SQLite. Units and conversions live in this crate
   and are applied at the binding, never in a driver.
 - One closed unit register: each entry has its QUDT identity at the vocabulary pin, a difference

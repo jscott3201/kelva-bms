@@ -6,6 +6,7 @@ use kelva_base::clock::{Moment, SimulatedClock};
 use kelva_base::id::PointId;
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::{Observation, Value, Via};
+use kelva_points::table::publishing::PublishedPoint;
 use kelva_points::table::{Intake, LatestValues, Quality, Reading};
 use kelva_points::text::FieldText;
 
@@ -65,8 +66,15 @@ pub struct Table {
 
 impl Table {
     pub fn new(points: impl IntoIterator<Item = Point>) -> Self {
+        Self::with_published(points, [])
+    }
+
+    pub fn with_published(
+        points: impl IntoIterator<Item = Point>,
+        published: impl IntoIterator<Item = PublishedPoint>,
+    ) -> Self {
         let clock = SimulatedClock::starting_at(start());
-        let intake = Intake::new(points, clock.clock(), START).unwrap();
+        let intake = Intake::with_published(points, published, clock.clock(), START).unwrap();
         let latest = intake.latest_values();
         Self {
             clock,

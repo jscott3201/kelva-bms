@@ -279,6 +279,11 @@ On 2027-01-01 eight pieces moved from v0.3 Collect to v0.3.1 Model: subscription
 that a consumer registers, joining a network beside a BMS, following a device that moved to another address, and
 what a changed or restarted device does to its points and claims. In v0.3 every point is polled.
 
+The same day the owner made finding devices a release of its own, v0.3.2 Find, after v0.3.1 Model and before
+v0.4 Serve: the scan, the inventory of a device, the records of what was found, its review, and device profiles.
+Until then a person types the devices and points into the node file. A note, a rule or an issue that puts one of
+these at v0.3 or v0.3.1 means v0.3.2.
+
 On 2026-12-27 the owner cut v0.5.1 in two. v0.5.1 Set up has the device and model review pages, drafts, unit
 templates and the bulk tools, which were planned for v0.7.1. v0.5.2 Faults has the fault rules and cases,
 binding by hand on screen and the demo. The read-only install is now v0.5.3 Install, and its layout is still
@@ -300,7 +305,7 @@ now.
 - v0.11 Agents, v0.11.1 Energy, v0.11.2 Harden, v0.11.3 Assistant, v0.11.4 Update, v0.11.5 Import
 - v0.12 First release
 
-Before them v0.3 Collect and v0.3.1 Model, after them v0.13 to v0.17, all unchanged.
+Before them v0.3 Collect, v0.3.1 Model and v0.3.2 Find, after them v0.13 to v0.17.
 
 **Where the work is now**
 

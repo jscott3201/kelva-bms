@@ -53,7 +53,7 @@ was learned in and stays out of the repository.
 ## Which specialists run when
 
 Up to three slots, filled by milestone from the open issue counts. The milestones are the releases the
-owner set on 2026-12-27, listed under "The releases of today" in [the design index](../design/README.md).
+owner set on 2026-12-27 and 2027-01-01, listed under "The releases of today" in [the design index](../design/README.md).
 A release opens only when all its issues are shaped, and design works one release ahead of the build,
 two at most (owner, 2026-12-22). No release starts straight after the one before it. After the tag comes a look
 back, and then the owner's go. Before a new main version, such as v0.4 or v0.5, the look back is a deep review
@@ -61,10 +61,12 @@ of everything built since the last one and a check of the plan ahead. Before a s
 or v0.4.1, it is a short check of the sizes, the open faults and the issues of that release (owner, 2026-12-25
 and 2026-12-27). Until the go no issue of the next release is made Ready, also when it carries `Shaped`. After it, the build
 lead makes the issues of v0.3 and v0.3.1 Ready itself, each once it carries `Shaped` and has been counted from
-the files, product code and tests apart. Above 3,000 counted lines it is cut first (owner, 2026-12-27). The go
+the files, product code and tests apart. Above 3,000 counted lines it is cut first (owner, 2026-12-27). The same
+holds for v0.3.2 Find, whose issues came out of those two. The go
 for v0.3 is given: it starts when the fixes that it needs from the BACnet stack are merged and tested and the
 design notes have moved into Linear (owner, 2026-12-27, AIO-1260 and AIO-489). v0.3.1 is not open yet: it waits
-until v0.3 is closed (AIO-515) and has had its own review (AIO-1291). A release holds at most about 120,000
+until v0.3 is closed (AIO-515) and has had its own review (AIO-1291). v0.3.2 waits for the close of v0.3.1
+(AIO-1290) and its short check in the same way. A release holds at most about 120,000
 counted lines, tests included (design lead, 2026-12-27): the issues of v0.2 came out at about twice their
 estimates, mostly because tests and failure paths had not been counted.
 A slot switches specialist when its lane runs dry; the lead keeps the queue. Where a lane that owns
@@ -78,6 +80,7 @@ crates.
 | v0.2 Core | `kelva-platform` | `kelva-control` | `kelva-platform` on another crate, or `kelva-services` | platform 25, control 13, services 5, command 1 |
 | v0.3 Collect | `kelva-field` | `kelva-platform` | `kelva-command`, then `kelva-control` | platform 32, field 28, command 8, control 3 |
 | v0.3.1 Model | `kelva-model` | `kelva-field` | `kelva-platform`, then `kelva-command` | platform 16, model 9, field 9, command 4 |
+| v0.3.2 Find | `kelva-field` | `kelva-platform` | `kelva-command` | field 9 |
 
 A later release gets its row when it opens. The lead counts the open issues by lane in the saved view of that
 release. Slot 1 takes the lane with the most issues and slot 2 the next. Slot 3 takes a third lane, or the first
@@ -85,7 +88,7 @@ lane again on another crate when that lane has more than half of the issues. The
 bench.
 
 The counts of v0.1.1 and v0.2 are those of 2026-12-22, and the counts of v0.3 and v0.3.1 those of 2026-12-27,
-without the simulation bench's, whose closing test each release has.
+before the moves of 2027-01-01, all without the simulation bench's, whose closing test each release has.
 
 Platform issues that change `.github/`, `.agents/`, `scripts/` or the root manifests run one at a
 time, in any milestone. Two may run beside each other when they change different scripts and
@@ -212,7 +215,7 @@ How the two keep in step:
   sees the notes, so the review of a design change reads them.
 - **`Shaped` in Backlog** means that the text is final, the note it needs stands, and the issue
   waits only for the issues that block it. When the last of them merges and its release is open,
-  whichever lead sees it moves the issue to Ready and takes the label off. In v0.3 and v0.3.1 only the build
+  whichever lead sees it moves the issue to Ready and takes the label off. In v0.3 to v0.3.2 only the build
   lead does that, once it has counted the issue (“Which specialists run when”).
 - **A rule about time, recovery, rights or stored data gets an independent reader.** When a design note, an
   issue or a path rule adds or changes one, a design thread that did not write it goes through the text alone:

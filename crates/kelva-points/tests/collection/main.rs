@@ -10,4 +10,5 @@
 
 mod conversion;
 mod device;
+mod published;
 mod read_back;

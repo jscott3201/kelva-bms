@@ -163,6 +163,11 @@ pub(crate) enum CauseAnswer {
         /// Why, in the driver's words. They may hold the device's.
         reason: UntrustedText,
     },
+    /// The service of the node that publishes the point says that it has no good value. No device has the point.
+    PublisherSaysBad {
+        /// Why, in the service's words.
+        reason: UntrustedText,
+    },
 }
 
 /// How and when an answer of the device came. Beside a `last_good` it can be of a later one, whose value was
@@ -199,6 +204,8 @@ pub(crate) enum ViaAnswer {
     Poll,
     /// A slow read beside a subscription.
     CheckRead,
+    /// A service of the node published it. No device has the point.
+    Published,
 }
 
 /// What a device says about its own value.
@@ -288,6 +295,7 @@ impl SampleAnswer {
                 Via::Notification => ViaAnswer::Notification,
                 Via::Poll => ViaAnswer::Poll,
                 Via::CheckRead => ViaAnswer::CheckRead,
+                Via::Published => ViaAnswer::Published,
             },
             received_at: Utc(arrival.stamp.time),
             age_ms: reading.sample_age().map(millis),
@@ -340,6 +348,9 @@ impl From<&BadCause> for CauseAnswer {
             BadCause::OutOfRange => Self::OutOfRange,
             BadCause::TextTooLong => Self::TextTooLong,
             BadCause::Unreadable(reason) => Self::Unreadable {
+                reason: reason.into(),
+            },
+            BadCause::PublisherSaysBad(reason) => Self::PublisherSaysBad {
                 reason: reason.into(),
             },
         }

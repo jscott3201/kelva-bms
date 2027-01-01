@@ -5,25 +5,32 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
+use kelva_base::supervision::Fence;
 
 use super::*;
-use crate::point::Accepts;
+use crate::point::{Accepts, Kind};
 use crate::sample::{Observation, Via};
 use crate::table::Intake;
+use crate::table::publishing::{Declared, PublishedPoint, Publisher};
 
 fn id(number: u8) -> PointId {
     PointId::mint(UNIX_EPOCH, [number; 10]).unwrap()
 }
 
-/// A table of points that take texts, one for each name.
-fn table(names: &[&str]) -> Intake {
-    let points = (0..).zip(names).map(|(number, name)| Point {
+/// A point that takes texts.
+fn point(number: u8, name: &str) -> Point {
+    Point {
         id: id(number),
         name: FieldText::new(name),
         accepts: Accepts::Text,
         stale_after: Duration::from_secs(15),
         enabled: true,
-    });
+    }
+}
+
+/// A table of such points, one for each name.
+fn table(names: &[&str]) -> Intake {
+    let points = (0..).zip(names).map(|(number, name)| point(number, name));
     let clock = SimulatedClock::starting_at(UNIX_EPOCH);
     Intake::new(points, clock.clock(), 1).unwrap()
 }
@@ -71,6 +78,31 @@ fn what_is_known_of_a_point_counts_with_every_text_in_it_for_as_long_as_it_is_ke
     let now = intake.0.clock.now();
     intake.mark_down(id(0), text(20), now).unwrap();
     assert_eq!(more(), 100 + 3 * counts);
+}
+
+#[test]
+fn the_reason_of_a_service_that_publishes_a_point_counts_like_that_of_a_device() {
+    const SERVICE: Publisher = Publisher::new("device_health");
+    let published = PublishedPoint {
+        publisher: SERVICE,
+        point: point(0, "fan"),
+    };
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let intake = Intake::with_published([], [published], clock.clock(), 1).unwrap();
+    let latest = intake.latest_values();
+    let bare = latest.memory();
+    assert_eq!(bare, table(&["fan"]).latest_values().memory());
+    let declared = Declared {
+        point: id(0),
+        kind: Kind::Text,
+        unit: None,
+    };
+    let run = Fence::default();
+    let handle = intake.publisher_handle(SERVICE, [declared], run.pass());
+    let reason = Err(FieldText::new("no answer"));
+    let now = clock.clock().now();
+    handle.unwrap().publish(id(0), reason, now).unwrap();
+    assert_eq!(latest.memory() - bare, 9 + 16);
 }
 
 /// The look stands at the second point here, as when the machine stops that point's writer in the middle of its swap.
