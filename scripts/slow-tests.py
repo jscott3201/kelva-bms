@@ -74,6 +74,8 @@ echo "$*" >> asked
 [ -z "$REPORT" ] || printf '%s' "$REPORT" > target/nextest/ci/junit.xml
 exit "$NEXTEST"
 """
+# What the gate asks cargo for.
+TESTS, DOCTESTS = "nextest run --workspace --locked --profile ci --no-tests=fail", "test --workspace --doc --locked"
 
 
 def report_of(passed: str = "0.002", panicked: str = "0.003", ended: str = "1.455", name: str = "passes") -> str:
@@ -131,8 +133,8 @@ def self_test() -> None:
             said = [re.sub(r" \(.*\)", "", line) for line in said]
             expect(case, (done.returncode, said), (want, lines))
             # The doctests run when nextest was green, and only then.
-            commands = [line.split()[0] for line in asked.read_text().splitlines()]
-            expect(f"{case}, and what ran", commands, ["nextest", "test"] if nextest == 0 else ["nextest"])
+            expected = [TESTS, DOCTESTS] if nextest == 0 else [TESTS]
+            expect(f"{case}, and what ran", asked.read_text().splitlines(), expected)
             named = [line[line.index("Slow test") :] for line in lines if "Slow test" in line]
             listed = ["", "## Tests that took longer than 60 s", "", "```text", *named, "```"]
             has = ["Commit under test", *(listed if named and event is not None else [])]
@@ -143,6 +145,8 @@ def self_test() -> None:
             "no_report": ("", "is missing"),
             "a_report_cut_off": (quiet.removesuffix("</testsuites>\n"), "is cut off"),
             "a_report_without_a_test": ("<testsuites/>", "names no test"),
+            # The reader gives this time in its reason. Not escaped, it would be two lines.
+            "a_time_with_a_new_line": (report_of("-1&#10;"), "has something that nextest does not write"),
         }
         # How a line about a slow test begins, the exit code for one, and how a line about a broken report begins.
         for event, (begins, status, fails) in {
@@ -168,6 +172,12 @@ def self_test() -> None:
         ]
         red_ones = report_of("90.250", "61.500", "120.010")
         gate("red_tests_are_named_too_and_the_longest_first", 100, three, red_ones, "schedule", nextest=100)
+        # GitHub shows a note for ten of these, so the log and the summary have to have all.
+        row = next(line for line in report_of("61.5").splitlines() if "passes" in line)
+        rows = [row.replace("passes", f"number_{at}").replace("61.5", f"{61 + at}.5") for at in range(12)]
+        many = [f"::warning::Slow test, {61 + at}.5 s of at most 60 s: lamp tests::number_{at}" for at in range(12)]
+        twelve = report_of("61.5").replace(row, "\n".join(rows))
+        gate("more_slow_tests_than_github_shows", 0, many[::-1], twelve, "pull_request")
         odd = ["::warning::Slow test, 61.5 s of at most 60 s: lamp tests::a%250Ab%0A::error::c%0Dd"]
         gate("a_name_begins_no_command", 0, odd, report_of("61.5", name="a%0Ab&#10;::error::c&#13;d"), "push")
 

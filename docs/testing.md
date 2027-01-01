@@ -87,6 +87,9 @@ hide: timing, ordering or a shared resource is wrong.
   slow. In all of them the run's summary has every name. On your machine it is a line at the end of the part. When
   nextest ran the tests and its report is missing or broken, the run is red, whatever started it. Doctests are not in the
   report, so nothing judges their time, and the parts `coverage` and `repeat` judge none.
+  Run `test` one at a time in a checkout, and not beside `coverage`: it deletes the report before its run, and both write
+  it to the same place. Of two at once the first can end red with "the report of nextest is missing", and one beside
+  `coverage` can be judged by the slower times of that run.
   What costs time in a test of a whole node on the simulated clock is the frames of its rules, up to a second each,
   because a scan thread looks at the clock once a second. So count the frames that a story needs before it is written.
   On 27 December 2026 the longest part of the story below took 32.2 s on ARM64 and 34.3 s on x86_64, and the one with
@@ -548,9 +551,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   written outside the bundler have no maps, so a person classifies the packages behind them.
   Hygiene runs the self-test.
 - **Parallel Rust jobs.** Lint (the engine pin, bench containment, the crate graph, format, Clippy,
-  each crate alone, rustdoc, cargo-deny, clock reads and the release builds) and test (nextest, doctests)
-  run on separate runners with separate caches: check and release builds do not share artefacts with test
-  builds, so one cache would hold both and evict sooner. The lint cache keeps the dependencies'
+  each crate alone, rustdoc, cargo-deny, clock reads and the release builds) and test (nextest, doctests,
+  then the name of each test that took too long) run on separate runners with separate caches: check
+  and release builds do not share artefacts with test builds, so one cache would hold both and evict
+  sooner. The lint cache keeps the dependencies'
   release builds and release checks beside their check builds, so a warm run compiles only the
   workspace's own crates in release.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
