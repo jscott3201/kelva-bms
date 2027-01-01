@@ -158,6 +158,23 @@ fn a_reading_that_is_no_number_leaves_the_setpoint_and_the_economizer_as_they_st
     assert!(control.economizer);
 }
 
+/// Unlike one that is no number, such a reading can be compared: it is past each end of the reset, and warmer or colder
+/// than any return air.
+#[test]
+fn a_reading_of_the_outdoor_air_without_an_end_counts_as_very_hot_or_very_cold() {
+    let mut by_hand = ByHand::new(tuning());
+    for (outdoor_air, setpoint, may_cool) in [
+        (f64::INFINITY, 10.0, false),
+        (f64::NEG_INFINITY, 20.0, true),
+        (f64::INFINITY, 10.0, false),
+    ] {
+        by_hand.state.outdoor_air = outdoor_air;
+        let control = by_hand.step();
+        assert_near(control.supply_air_setpoint, setpoint);
+        assert_eq!(control.economizer, may_cool, "{outdoor_air}");
+    }
+}
+
 /// Without a step before, outdoor air may cool as soon as it does not read warmer, however little colder it is.
 #[test]
 fn outdoor_air_that_reads_a_little_colder_may_cool_from_the_start() {
@@ -244,6 +261,33 @@ fn a_new_least_opening_moves_the_damper_no_further_than_it_has_to_and_no_valve()
             assert_near(now.outdoor_damper, stood.max(0.25));
             assert_near(now.heating_valve, before.heating_valve);
             assert_near(now.cooling_valve, before.cooling_valve);
+        }
+    }
+}
+
+/// A building that is occupied until midnight and starts the morning at once: the fan runs on, and the least opening goes
+/// from 0.25 to 0.
+#[test]
+fn a_least_opening_that_falls_while_the_fan_runs_leaves_an_open_damper_where_it_is() {
+    let mut tuning = by_error_alone();
+    tuning.hours.morning_start_ms = 0;
+    tuning.hours.occupied_until_ms = DAY_MS;
+    for (error, stood, expected) in [
+        // 0.25 + 0.75 x (0.5 - 0.1) / 0.8, and then 0.1 + 0.8 x 0.625
+        (5.0, 0.625, [0.6, 0.0, 0.625, 0.0]),
+        (9.0, 1.0, [0.9, 0.0, 1.0, 0.0]),
+        // In the lower idle band, and with a valve open, the output stays.
+        (0.5, 0.25, [0.05, 0.0, 0.0, 0.0]),
+        (-5.5, 0.25, [-0.55, 0.5, 0.0, 0.0]),
+        (15.5, 1.0, [1.55, 0.0, 1.0, 0.5]),
+    ] {
+        let mut by_hand = ByHand::new(tuning);
+        by_hand.state.supply_air = 15.0 + error;
+        by_hand.time_of_day_ms = DAY_MS - 1;
+        assert_near(by_hand.hour().commands.outdoor_damper, stood);
+        by_hand.time_of_day_ms = 0;
+        for _ in 0..2 {
+            assert_opened(&by_hand.step(), expected);
         }
     }
 }

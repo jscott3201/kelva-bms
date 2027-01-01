@@ -89,6 +89,7 @@ fn a_fan_that_reads_as_off_shuts_everything_in_the_same_step_and_leaves_nothing_
         let control = by_hand.step();
         assert!(control.fan, "the command stands");
         assert_eq!(control.setpoints, tuning().occupied);
+        assert_eq!(control.least_outdoor_air, 0.25, "it stands too");
         assert_at_rest(&control);
     }
     by_hand.state.fan = 1.0;
