@@ -310,7 +310,10 @@ both can stand together. The `kelva-safety-tests` skill ("How") says when a chan
   there were. nextest's own lines above call them failed (`SIGTERM`). A test that ended in the last tenth of a second
   counts as cut off too, because nextest's times are no more exact than that on a busy machine.
 - **On a shared machine** put `taskset -c 0-3` in front (Linux): the tests and the load then keep to four cores.
-- **Nothing of the load stays,** also when the command is killed. Only a build that was going ends by itself.
+- **A kill leaves nothing of the run,** also when SIGKILL hits the command or its whole process group: the load sees it,
+  stops nextest and ends. Three kills leave something, which then ends by itself. One during the build leaves the build.
+  One in the moment between the start of nextest and that of the load leaves nextest until its count or its time is
+  over. So does one that hits the load too, as `pkill -KILL -f repeat-tests` does.
 - **One at a time in a checkout:** nextest writes the report of every run to the same place.
 - **What a green run does not show:** anything about doctests, which nextest does not run, or about a slow disk.
 - **Every day** the job `repeat` does this for every test ("CI" below).

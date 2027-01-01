@@ -101,6 +101,8 @@ def busy(group: int, until: float) -> int:
     if child:
         return child
     try:
+        # Its own group, so that a kill or a hang-up of the command's group does not reach it, and it can still look.
+        os.setpgid(0, 0)
         for number in SIGNALS:
             signal.signal(number, signal.SIG_DFL)
         while time.monotonic() < until and os.getppid() == command:
@@ -456,7 +458,8 @@ def self_test() -> None:
             case: str,
             want: tuple[int, str],
             *arguments: str,
-            send: signal.Signals | None = None,
+            send: tuple[signal.Signals, ...] = (),
+            group: bool = False,
             matches: str = "matches",
             **plan: object,
         ) -> None:
@@ -472,12 +475,15 @@ def self_test() -> None:
             report.write_text(report_of(WHOLE, WHOLE).replace(BEGAN, began))
             command = [sys.executable, str(tree / "scripts" / Path(__file__).name), "all()", *arguments]
             pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
-            with subprocess.Popen(command, env=environment, **pipes) as process:
+            alone = 0 if group else -1
+            with subprocess.Popen(command, env=environment, process_group=alone, **pipes) as process:
                 running = time.monotonic() + 30
                 while send and not (programs / str(whole["hangs"])).exists() and time.monotonic() < running:
                     time.sleep(0.02)
-                if send:
-                    process.send_signal(send)
+                for before, number in enumerate(send):
+                    # Time enough to end at the one before.
+                    time.sleep(2 * before)
+                    (os.killpg if group else os.kill)(process.pid, number)
                 try:
                     out, errors = process.communicate(timeout=30)
                 except subprocess.TimeoutExpired:
@@ -522,10 +528,17 @@ def self_test() -> None:
         soon = ("--minutes", "0.5")
         for send in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             want = (1, f"FAIL: the command was stopped. {no}")
-            run(f"a_run_that_gets_{send.name}", want, *soon, send=send, **stopped)
-        run("a_build_that_is_stopped", (1, f"the command was stopped. {no}"), send=signal.SIGTERM, hangs="list")
+            run(f"a_run_that_gets_{send.name}", want, *soon, send=(send,), **stopped)
+        run("a_build_that_is_stopped", (1, f"the command was stopped. {no}"), send=(signal.SIGTERM,), hangs="list")
         # Nobody is left to say anything. That all of it ends is what `run` itself looks at.
-        run("a_command_that_is_killed", (-signal.SIGKILL, ""), *soon, send=signal.SIGKILL, **stopped)
+        killed = (-signal.SIGKILL, "")
+        run("a_command_that_is_killed", killed, *soon, send=(signal.SIGKILL,), **stopped)
+        run("a_group_that_is_killed", killed, *soon, send=(signal.SIGKILL,), group=True, **stopped)
+        # As `nohup` does it: the command goes on, and its load is still there to see the kill that comes later.
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        hang_up = (signal.SIGHUP, signal.SIGKILL)
+        run("a_hang_up_that_the_command_ignores", killed, *soon, send=hang_up, group=True, **stopped)
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
         wrong = ["--minutes=0", "--minutes=-1", "--minutes=nan", "--minutes=1441", "--minutes=soon", "--runs=0"]
         for argument in (*wrong, "--runs=-1", "--runs=1.5", "--runs=1000001", "--run=5", "a second filter"):
             run(f"the_argument_{argument}", (2, "usage: bash .agents/gate.sh repeat"), argument)
