@@ -74,6 +74,14 @@ impl TransportPort for Port {
         self.port.stop().await
     }
 
+    fn abort(&self) {
+        self.port.abort();
+    }
+
+    fn closed_on_purpose(&self) -> bool {
+        self.port.closed_on_purpose()
+    }
+
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
         if let Some((service, request)) = confirmed(Bytes::copy_from_slice(npdu)) {
             let exchange = &self.exchange;
@@ -166,4 +174,17 @@ async fn no_write_leaves_once_the_node_was_handed_the_answer_of_another_device()
             assert_eq!(run.await.unwrap(), 0);
         }
     }
+}
+
+/// The driver's client asks it when nothing more comes through.
+#[tokio::test]
+async fn a_port_that_was_stopped_says_so() {
+    let mut port = Port {
+        port: InMemoryLink::new().node_port(),
+        exchange: Arc::default(),
+    };
+    let _received = port.start().await.unwrap();
+    assert!(!port.closed_on_purpose());
+    port.stop().await.unwrap();
+    assert!(port.closed_on_purpose());
 }

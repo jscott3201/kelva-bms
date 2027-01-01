@@ -71,6 +71,12 @@ async fn a_first_start_publishes_the_whole_site_as_the_node_file_and_the_same_fi
     assert_eq!(build.pins["engine"], pin.trim());
     let library = open_control_library::LIBRARY_COMMIT.map(str::to_owned);
     assert_eq!(build.pins.get("library"), library.as_ref());
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
+    let manifest = std::fs::read_to_string(manifest).unwrap();
+    let mut entries = manifest.lines();
+    let stack = entries.find(|line| line.starts_with("bacnet-client = "));
+    let commit = format!("rev = \"{}\"", build.pins["bacnet"]);
+    assert!(stack.unwrap().contains(&commit), "{commit}");
 
     let by = "SELECT kind || ' ' || iif(instr(body, ?1), 'with the digest', '') FROM base_journal";
     let by = by.replace("?1", &format!("'{}'", first.file()));

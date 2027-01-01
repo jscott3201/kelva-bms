@@ -19,7 +19,8 @@ Haystack lane). If a rule here disagrees with the note, the note wins, within th
   The plant uses addition, subtraction, multiplication and division only. Its crate is `no_std` without a
   dependency, so a maths function, a square root or a read of a clock does not compile there. `min`, `max`,
   `clamp` and the `algebraic_` operations do compile and are not used: a limit is a comparison, and a test
-  holds both. The determinism test compares with a digest kept in the repository.
+  holds both. It also refuses code from outside `src/` and code of one kind of build. The determinism tests
+  compare with two digests kept in the repository, one of the physics and one of the loops.
 - A fault comes from a fault script that names faults and simulated times, never a rule or an expected
   result. On the gate plant it is applied through the override inputs, a sensor's too. A reading
   that drops out is missing in the plant as well; only a wholly silent device is the

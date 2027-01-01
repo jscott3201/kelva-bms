@@ -12,10 +12,10 @@ pub const FAN_MOST_S: f64 = 20.0;
 pub(crate) const MOST: f64 = 1e9;
 
 /// The range of what a balance divides by, or what makes no sense at 0.
-const ABOVE_ZERO: (f64, f64) = (1e-9, MOST);
+pub(crate) const ABOVE_ZERO: (f64, f64) = (1e-9, MOST);
 
 /// The range of what may be 0.
-const FROM_ZERO: (f64, f64) = (0.0, MOST);
+pub(crate) const FROM_ZERO: (f64, f64) = (0.0, MOST);
 
 /// The numbers that the plant is built from.
 ///

@@ -94,9 +94,10 @@ pub trait ReadHalf: Send + Sync {
         cause: Cause,
     ) -> Pending<'_, Result<Vec<FoundDevice>, CallError>>;
 
-    /// Lists what one device offers, with each problem beside the thing it concerns. A device that
-    /// falls silent on the way, and a list that takes too long, leave what was read before and the
-    /// reason. Which device answers is asked once, at the beginning.
+    /// Lists what one device offers, with each problem beside the thing it concerns. Once the list of its
+    /// objects is read, a device that falls silent, a link that ends, and a reading that takes too long, leave
+    /// what was read before and the reason. Before that, the call fails. Which device answers is asked once, at
+    /// the beginning.
     ///
     /// It is read in parts, and an order to write goes between two of them.
     fn inventory(
