@@ -98,6 +98,16 @@ pub fn assert_finite(state: &State) {
     assert!(!words.any(|word| word == "NaN" || word == "inf"), "{text}");
 }
 
+/// Looks at every value of the list for the loops. That takes each struct apart, so it forgets none.
+#[track_caller]
+pub fn assert_loops_finite(readings: &Readings, control: &Control) {
+    let values = values_of_loops(readings, control);
+    assert!(
+        values.iter().all(|value| value.is_finite()),
+        "{readings:?} {control:?}"
+    );
+}
+
 /// FNV-1a with 64 bits over the values as little-endian bytes.
 ///
 /// Each byte changes the fold in a way that can be undone. So two runs that differ in one byte never end alike, and

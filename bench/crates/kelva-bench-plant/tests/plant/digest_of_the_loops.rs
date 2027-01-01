@@ -1,13 +1,12 @@
 //! The same bytes of the loops in every run and on every kind of machine: a run against a digest of its own.
 
 use kelva_bench_plant::{
-    Control, DAY_MS, Hours, Loops, Moment, NoiseSizes, Pi, Plant, ResetEnd, Setpoints, Tuning,
-    ZoneControl,
+    DAY_MS, Hours, Loops, Moment, NoiseSizes, Pi, Plant, ResetEnd, Setpoints, Tuning, ZoneControl,
 };
 
 use crate::digest::run_of_the_digest;
 use crate::made_up::{HOUR_MS, water};
-use crate::readable::{Fold, values_of_loops};
+use crate::readable::{Fold, assert_finite, assert_loops_finite, values_of_loops};
 
 /// 30 hours from 18:00 on, so over midnight.
 const UNTIL_MS: u64 = DAY_MS + 6 * HOUR_MS;
@@ -55,8 +54,8 @@ fn tuning_of_the_digest() -> Tuning {
     }
 }
 
-/// The run in calls that lie `every_ms` apart. `each` sees what the loops give in each step.
-fn digest_of(every_ms: u64, seed: u64, mut each: impl FnMut(&Moment<'_>, &Control)) -> Fold {
+/// The run in calls that lie `every_ms` apart. `each` sees the loops in each step, after they gave its commands.
+fn digest_of(every_ms: u64, seed: u64, mut each: impl FnMut(Moment<'_>, &Loops)) -> Fold {
     let (mut plant, mut fold): (Plant, _) = (run_of_the_digest(), Fold::START);
     let mut loops = Loops::new(tuning_of_the_digest(), seed, &plant).unwrap();
     fold.take_all(values_of_loops(
@@ -71,7 +70,7 @@ fn digest_of(every_ms: u64, seed: u64, mut each: impl FnMut(&Moment<'_>, &Contro
                 let input = loops.input(moment);
                 fold.take(moment.state);
                 fold.take_all(values_of_loops(&loops.readings(moment), loops.control()));
-                each(&moment, loops.control());
+                each(moment, &loops);
                 input
             })
             .unwrap();
@@ -110,7 +109,10 @@ fn the_loops_give_the_same_bytes_however_the_calls_are_spaced_and_others_with_an
 fn the_run_of_the_loops_takes_every_branch_with_every_value_finite() {
     let mut seen = [0_u32; 16];
     let mut economizer = None;
-    digest_of(DAY_MS, SEED, |moment, control| {
+    digest_of(DAY_MS, SEED, |moment, loops| {
+        let control = loops.control();
+        assert_finite(moment.state);
+        assert_loops_finite(&loops.readings(moment), control);
         let commands = &control.commands;
         let of = |any: fn(&ZoneControl) -> bool| control.zones.iter().any(any);
         let least = 0.21;

@@ -18,8 +18,10 @@ fn made(day_type: DayType) -> (Plant, Loops) {
     (plant, loops)
 }
 
+/// The boxes are left out of the second part: after a cold night their reheat valves are commanded open at once, and
+/// after a warm one their dampers.
 #[test]
-fn nothing_jumps_in_the_first_step_nor_in_the_first_of_the_fan() {
+fn the_first_step_moves_nothing_and_the_first_with_the_fan_proven_no_valve_of_the_air_handler() {
     for day_type in DayType::ALL {
         let (mut plant, mut loops) = made(day_type);
         let (before, start) = (*loops.control(), *plant.state());
@@ -36,7 +38,7 @@ fn nothing_jumps_in_the_first_step_nor_in_the_first_of_the_fan() {
         for (zone, began) in plant.state().zones.iter().zip(start.zones) {
             assert!((zone.temperature - began.temperature).abs() < 0.01);
         }
-        // The first step in which the loops run: the supply air loop begins near 0, with both valves shut.
+        // The first step in which the fan reads as running: the supply air loop begins near 0.
         while loops.control().supply_air.output == 0.0 {
             let until_ms = (plant.moment().step + 1) * STEP_MS;
             assert!(until_ms < 4 * HOUR_MS);

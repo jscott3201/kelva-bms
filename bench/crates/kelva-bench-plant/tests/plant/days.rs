@@ -5,6 +5,7 @@ use kelva_bench_plant::{
 };
 
 use crate::made_up::QUIET;
+use crate::readable::assert_loops_finite;
 
 const SEED: u64 = 1;
 
@@ -88,6 +89,7 @@ fn three_days(day_type: DayType, tuning: Tuning, seed: u64) -> Vec<Record> {
             .advance_to(day * DAY_MS, |moment| {
                 let before = *loops.control();
                 let input = loops.input(moment);
+                assert_loops_finite(&loops.readings(moment), loops.control());
                 record.take(moment.state, &tuning, &before, loops.control());
                 let hours = tuning.hours;
                 if (hours.occupied_from_ms..hours.occupied_until_ms)
