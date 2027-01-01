@@ -7,7 +7,7 @@ use kelva_bench_plant::{
 use proptest::collection::vec;
 use proptest::prelude::*;
 
-use crate::made_up::{self, HOUR_MS, start, steady_day};
+use crate::made_up::{self, ByHand, HOUR_MS, assert_near, start, steady_day};
 use crate::readable::values_of_loops;
 
 fn made(day_type: DayType) -> (Plant, Loops) {
@@ -51,6 +51,58 @@ fn nothing_jumps_in_the_first_step_nor_in_the_first_of_the_fan() {
         } = loops.control().commands;
         assert_eq!((heating_valve, cooling_valve), (0.0, 0.0), "{day_type:?}");
     }
+}
+
+/// With a noise that is far larger than that of a sensor, and true values that stay as they are.
+#[test]
+fn the_loops_act_on_what_the_sensors_read_and_not_on_what_is_true() {
+    let noise = NoiseSizes {
+        air: 3.0,
+        zone: 2.0,
+        airflow: 40.0,
+    };
+    let quiet = made_up::tuning();
+    let mut may_cool = [0; 2];
+    for step in 0..500 {
+        let mut by_hand = ByHand::at(Tuning { noise, ..quiet }, step);
+        // So that the noise makes each loop act, and the economizer change over.
+        by_hand.state.return_air = by_hand.state.outdoor_air;
+        for (zone, temperature) in by_hand
+            .state
+            .zones
+            .iter_mut()
+            .zip([20.0, 25.0, 20.0, 25.0, 20.0])
+        {
+            zone.temperature = temperature;
+        }
+        let read = by_hand.loops.readings(by_hand.moment());
+        let control = by_hand.step();
+        assert_eq!(control.economizer, read.outdoor_air <= read.return_air);
+        may_cool[usize::from(control.economizer)] += 1;
+        // 20 °C at 0 °C outdoors and 10 °C at 20 °C.
+        let setpoint = (20.0 - read.outdoor_air / 2.0).clamp(10.0, 20.0);
+        assert_near(control.supply_air_setpoint, setpoint);
+        let most = if control.economizer { 2.0 } else { 1.0 };
+        let output = 0.11 * (read.supply_air - setpoint);
+        assert_near(control.supply_air.output, output.clamp(-1.0, most));
+        for ((zone, read), of) in control
+            .zones
+            .iter()
+            .zip(read.zones)
+            .zip(made_up::params().zones)
+        {
+            let (too_cold, too_warm) = (20.0 - read.temperature, read.temperature - 25.0);
+            assert_near(zone.heating.output, (0.2625 * too_cold).clamp(0.0, 1.0));
+            assert_near(zone.cooling.output, (0.55 * too_warm).clamp(0.0, 1.0));
+            let opening = zone.airflow_setpoint / of.design_airflow;
+            let missing = opening - read.airflow / of.design_airflow;
+            assert_near(
+                zone.flow.output,
+                (0.6 * missing).clamp(-opening, 1.0 - opening),
+            );
+        }
+    }
+    assert!(may_cool.iter().all(|&steps| steps > 100), "{may_cool:?}");
 }
 
 /// A caller that spoils a command in some steps is refused and asks again, over two hours of a winter morning.

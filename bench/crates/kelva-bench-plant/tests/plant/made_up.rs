@@ -156,6 +156,11 @@ impl ByHand {
     /// Noon, the fan at full speed, and nothing to do for any loop: the outdoor air has 10 °C, the supply air its
     /// setpoint of 15 °C, the return air and the zones 22 °C, and each box its least airflow, a fifth of its design.
     pub fn new(tuning: Tuning) -> Self {
+        Self::at(tuning, 0)
+    }
+
+    /// The same, from a step with another number on, so with other noise.
+    pub fn at(tuning: Tuning, step: u64) -> Self {
         let mut start = start();
         start.fan = 1.0;
         let plant = Plant::new(params(), steady_day(10.0, 0.0), start).unwrap();
@@ -168,7 +173,16 @@ impl ByHand {
             loops: Loops::new(tuning, 0, &plant).unwrap(),
             state,
             time_of_day_ms: 12 * HOUR_MS,
-            step: 0,
+            step,
+        }
+    }
+
+    /// What the next step is asked for with.
+    pub fn moment(&self) -> Moment<'_> {
+        Moment {
+            state: &self.state,
+            step: self.step,
+            time_of_day_ms: self.time_of_day_ms,
         }
     }
 
