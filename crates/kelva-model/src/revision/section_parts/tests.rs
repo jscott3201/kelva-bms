@@ -300,7 +300,7 @@ fn a_list_has_each_part_once_and_none_of_nothing() {
 #[test]
 fn a_list_takes_every_part_there_is_and_not_one_row_more() {
     let digest: Digest = FAN.parse().unwrap();
-    let rows = || names().into_iter().cycle().map(|name| (name, digest));
+    let rows = || names().repeat(2).into_iter().map(|name| (name, digest));
     let all = PartList::of_rows(rows().take(MOST_PARTS)).unwrap();
     assert_eq!(all.digests().len(), 1025);
     let text = all.text();
