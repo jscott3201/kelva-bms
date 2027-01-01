@@ -216,6 +216,7 @@ impl Tuning {
             in_range(gain, None, pi.gain, ABOVE_ZERO)?;
             in_range(integral, None, pi.integral_s, ABOVE_ZERO)?;
         }
+        opening("idle band", None, self.idle_band)?;
         opening(
             "least opening for outdoor air",
             None,

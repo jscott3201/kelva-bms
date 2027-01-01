@@ -1,6 +1,6 @@
 //! The list of what can be read, and its bytes.
 
-use kelva_bench_plant::{Coil, Limit, State};
+use kelva_bench_plant::{Coil, Control, Limit, LoopState, Readings, State, ZoneControl};
 
 /// Every value that the physics alone makes readable, in the order in which the digest of `digest.rs` takes them.
 /// What is no number is one here: the status as 0 or 1, a limit as 0, 1 or 2.
@@ -40,6 +40,55 @@ pub fn values(state: &State) -> Vec<f64> {
     values
 }
 
+/// Everything that the loops read, give and keep, in the order in which the digest of `digest_of_the_loops.rs` takes
+/// it. Each struct is taken apart without a rest, so a value that comes later cannot be forgotten here.
+pub fn values_of_loops(readings: &Readings, control: &Control) -> Vec<f64> {
+    let on = |it: bool| f64::from(u8::from(it));
+    let of_loop = |LoopState { output, integral }: LoopState| [output, integral];
+    let Readings {
+        outdoor_air,
+        return_air,
+        mixed_air,
+        supply_air,
+        fan_status,
+        zones,
+    } = *readings;
+    let air = [outdoor_air, return_air, mixed_air, supply_air];
+    let mut values = Vec::from(air);
+    values.push(on(fan_status));
+    values.extend(zones.map(|zone| zone.temperature));
+    values.extend(zones.map(|zone| zone.airflow));
+    values.extend(zones.map(|zone| zone.discharge_air));
+
+    let Control {
+        fan,
+        commands,
+        setpoints,
+        supply_air_setpoint,
+        economizer,
+        supply_air,
+        zones,
+    } = *control;
+    values.extend([on(fan), on(economizer), supply_air_setpoint]);
+    values.extend([setpoints.heating, setpoints.cooling]);
+    values.extend([commands.outdoor_damper, commands.heating_valve]);
+    values.push(commands.cooling_valve);
+    values.extend(commands.box_dampers);
+    values.extend(commands.reheat_valves);
+    values.extend(of_loop(supply_air));
+    for zone in zones {
+        let ZoneControl {
+            heating,
+            cooling,
+            airflow_setpoint,
+            flow,
+        } = zone;
+        values.extend([heating, cooling, flow].into_iter().flat_map(of_loop));
+        values.push(airflow_setpoint);
+    }
+    values
+}
+
 /// Looks at every number of the state in its `Debug` text and not in the list above, so a value that a later change
 /// makes readable is looked at without being added anywhere.
 #[track_caller]
@@ -60,7 +109,11 @@ impl Fold {
     pub const START: Self = Self(0xcbf2_9ce4_8422_2325);
 
     pub fn take(&mut self, state: &State) {
-        for byte in values(state).into_iter().flat_map(f64::to_le_bytes) {
+        self.take_all(values(state));
+    }
+
+    pub fn take_all(&mut self, values: Vec<f64>) {
+        for byte in values.into_iter().flat_map(f64::to_le_bytes) {
             self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
         }
     }

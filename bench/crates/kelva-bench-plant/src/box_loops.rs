@@ -14,28 +14,26 @@ pub struct ZoneControl {
     pub airflow_setpoint: f64,
     /// The flow loop: how far the damper is commanded past the opening that belongs to the setpoint.
     pub flow: LoopState,
-    /// The command of the damper of the box.
-    pub damper: f64,
 }
 
 impl ZoneControl {
-    /// Nothing runs: no air is asked for, and the damper and the reheat valve are shut.
+    /// Nothing runs, and no air is asked for.
     pub(crate) const AT_REST: Self = Self {
         heating: LoopState::AT_REST,
         cooling: LoopState::AT_REST,
         airflow_setpoint: 0.0,
         flow: LoopState::AT_REST,
-        damper: 0.0,
     };
 
-    /// A step of the zone loops, then the airflow setpoint, then the flow loop. `design_airflow` is that of the box.
+    /// A step of the zone loops, then the airflow setpoint, then the flow loop, and the command of the damper that comes
+    /// out. `design_airflow` is that of the box.
     pub(crate) fn after(
         &self,
         tuning: &Tuning,
         setpoints: &Setpoints,
         readings: &ZoneReadings,
         design_airflow: f64,
-    ) -> Self {
+    ) -> (Self, f64) {
         let too_cold = setpoints.heating - readings.temperature;
         let too_warm = readings.temperature - setpoints.cooling;
         let (heating, cooling) = (
@@ -63,12 +61,12 @@ impl ZoneControl {
         let flow = tuning
             .flow
             .step(self.flow.integral, too_little, (-opening, 1.0 - opening));
-        Self {
+        let stands = Self {
             heating,
             cooling,
             airflow_setpoint: opening * design_airflow,
             flow,
-            damper: within(opening + flow.output, (0.0, 1.0)),
-        }
+        };
+        (stands, within(opening + flow.output, (0.0, 1.0)))
     }
 }

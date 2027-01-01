@@ -1,6 +1,6 @@
 [package]
 name = "kelva-bench-plant"
-description = "The gate plant of the bench: one air handler and five VAV boxes, as physics on simulated time."
+description = "The gate plant of the bench: one air handler and five VAV boxes as physics on simulated time, with their loops."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

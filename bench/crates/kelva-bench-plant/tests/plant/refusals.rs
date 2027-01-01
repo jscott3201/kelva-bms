@@ -8,13 +8,13 @@ use kelva_bench_plant::{
 use crate::made_up::{WATER, params, run, start, steady_day, water};
 
 /// A number that the plant is given, by the name that a refusal has for it, with the least and the most that it may be.
-type Number<'a> = (&'static str, Option<usize>, &'a mut f64, (f64, f64));
+pub type Number<'a> = (&'static str, Option<usize>, &'a mut f64, (f64, f64));
 
-const PART: (f64, f64) = (0.0, 1.0);
-const FROM_ZERO: (f64, f64) = (0.0, 1e9);
+pub const PART: (f64, f64) = (0.0, 1.0);
+pub const FROM_ZERO: (f64, f64) = (0.0, 1e9);
 /// What a balance divides by may not be 0.
-const ABOVE_ZERO: (f64, f64) = (1e-9, 1e9);
-const TEMPERATURE: (f64, f64) = (-273.15, 1_000.0);
+pub const ABOVE_ZERO: (f64, f64) = (1e-9, 1e9);
+pub const TEMPERATURE: (f64, f64) = (-273.15, 1_000.0);
 
 // Each of these takes its struct apart without a rest, so a number that comes later cannot be forgotten here.
 
@@ -115,7 +115,7 @@ fn of_openings(openings: &mut Openings) -> Vec<Number<'_>> {
     all
 }
 
-fn of_water(water: &mut Water) -> Vec<Number<'_>> {
+pub fn of_water(water: &mut Water) -> Vec<Number<'_>> {
     let Water { hot, chilled } = water;
     vec![
         ("hot water", None, hot, TEMPERATURE),
@@ -139,7 +139,7 @@ fn of_start(start: &mut Start) -> Vec<Number<'_>> {
 }
 
 /// Sets each number of `good` by itself to what it may not be, and to both ends of what it may be.
-fn each_number<T: Copy>(
+pub fn each_number<T: Copy>(
     good: T,
     numbers: fn(&mut T) -> Vec<Number<'_>>,
     refused: impl Fn(T) -> Option<OutOfRange>,

@@ -174,11 +174,11 @@ impl Control {
                 outdoor_damper: least + opened.outdoor_air * (1.0 - least),
                 heating_valve: opened.heating,
                 cooling_valve: opened.cooling,
-                box_dampers: zones.map(|zone| zone.damper),
-                reheat_valves: zones.map(|zone| zone.heating.output),
+                box_dampers: zones.map(|(_, damper)| damper),
+                reheat_valves: zones.map(|(zone, _)| zone.heating.output),
             },
             supply_air,
-            zones,
+            zones: zones.map(|(zone, _)| zone),
             ..at_rest
         }
     }
