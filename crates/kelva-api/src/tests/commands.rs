@@ -1,6 +1,7 @@
 //! One write for a person, through the API, the command path, the ledger and the driver to a simulated device.
 
 mod bodies;
+mod killing;
 mod letting_go;
 mod refusals;
 mod repeats;

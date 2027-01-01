@@ -587,7 +587,8 @@ pub struct Node {
     halt: Arc<Mutex<Option<Halt>>>,
     path: JoinHandle<()>,
     driver: DriverTask,
-    is_dead: Arc<AtomicBool>,
+    /// Shared with the cable of this node.
+    pub is_dead: Arc<AtomicBool>,
     store: Closing,
 }
 

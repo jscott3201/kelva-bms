@@ -9,7 +9,10 @@
 
 use std::cell::Cell;
 use std::fmt;
+use std::future::{poll_fn, ready};
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::task::{Context, Poll};
 use std::thread;
 use std::time::Duration;
 
@@ -18,9 +21,9 @@ use tokio::task::yield_now;
 use super::wait::Wait;
 use super::{Shared, Store};
 
-/// How long a store may take to close. It is more than the three seconds after which one that closes lets a checkpoint go on
-/// by itself.
-pub const CLOSES_WITHIN: Duration = Duration::from_secs(10);
+/// How long a node that was killed may take to let go of its store, with all that a test waits for before. It is more than the
+/// three seconds after which a store that closes lets a checkpoint go on by itself.
+const CLOSES_WITHIN: Duration = Duration::from_secs(10);
 
 /// A place in each change of a [service](super::ServiceWriter), one in its start and one in its look for the files, on the
 /// thread of that service, and one in every reading.
@@ -113,7 +116,8 @@ impl Store {
 /// [checkpoint](super::Checkpoints) have let go of it. Nothing of the node that had it can change a file of the store after
 /// that, and the next node opens one of its own. This does not keep it open.
 ///
-/// A connection that [only reads](super::open_to_read) is not counted. It changes no file, also not when it closes.
+/// A connection that [only reads](super::open_to_read) is not counted. It changes no file when it closes. One that opens after
+/// the store has closed makes the log and its index beside the file.
 #[derive(Clone, Debug)]
 pub struct Closing {
     store: Weak<Shared>,
@@ -130,21 +134,54 @@ impl Closing {
     ///
     /// When the store is still open then. Something of the node goes on, or the test itself has a handle of the store.
     pub async fn wait(&self) {
-        self.wait_for(CLOSES_WITHIN).await;
+        self.wait_after("nothing", ready(())).await;
     }
 
-    pub(super) async fn wait_for(&self, limit: Duration) {
+    /// Waits until `ends` is over, which is the end of another part of the node, and then as [`wait`](Self::wait) does. Both
+    /// have the ten seconds together.
+    ///
+    /// # Panics
+    ///
+    /// As `wait` does, and when `ends` is not over then. The message says that `who` still runs.
+    pub async fn wait_after(&self, who: &str, ends: impl Future<Output = ()>) {
+        self.wait_for(CLOSES_WITHIN, who, ends).await;
+    }
+
+    pub(super) async fn wait_for(
+        &self,
+        limit: Duration,
+        who: &str,
+        ends: impl Future<Output = ()>,
+    ) {
         let wait = Wait::of(limit);
-        while self.is_open.strong_count() > 0 {
+        let mut ends = pin!(ends);
+        let has_ended = |context: &mut Context<'_>| ends.as_mut().poll(context).is_ready();
+        until(&wait, has_ended, || {
+            format!("{who} still runs after {limit:?}")
+        })
+        .await;
+        let is_closed = |_: &mut Context<'_>| self.is_open.strong_count() == 0;
+        until(&wait, is_closed, || {
             let holders = self.store.strong_count();
-            assert!(
-                !wait.left().is_zero(),
+            format!(
                 "the store is still open after {limit:?}. Handles and writers that have it: {holders}. With none it is the \
                  store's own connection or the thread of the checkpoint."
-            );
-            // A thread of the node needs the time, and a task of it the runtime.
-            thread::sleep(Duration::from_millis(1));
-            yield_now().await;
-        }
+            )
+        })
+        .await;
+    }
+}
+
+/// Lets the threads and the tasks of a node go on until `is_over`, and fails with what `says` when nothing is left of `wait`.
+async fn until(
+    wait: &Wait,
+    mut is_over: impl FnMut(&mut Context<'_>) -> bool,
+    says: impl Fn() -> String,
+) {
+    while !poll_fn(|context| Poll::Ready(is_over(context))).await {
+        assert!(!wait.left().is_zero(), "{}", says());
+        // A thread of the node needs the time, and a task of it the runtime.
+        thread::sleep(Duration::from_millis(1));
+        yield_now().await;
     }
 }

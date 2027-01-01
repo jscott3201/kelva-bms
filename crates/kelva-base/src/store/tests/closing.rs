@@ -1,7 +1,7 @@
 //! When a store counts as closed, for a test that takes the power from the node which has it.
 
 use std::any::Any;
-use std::future::pending;
+use std::future::{pending, ready};
 
 use tokio::time::{Instant, sleep};
 
@@ -12,8 +12,17 @@ use super::*;
 
 /// What the wait says when the store is still open after a [`SHORT`] time. `None` when it is closed by then.
 async fn says(closing: &Closing) -> Option<String> {
+    says_after(closing, ready(())).await
+}
+
+/// The same when something else ends before, and both have that time together.
+async fn says_after(
+    closing: &Closing,
+    ends: impl Future<Output = ()> + Send + 'static,
+) -> Option<String> {
     let closing = closing.clone();
-    let waited = tokio::spawn(async move { closing.wait_for(SHORT).await }).await;
+    let waits = async move { closing.wait_for(SHORT, "the other part", ends).await };
+    let waited = tokio::spawn(waits).await;
     let failed = waited.err()?.into_panic();
     Some(*failed.downcast().unwrap())
 }
@@ -77,6 +86,29 @@ async fn a_checkpoint_that_was_let_go_keeps_the_store_open_until_it_is_over() {
     let told = says(&closing).await.unwrap();
     assert!(told.contains("that have it: 0. "), "{told}");
     drop(goes);
+    closing.wait().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_store_has_only_the_time_that_is_left_when_the_other_part_has_ended() {
+    let folder = Folder::new();
+    let store = Store::open(&folder.file()).unwrap();
+    let closing = store.closing();
+    let told = says_after(&closing, pending()).await.unwrap();
+    assert!(
+        told.contains("the other part still runs after 50ms"),
+        "{told}"
+    );
+    // The store closes as soon as anybody waits for it, and by then no time is left.
+    let ends_late = async move {
+        tokio::spawn(async move { drop(store) });
+        thread::sleep(SHORT);
+    };
+    let told = says_after(&closing, ends_late).await.unwrap();
+    assert!(
+        told.contains("the store is still open after 50ms"),
+        "{told}"
+    );
     closing.wait().await;
 }
 

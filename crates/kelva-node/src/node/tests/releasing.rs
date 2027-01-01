@@ -1,21 +1,21 @@
 //! What becomes of the claims when the node stops, and when it starts again.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use kelva_base::id::PointId;
-use kelva_base::store::faults::CLOSES_WITHIN;
 use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::Point as Simulated;
 use kelva_drivers::bacnet::start_on;
 use kelva_points::command::{
-    Answer, AskedEnd, ClaimState, Level, PersonName, RequestKey, WriteRequest, Writer,
+    Answer, AskedEnd, ClaimState, Level, PersonName, ReleaseRequest, RequestKey, WriteRequest,
+    Writer,
 };
 use kelva_points::point::{PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
-use tokio::task::yield_now;
 use tokio::time::{Instant, sleep};
 
 use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, setpoint, until};
@@ -28,26 +28,14 @@ impl Running {
     /// Takes the power from the node, and waits until its driver has ended and nothing of it has the store open any more. A
     /// test that has a handle of its own on a part of this node lets go of it before.
     pub async fn crash(mut self) {
-        // A node that has stopped has none, and no power can be taken from it.
+        // A node that has stopped has neither, and no power can be taken from it.
         let store = self.node.parts.store.as_ref().unwrap().closing();
-        let driver = self.node.parts.driver.take();
-        // First what asks for writes, so that no order follows while the driver ends.
+        let driver = self.node.parts.driver.take().unwrap().task;
+        // First what asks for writes, so that no order follows while the driver ends. An order that is under way has a task of
+        // its own, which the driver ends and not who asked for it.
         drop(self.node);
-        if let Some(driver) = driver {
-            // An order to write runs in a task of its own. It ends with the driver, and not with who asked for it.
-            let ends = tokio::spawn(driver.task.stop());
-            let since = std::time::Instant::now();
-            while !ends.is_finished() {
-                let waited = since.elapsed();
-                assert!(
-                    waited < CLOSES_WITHIN,
-                    "the driver still runs after {CLOSES_WITHIN:?}"
-                );
-                thread::sleep(SECOND / 1000);
-                yield_now().await;
-            }
-        }
-        store.wait().await;
+        store.wait_after("the driver", driver.stop()).await;
+        // A frame that waits in the link can still leave after the driver has ended (AIO-1413).
         sleep(SECOND).await;
     }
 
@@ -235,25 +223,72 @@ async fn a_killed_node_sends_nothing_more() {
     assert_eq!(sent(), before);
 }
 
-/// On several threads a task that was cut off goes on to its next wait, and it may send until then.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_kill_waits_for_a_driver_that_takes_its_time_to_end() {
-    let (building, mut node) = Building::with_node().await;
-    let steps = Arc::new(AtomicUsize::new(0));
-    let (link, step) = (building.link.clone(), Arc::clone(&steps));
-    let opens_slowly = move || {
-        step.store(1, Ordering::SeqCst);
-        thread::sleep(2 * SECOND);
-        step.store(2, Ordering::SeqCst);
+/// The read of a release is on its way when the power goes. A driver that went on would empty the slot after its answer.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_is_killed_in_the_middle_of_a_release_never_finishes_it() {
+    let (building, node) = Building::with_node().await;
+    let claim = node.turn_on_the_fan().await.parse().unwrap();
+    building.device.answer_after(SECOND / 2);
+    let sent = || building.link.sent_by_node().len();
+    let before = sent();
+    let commands = &node.node.parts.authority.as_ref().unwrap().commands;
+    drop(commands.release(ReleaseRequest {
+        claim,
+        by: Writer::PersonAsNamed(PersonName::new("Grace").unwrap()),
+        reason: None,
+    }));
+    until("the release asks the device", || sent() > before).await;
+    node.crash().await;
+    let before = sent();
+    sleep(600 * SECOND).await;
+    assert_eq!((sent(), building.slot(FAN).await), (before, Some(ON)));
+}
+
+/// Gives the node a driver that has its link when `opens` is over, and waits until that has begun. It blocks a thread, and a
+/// task that was cut off goes on to its next wait.
+fn have_a_driver_open(
+    building: &Building,
+    node: &mut Running,
+    opens: impl Fn() + Send + Sync + 'static,
+) {
+    let (begins, has_begun) = channel();
+    let link = building.link.clone();
+    let connect = move || {
+        begins.send(()).unwrap();
+        opens();
         Ok(link.node_port())
     };
     let settings = building.configuration().site().network().clone();
     let (clock, heartbeat) = (building.clock.clock(), Heartbeat::default());
-    let slow = start_on(settings, clock, heartbeat, opens_slowly).unwrap();
-    node.node.parts.driver.as_mut().unwrap().task = slow.task;
-    until("it opens its link", || steps.load(Ordering::SeqCst) == 1).await;
+    let driver = start_on(settings, clock, heartbeat, connect).unwrap();
+    node.node.parts.driver.as_mut().unwrap().task = driver.task;
+    has_begun.recv().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_kill_waits_for_a_driver_that_takes_its_time_to_end() {
+    let (building, mut node) = Building::with_node().await;
+    let has_ended = Arc::new(AtomicBool::new(false));
+    let ends = Arc::clone(&has_ended);
+    have_a_driver_open(&building, &mut node, move || {
+        thread::sleep(2 * SECOND);
+        ends.store(true, Ordering::SeqCst);
+    });
     node.crash().await;
-    assert_eq!(steps.load(Ordering::SeqCst), 2);
+    assert!(has_ended.load(Ordering::SeqCst));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[should_panic(expected = "the driver still runs after 10s")]
+async fn a_kill_fails_the_test_when_the_driver_of_the_node_does_not_end() {
+    let (building, mut node) = Building::with_node().await;
+    // The thread is let go when this test is over, however it ends.
+    let (_lets_go, held) = channel::<()>();
+    let held = Mutex::new(held);
+    have_a_driver_open(&building, &mut node, move || {
+        let _ = held.lock().unwrap().recv();
+    });
+    node.crash().await;
 }
 
 /// A test that went on would have the killed node beside the next one.

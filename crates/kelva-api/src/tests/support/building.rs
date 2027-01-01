@@ -163,18 +163,23 @@ impl Building {
         self.start_on(settings, &objects).await
     }
 
-    /// Starts a node that has the points with the numbers from 1 on at these `objects`.
-    pub async fn start_on(&self, settings: CommandSettings, objects: &[Simulated]) -> Node {
-        let device = DeviceId::mint(UNIX_EPOCH, [1; 10]).unwrap();
-        let network = NetworkSettings {
+    /// What the driver of a node is started with.
+    pub fn network(&self) -> NetworkSettings {
+        NetworkSettings {
             network: NetworkId::mint(UNIX_EPOCH, [1; 10]).unwrap(),
             device: DeviceSettings {
-                id: device,
+                id: DeviceId::mint(UNIX_EPOCH, [1; 10]).unwrap(),
                 instance: DEVICE,
                 address: StationAddress::Ip(self.link.device_address()),
             },
             limits: self.driver,
-        };
+        }
+    }
+
+    /// Starts a node that has the points with the numbers from 1 on at these `objects`.
+    pub async fn start_on(&self, settings: CommandSettings, objects: &[Simulated]) -> Node {
+        let network = self.network();
+        let device = network.device.id;
         let link = self.link.clone();
         let driver = start_on(
             network,
@@ -367,16 +372,17 @@ pub struct Node {
     state: Box<dyn Fn(Commands, CommandCount) -> State>,
     path: AbortHandle,
     is_hanging: Arc<AtomicBool>,
-    driver: Option<DriverTask>,
+    pub driver: Option<DriverTask>,
     store: Closing,
 }
 
 impl Node {
-    /// Serves anew with other bounds and a count that begins. What was served before goes on.
+    /// Serves anew with other bounds and a count that begins. What was served before goes on, without any news for its streams.
     pub fn serve_with(&mut self, limits: Limits, commands_per_minute: u32) {
         self.command_count = CommandCount::new(NonZeroU32::new(commands_per_minute).unwrap());
         let commands = Commands::clone(&self.commands);
         let state = (self.state)(commands, self.command_count.clone());
+        self.api.kill_the_desk();
         self.api = Api::of(state, limits);
     }
 
@@ -384,6 +390,7 @@ impl Node {
     pub fn serve_for(&mut self, fence: &Fence) {
         let commands = self.commands.for_part(fence.pass()).unwrap();
         let state = (self.state)(commands, self.command_count.clone());
+        self.api.kill_the_desk();
         self.api = Api::of(state, Limits::default());
     }
 
@@ -426,20 +433,17 @@ impl Node {
         tokio::spawn(async move { drop(answer.await) })
     }
 
-    /// Takes the power from the node, and waits until nothing of it has the store open any more. A test that has a handle of
-    /// its own on the node lets go of it before.
+    /// Takes the power from the node, and waits until its driver has ended and nothing of it has the store open any more. A test
+    /// that has a handle of its own on the node lets go of it before.
     ///
     /// The task that brings news to the streams is ended here by hand. [`Api`] does not end it when it is dropped, as the
     /// server of a real node does, and the task asks the store for events for as long as it runs.
     pub async fn crash(mut self) {
+        let (store, driver) = (self.store.clone(), self.driver.take().unwrap());
         self.path.abort();
-        if let Some(driver) = self.driver.take() {
-            driver.stop().await;
-        }
         self.api.kill_the_desk();
-        let store = self.store.clone();
         drop(self);
-        store.wait().await;
+        store.wait_after("the driver", driver.stop()).await;
         sleep(STEP).await;
     }
 
