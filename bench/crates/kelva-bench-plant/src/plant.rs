@@ -118,6 +118,11 @@ impl Plant {
         })
     }
 
+    /// The parameters that the plant was made from, all of them checked.
+    pub(crate) fn params(&self) -> &Params {
+        &self.params
+    }
+
     /// Everything that can be read, after the last inner step that was done.
     pub fn state(&self) -> &State {
         &self.state

@@ -83,7 +83,7 @@ fn a_point_whose_fields_do_not_go_together_is_refused() {
         (4, json!({ "scale": "absolute" }), &["scale: NotWith"]),
         (3, json!({ "scale": null }), &["scale: NeededBy"]),
         (3, json!({ "unit": null }), &["unit: Missing"]),
-        (3, json!({ "unit": "DEG_F" }), &["unit: NotOneOf"]),
+        (3, json!({ "unit": "NO_SUCH_UNIT" }), &["unit: NotOneOf"]),
         (3, json!({ "scale": "relative" }), &["scale: NotOneOf"]),
         (3, json!({ "lowest": null }), &["lowest: Missing"]),
         (

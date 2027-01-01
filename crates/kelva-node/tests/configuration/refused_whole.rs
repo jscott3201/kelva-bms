@@ -269,7 +269,7 @@ fn ten_mistakes_are_ten_findings_each_with_its_line() {
             "stale_after_seconds = 15 # 3",
         ),
         ("# status", "name", "name = 7 # 4"),
-        ("# temperature", "unit", "unit = \"DEG_F\" # 5"),
+        ("# temperature", "unit", "unit = \"NO_SUCH_UNIT\" # 5"),
         (
             "# mode",
             "object_instance",

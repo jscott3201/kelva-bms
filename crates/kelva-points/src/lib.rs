@@ -1,6 +1,7 @@
 //! Point identity, samples, the latest-value table and the command claim ledger.
 //!
-//! - [`point`]: what a point is. Its id, its name, the values it takes and how long one lasts.
+//! - [`point`]: what a point is. Its id, its name, the values it takes and how long one lasts. The units that those can be
+//!   in, and the conversions between them.
 //! - [`sample`]: what is known about one value. How it came, when, and what the device says of it.
 //! - [`table`]: the latest sample of every point in memory, the intake that fills it with what devices say, the
 //!   handle of a service that publishes points, and what a reader gets.

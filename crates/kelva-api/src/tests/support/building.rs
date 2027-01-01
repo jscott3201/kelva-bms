@@ -200,7 +200,12 @@ impl Building {
             }
         });
         let mut updates = read.watch(sources.collect()).unwrap();
-        let intake = Intake::new(outputs(), self.clock.clock(), 1).unwrap();
+        // A point that may be written is declared in the table as it is for the command path.
+        let declared = outputs().into_iter().map(|point| {
+            let allowed = settings.allowed.iter().find(|it| it.id == point.id);
+            allowed.cloned().unwrap_or(point)
+        });
+        let intake = Intake::new(declared, self.clock.clock(), 1).unwrap();
         let points = intake.latest_values();
         let collector = Collector::new(intake, Heartbeat::default());
         tokio::spawn(async move { collector.run(&mut updates).await });
