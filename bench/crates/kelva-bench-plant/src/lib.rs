@@ -1,0 +1,89 @@
+//! The gate plant of the bench: one air handler and five VAV boxes with their zones, as physics on simulated time.
+//!
+//! [`Plant::advance_to`] moves the plant to a time that it is given. It computes each inner step of 10 s
+//! ([`STEP_MS`]) that has ended by then, and asks for the commands once at the beginning of each. Commands go in, and
+//! actual positions, temperatures, airflows and heat come out. The loops that make the commands, the sensors with
+//! their noise and the faults are not here (`docs/design/simulation-bench.md`, "The gate plant's physics").
+//!
+//! It is for tests only. Nothing in `crates/` may build with this crate: `scripts/check-bench-containment.py`
+//! checks that.
+//!
+//! # What can be read
+//!
+//! All of it is in [`State`], from the start on, before the first step too. Temperatures are in °C, airflow in L/s,
+//! heat in kW, and what is open or runs in parts from 0 to 1.
+//!
+//! | Value | Where | Unit |
+//! | --- | --- | --- |
+//! | Outdoor, return, mixed and supply air | [`State::outdoor_air`], [`State::return_air`], [`State::mixed_air`], [`State::supply_air`] | °C |
+//! | Airflow of the air handler | [`State::airflow`] | L/s |
+//! | State of the fan, and its status | [`State::fan`], [`State::fan_status`] | 0 to 1, on or off |
+//! | Heat of the fan | [`State::fan_heat`] | kW |
+//! | Actual positions of the 13 actuators | [`State::positions`] | 0 to 1 |
+//! | Heating and cooling coil: leaving air, heat, limit | [`State::heating`], [`State::cooling`] | °C, kW, [`Limit`] |
+//! | Each zone: temperature, airflow of its box, gains | [`Zone::temperature`], [`Zone::airflow`], [`Zone::gains`] | °C, L/s, kW |
+//! | Each reheat coil: discharge air, heat, limit | [`Zone::reheat`] | °C, kW, [`Limit`] |
+//!
+//! The heat of a coil has a sign: it is above 0 when the coil warms the air.
+//!
+//! # An inner step
+//!
+//! 1. Each zone takes the heat that flowed from the beginning of the step on: gains, envelope and supply air. Its own
+//!    temperature counts as it is at the end of the step, so the balance is stable however light the zone is.
+//! 2. The fan and the 13 actuators go toward their commands, each with its lag.
+//! 3. Return air, mixed air, both coils, fan heat, supply air and the five boxes follow from the balances of that
+//!    moment. Only the rise of temperature in each coil has a lag here.
+//!
+//! So everything that can be read belongs to one moment, the end of the last step. What a command moves in one step
+//! reaches the zones in the next.
+//!
+//! # The same bytes in every run
+//!
+//! The same start, commands and time give the same bytes, on x86-64 and on Arm, however the calls are spaced. So the
+//! plant adds, subtracts, multiplies and divides, and nothing else. The crate is `no_std` without a dependency, so a
+//! maths function, a square root or a read of a clock does not compile in it. A build for unit tests or benchmarks
+//! loads `std` and would let them in, so the crate has neither, and every test is in `tests/`.
+//!
+//! `min`, `max`, `clamp` and the `algebraic_` operations do compile and are not used: a limit is a comparison, and a
+//! test holds both. Rust leaves the sign of a zero open in the first three. In the others the compiler may fuse a
+//! multiplication with an addition, or change their order, so another build could give other bytes.
+//!
+//! # What it leaves out
+//!
+//! Humidity, the pressure in the ducts, the plants that make the hot and the chilled water, and faults inside
+//! equipment such as a fouled coil.
+
+#![no_std]
+
+mod balance;
+mod coil;
+mod day;
+mod input;
+mod params;
+mod plant;
+mod refusal;
+mod state;
+
+pub use day::{DAY_MS, Day};
+pub use input::{Openings, Start, StepInput, Water};
+pub use params::{CoilParams, FAN_MOST_S, Params, ZoneParams};
+pub use plant::{Moment, Plant};
+pub use refusal::{AdvanceError, OutOfRange, SetupError};
+pub use state::{Coil, Limit, State, Zone};
+
+/// How many zones the plant has, each with a VAV box of its own.
+pub const ZONES: usize = 5;
+
+/// The length of an inner step, in milliseconds.
+pub const STEP_MS: u64 = 10_000;
+
+/// The length of an inner step, in seconds.
+pub const STEP_S: f64 = 10.0;
+
+/// Where a value that follows `to` with a lag is at the end of an inner step that it began at `from`.
+///
+/// The step is implicit, so it never goes past `to`, however short the time constant is: with 0 s the value is there
+/// at the end of the step. What moves between 0 and 1 never leaves that range.
+fn lagged(from: f64, to: f64, time_constant_s: f64) -> f64 {
+    from + STEP_S / (time_constant_s + STEP_S) * (to - from)
+}
