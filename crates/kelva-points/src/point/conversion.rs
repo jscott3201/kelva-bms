@@ -43,8 +43,8 @@ impl Conversion {
         let operation = if from.unit == to.unit {
             Operation::Nothing
         } else {
-            let listed = Operation::listed(from.unit, to.unit, from.scale);
-            listed.ok_or(NoConversion::NotListed { from, to })?
+            let operation = Operation::for_pair(from.unit, to.unit, from.scale);
+            operation.ok_or(NoConversion::NotListed { from, to })?
         };
         Ok(Self {
             from,
@@ -96,10 +96,10 @@ const FREEZING_IN_KELVINS: f64 = 273.15;
 const KELVINS_PER_DEGREE_FAHRENHEIT: f64 = 5.0 / 9.0;
 
 impl Operation {
-    /// The arithmetic from `from` to `to`, both with numbers of `scale`, or `None` for a pair that has none.
+    /// The list: the arithmetic from `from` to `to`, both with numbers of `scale`, or `None` for a pair that has none.
     ///
     /// Only for a temperature does the scale make a difference.
-    const fn listed(from: Unit, to: Unit, scale: Scale) -> Option<Self> {
+    const fn for_pair(from: Unit, to: Unit, scale: Scale) -> Option<Self> {
         use Scale::{Absolute, Difference};
         use Unit::{
             BtuPerHour, CubicFeetPerMinute, CubicMetresPerHour, CubicMetresPerSecond,
