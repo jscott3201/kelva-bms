@@ -82,12 +82,12 @@ move in here with the code of that release.
 | Release | What | Note |
 | --- | --- | --- |
 | v0.4 Serve | The read-only application token marked "for an agent" | `agent-experience.md` |
-| v0.5.2 Install | One attention list across alarms and fault cases; comfort calls | `alarms-events.md`, `occupant-services.md` |
+| v0.5.3 Install | One attention list across alarms and fault cases; comfort calls | `alarms-events.md`, `occupant-services.md` |
 | v0.7.1 Commission | The file store and its upload routes | `file-store.md` |
 | v0.11 Agents | `/mcp`, `rmcp`, agent credentials, tool lists, watching, renewing and suspension | `agent-experience.md`, `agent-tools.md` |
 | v0.11 Agents | The agent road of every change, publishing by an agent, shadow runs of its own drafts, proposals and notes | `agent-tools.md` |
-| v0.11 Agents | Remarks and look-agains, and what the assistant looked at | `assistant-and-operator.md` |
+| v0.11.3 Assistant | Remarks and look-agains, and what the assistant looked at | `assistant-and-operator.md` |
 | v0.11 Agents | Point tagging tools | `device-onboarding.md` |
-| v0.11 Agents | The assistant's socket, turn queue and tokens | `assistant-process.md` |
+| v0.11.3 Assistant | The assistant's socket, turn queue and tokens | `assistant-process.md` |
 | v0.16 Tenants | Occupant requests, their stream topics and `spaces.summary`; the comfort call topic | `after-hours-requests.md`, `occupant-services.md` |
 | v0.17 Integrate | The read-only Haystack and Brick view, and `model.graph` | `api-agent-interface.md`, `site-model.md` |

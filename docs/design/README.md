@@ -249,13 +249,13 @@ Read a dated line this way:
 
 | A dated line says | The work is now in |
 | --- | --- |
-| v0.5 Watch | v0.5 Watch (alarms, histories, trends, the first pages), or v0.5.1 Faults (fault rules and cases, the device and model review pages, the demo, the developer preview) |
-| v0.7 Commission | v0.7 Diagnose (the toolbox, the `kelva` tool's site commands, the read-only graph canvas, the export to a BMS), or v0.7.1 Commission (the commissioning job, readiness, checkout, the file store) |
-| v0.8 Operate | v0.8 Schedules (schedules, calendars, maintenance and out-of-use marks, manual points), v0.8.1 Operate (the rest of an operator's day), v0.5.2 Install (the attention list with fault cases joined, the comfort call log), v0.16 Tenants (occupant requests, after-hours use, tenant records), or v0.17 Integrate (the Haystack and Brick view, settings profiles) |
+| v0.5 Watch | v0.4.2 Workspace (the first pages), v0.4.4 Trends (histories, trends), v0.5 Watch (alarms), v0.5.1 Set up (the device and model review pages), v0.5.2 Faults (fault rules and cases, the demo), or v0.6.2 Developers (the developer preview) |
+| v0.7 Commission | v0.7 Diagnose (the part of the toolbox that reads, the `kelva` tool's site commands, the read-only graph canvas), v0.7.1 Commission (the commissioning job, readiness, checkout, the file store), v0.7.2 Toolbox (the part that writes), or v0.7.3 Exchange (what the BMS exports) |
+| v0.8 Operate | v0.8 Schedules (schedules, calendars, maintenance and out-of-use marks, manual points), v0.8.1 Operate (the rest of an operator's day), v0.8.2 Records (floor plans, documents, import of histories, reports), v0.5.3 Install (the attention list with fault cases joined, the comfort call log), v0.16 Tenants (occupant requests, after-hours use, tenant records), or v0.17 Integrate (the Haystack and Brick view, settings profiles) |
 | v0.10 Sequences, for the drawn editor, replay on the canvas, “Open as blocks” and “How it is meant to run” | v0.10.1 Engineer |
 | v0.10 to v0.12, for meters, energy and emissions | v0.11.1 Energy |
-| v0.12 First release, for certificates, secrets, passkeys, site-defined roles, audit export, the exposure statement | v0.11.2 Harden |
-| v0.12 First release, for the package, the host firewall, the bundle and the install guide | v0.5.2 Install as far as a node that only reads needs them on one version, the rest v0.12 |
+| v0.12 First release, for certificates, secrets, passkeys, site-defined roles, audit export, the exposure statement | v0.11.2 Harden, and site-defined roles v0.8.1 Operate |
+| v0.12 First release, for the package, the host firewall, the bundle and the install guide | v0.5.3 Install as far as a node that only reads needs them on one version, the rest v0.11.4 Update, and the guide v0.12 |
 | v0.12 First release, for BACnet/SC, the offline authority, ACME, sign-in through a provider, routing sessions | v0.17 Integrate |
 
 Where a note's milestone for a piece of work differs from its issue's milestone in Linear, the
@@ -274,3 +274,45 @@ v0.5.1), the exchange log and the point trace, the log store, node health points
 store, and the conformance kit for drivers. (That the exchange log and the conformance kit are in v0.3.1 is
 the design lead's placing.) The notes were converted the same day. A line that records what was decided
 earlier, and a changelog fragment, may still say v0.3 for work of v0.3.1.
+
+On 2027-01-01 eight pieces moved from v0.3 Collect to v0.3.1 Model: subscriptions for change of value, the need
+that a consumer registers, joining a network beside a BMS, following a device that moved to another address, and
+what a changed or restarted device does to its points and claims. In v0.3 every point is polled.
+
+On 2026-12-27 the owner cut v0.5.1 in two. v0.5.1 Set up has the device and model review pages, drafts, unit
+templates and the bulk tools, which were planned for v0.7.1. v0.5.2 Faults has the fault rules and cases,
+binding by hand on screen and the demo. The read-only install is now v0.5.3 Install, and its layout is still
+number 1. A paragraph above and an issue, a comment or a fragment from before keep the old numbers.
+
+Later that day the owner cut v0.4 to v0.12 into 31 smaller releases. No number got a new meaning. A note, a rule
+or an issue that names a release in passing may still name the old one; the table below says where the work is
+now.
+
+**The releases of today**
+
+- v0.4 Serve, v0.4.1 Read, v0.4.2 Workspace, v0.4.3 Run, v0.4.4 Trends
+- v0.5 Watch, v0.5.1 Set up, v0.5.2 Faults, v0.5.3 Install
+- v0.6 Command, v0.6.1 Groups and remote, v0.6.2 Developers
+- v0.7 Diagnose, v0.7.1 Commission, v0.7.2 Toolbox, v0.7.3 Exchange
+- v0.8 Schedules, v0.8.1 Operate, v0.8.2 Records
+- v0.9 Notify, v0.9.1 Work
+- v0.10 Sequences, v0.10.1 Engineer, v0.10.2 Extend
+- v0.11 Agents, v0.11.1 Energy, v0.11.2 Harden, v0.11.3 Assistant, v0.11.4 Update, v0.11.5 Import
+- v0.12 First release
+
+Before them v0.3 Collect and v0.3.1 Model, after them v0.13 to v0.17, all unchanged.
+
+**Where the work is now**
+
+| Where a page says | It is now |
+| --- | --- |
+| v0.4 Serve | v0.4 Serve: operations, sign-in, rights, settings, the listener. **v0.4.1 Read:** event stream, paging, search, describe, the why query. **v0.4.3 Run:** parts, logs API, box settings, the site as text files, the egress guard, the security gate (AIO-417) |
+| v0.5 Watch | **v0.4.2 Workspace:** the frame, sign-in pages, the generated pages, the browser suite. **v0.4.4 Trends:** histories and trend pages. v0.5 Watch: alarms, Now, the shift note, reports |
+| v0.5.2 Faults | v0.5.2 Faults. **v0.5.3 Install:** alarms that controllers raise themselves. **v0.6.2 Developers:** the developer preview, client packages, profile folder (the repository itself is public since 2026-12-23) |
+| v0.6 Command | v0.6 Command: one person, one point, on site. **v0.6.1 Groups and remote:** groups, setpoints that stay, values the node owns, the node's BACnet device, remote roads, the budget run |
+| v0.7 Diagnose, v0.7.1 Commission | v0.7 reads only. **v0.7.2 Toolbox:** property writes, device actions, backup of a controller. **v0.7.3 Exchange:** export of a BMS as a source, plan import, sheets, site types and tags, RDF export |
+| v0.8.1 Operate | v0.8.1 Operate: people, settings, sessions, node page, audit. **v0.8.2 Records:** floor plans, comfort calls as groups, documents, rollups and import of histories, findings and summary reports |
+| v0.9 Notify | v0.9 Notify. **v0.9.1 Work:** handover, work items, visits, companies, log destinations |
+| v0.10 Sequences | v0.10 Sequences: the way of a sequence into service. **v0.10.2 Extend:** the site's own rules and page templates, tuning, demand groups, drawn and 3D equipment views, outside data |
+| v0.11 Agents | v0.11 Agents: agents from outside. **v0.11.3 Assistant:** the assistant, its panel and roles |
+| v0.12 First release | **v0.11.4 Update:** the full package, updater, signed releases, bundles, decommissioning. **v0.11.5 Import:** Haystack, back-fill, compaction, the archive. v0.12: handover, guides, time profile, conversion, the first release run |

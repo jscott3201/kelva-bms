@@ -2,7 +2,7 @@
 //!
 //! It depends on no other node crate, and it holds these things only:
 //!
-//! 1. [`id`]: entity ids and the one register of their prefixes.
+//! 1. [`id`]: entity ids, the one register of their prefixes, and what has the form of an id.
 //! 2. [`clock`]: the clock port, the one way the node reads time, the name of a run of the boot clock, and the one
 //!    answer to whether the time of day can be trusted.
 //! 3. `store`: the one SQLite file that the node's crates share, what a change to it may be believed, and

@@ -64,7 +64,7 @@ move in here with the code of that release.
   to 60 s, and the node keeps its socket and the count of its commands. Only its starts that hang count toward the
   three; a task that keeps a worker stops no start. The supervisor wakes each runtime at every look, so one lost worker stops no timer.
   The core runtime is judged by its heartbeat, 10 s from when its task is started, and its silence is a core fault. Services are passed
-  over while the newest wake-up has not run. A service runtime on which no wake-up at all has run for 30 s, whatever its heartbeat says, is given up and built anew, on a thread of its own and never on the supervisor's, three hanging at most (from v0.4, AIO-1165; until then a line at ERROR says it and the API stays away); the process goes on. A frozen
+  over while the newest wake-up has not run. A service runtime on which no wake-up at all has run for 30 s, whatever its heartbeat says, is given up and built anew, on a thread of its own and never on the supervisor's, three hanging at most (from v0.4.3, AIO-1165; until then a line at ERROR says it and the API stays away); the process goes on. A frozen
   service never stops automation: such ends do not count toward the restricted start (owner);
   a panic of a core part always counts. Its services start on the new one; one with its own thread (recorder, log
   writer, schedule evaluator) is not touched. Each start of the API or of a service that commands gets its own handle to command
@@ -100,15 +100,15 @@ move in here with the code of that release.
 | --- | --- | --- |
 | v0.4 Serve | Sign-in, roles, the last-administrator rule and the owner-held site | `configuration-identity.md`, `settings-and-rights.md` |
 | v0.4 Serve | The one decision function with Cedar behind it | `configuration-identity.md`, `settings-and-rights.md` |
-| v0.4 Serve | The one crypto policy, the key register and the data key | `certificates-and-keys.md` |
-| v0.4 Serve | `kelva-updater`, the one root helper: its units, request channel and limits act; installs at v0.12 | `node-updater.md` |
-| v0.4 Serve | The parser child for untrusted files: its two locks, its own unit and user (AIO-544 tries the unit first) | `supervision-recovery.md`, "Untrusted heavy work" |
-| v0.5.2 Install | The Debian package, a full bundle and its restore on a clean box, for a node that only reads; its store is layout number 1 | `node-lifecycle-security.md`, `configuration-identity.md` |
+| v0.4 Serve | The one crypto policy, the key register (v0.4.3) and the data key | `certificates-and-keys.md` |
+| v0.4.3 Run | `kelva-updater`, the one root helper: its units, request channel and limits act; installs at v0.11.4 | `node-updater.md` |
+| v0.4.3 Run | The parser child for untrusted files: its two locks, its own unit and user (AIO-544 tries the unit first) | `supervision-recovery.md`, "Untrusted heavy work" |
+| v0.5.3 Install | The Debian package, a full bundle and its restore on a clean box, for a node that only reads; its store is layout number 1 | `node-lifecycle-security.md`, `configuration-identity.md` |
 | v0.9 Notify | The one outbox, and what may leave the node | `notifications-escalation.md`, `site-link.md` |
-| v0.11 Agents | The assistant beside the node: its socket, group and unit | `assistant-process.md` |
+| v0.11.3 Assistant | The assistant beside the node: its socket, group and unit | `assistant-process.md` |
 | v0.11.2 Harden | The node authority and the signing key pair; certificates from a site CA | `certificates-and-keys.md` |
-| v0.12 First release | The rest of the package and of the bundle and restore; the terminal screens at the box | `node-lifecycle-security.md`, `terminal-screens.md` |
-| v0.12 First release | Signed releases, the early check and the conversion chain | `releases-and-channels.md`, `configuration-identity.md` |
+| v0.11.4 Update | The rest of the package and of the bundle and restore; the terminal screens at the box (v0.12) | `node-lifecycle-security.md`, `terminal-screens.md` |
+| v0.11.4 Update | Signed releases and the early check; the conversion chain (v0.12) | `releases-and-channels.md`, `configuration-identity.md` |
 | v0.13 Link | The site link | `site-link.md` |
 | v0.17 Integrate | Provider sign-in, provider groups and linked accounts | `configuration-identity.md`, `remote-administration.md` |
 | v0.17 Integrate | BACnet/SC and the signing batch; ACME for the listener | `certificates-and-keys.md`, `certificate-tooling.md` |

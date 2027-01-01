@@ -53,11 +53,13 @@ was learned in and stays out of the repository.
 ## Which specialists run when
 
 Up to three slots, filled by milestone from the open issue counts. The milestones are the releases the
-owner set on 2026-12-22, listed under "Milestone names" in [the design index](../design/README.md).
+owner set on 2026-12-27, listed under "The releases of today" in [the design index](../design/README.md).
 A release opens only when all its issues are shaped, and design works one release ahead of the build,
-two at most (owner, 2026-12-22). No release starts straight after the one before it: after the tag comes a
-deep review of what was built and a check of the plan ahead, and then the owner's go (owner, 2026-12-25).
-Until that go no issue of the next release is made Ready, also when it carries `Shaped`. After it, the build
+two at most (owner, 2026-12-22). No release starts straight after the one before it. After the tag comes a look
+back, and then the owner's go. Before a new main version, such as v0.4 or v0.5, the look back is a deep review
+of everything built since the last one and a check of the plan ahead. Before a smaller release, such as v0.3.1
+or v0.4.1, it is a short check of the sizes, the open faults and the issues of that release (owner, 2026-12-25
+and 2026-12-27). Until the go no issue of the next release is made Ready, also when it carries `Shaped`. After it, the build
 lead makes the issues of v0.3 and v0.3.1 Ready itself, each once it carries `Shaped` and has been counted from
 the files, product code and tests apart. Above 3,000 counted lines it is cut first (owner, 2026-12-27). The go
 for v0.3 is given: it starts when the fixes that it needs from the BACnet stack are merged and tested and the
@@ -76,31 +78,14 @@ crates.
 | v0.2 Core | `kelva-platform` | `kelva-control` | `kelva-platform` on another crate, or `kelva-services` | platform 25, control 13, services 5, command 1 |
 | v0.3 Collect | `kelva-field` | `kelva-platform` | `kelva-command`, then `kelva-control` | platform 32, field 28, command 8, control 3 |
 | v0.3.1 Model | `kelva-model` | `kelva-field` | `kelva-platform`, then `kelva-command` | platform 16, model 9, field 9, command 4 |
-| v0.4 Serve | `kelva-api` | `kelva-platform` | `kelva-platform` on another crate than slot 2 | API 29, platform 29, web 5 |
-| v0.5 Watch | `kelva-web` | `kelva-services` | `kelva-services` on another crate than slot 2 | web 26, services 26, platform 1 |
-| v0.5.1 Faults | `kelva-services` | `kelva-web` | `kelva-field`, then `kelva-control`, `kelva-api` | services 18, web 12, field 6, control 4, API 4, platform 3, model 2 |
-| v0.5.2 Install | `kelva-platform` | `kelva-platform` on another crate | `kelva-services`, then `kelva-api`, `kelva-web`, then `kelva-field` for the closing scenario on the bench | platform 9, web 2, services 1, API 1 |
-| v0.6 Command | `kelva-command` | `kelva-platform` | `kelva-web`, then `kelva-field` | command 16, platform 9, web 7, field 3, API 1 |
-| v0.7 Diagnose | `kelva-field` | `kelva-web` | `kelva-platform`, then `kelva-command`, `kelva-control` | field 9, web 7, platform 4, command 1, control 1, API 1 |
-| v0.7.1 Commission | `kelva-model` | `kelva-platform` | `kelva-web`, then `kelva-services` | platform 10, model 11, web 9, services 4, field 4, command 3, API 2 |
-| v0.8 Schedules | `kelva-services` | `kelva-web` | `kelva-command`, then `kelva-field` | services 11, web 3, command 2, field 2, platform 1, API 1 |
-| v0.8.1 Operate | `kelva-web` | `kelva-services` | `kelva-platform`, then `kelva-model` | web 14, services 10, platform 5, model 3, API 1 |
-| v0.9 Notify | `kelva-services` | `kelva-web` | `kelva-platform`, then `kelva-api` | services 18, web 9, platform 4, API 3, model 1, command 1 |
-| v0.10 Sequences | `kelva-control` | `kelva-services` | `kelva-web`, then `kelva-model` | control 14, web 7, services 7, model 6, platform 5, command 4, API 1, field 1 |
-| v0.10.1 Engineer | `kelva-web` | `kelva-control` | `kelva-web` on another page, then `kelva-model`, `kelva-platform` | web 11, control 7, platform 1, model 1 |
-| v0.11 Agents | `kelva-api` | `kelva-command`, then `kelva-services` | `kelva-platform`, then `kelva-model` | API 15, platform 3, command 3, web 3, model 2, services 2 |
-| v0.11.1 Energy | `kelva-services` | `kelva-field` | `kelva-web`, then `kelva-api` | services 7, field 4, web 4, API 2, model 1 |
-| v0.11.2 Harden | `kelva-platform` | `kelva-platform` on another crate | `kelva-web` | platform 13, web 1 |
-| v0.12 First release | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-services`, `kelva-field` | platform 26, services 5, API 4, field 2, web 2, control 1 |
-| v0.13 Link | `kelva-platform` | `kelva-platform` on another crate | `kelva-api`, then `kelva-web` | platform 26, API 4, web 1 |
-| v0.14 Savings | `kelva-services` | `kelva-api` | `kelva-web` | services 4, API 1, web 1 |
-| v0.15 Peak | `kelva-services` | `kelva-command`, then `kelva-control` | `kelva-api`, then `kelva-web` | services 5, command 1; its API and web issues are cut when it is shaped |
-| v0.16 Tenants | `kelva-services` | `kelva-api` | `kelva-web`, then `kelva-command` | services 9, API 6, web 2, command 2, model 1 |
-| v0.17 Integrate | `kelva-platform` | `kelva-field` | `kelva-api` | platform 11, field 5, API 5, model 1, services 1 |
 
-The counts are the issues of each release on 2026-12-22, of v0.3 and v0.3.1 on 2026-12-27, and of v0.5.2, v0.8.1, v0.11, v0.12, v0.13 and v0.15 on 2026-12-24, with
-the four issues added to v0.7.1 and v0.10.1 for site types, tags and templates that day, without the
-simulation bench's, whose closing test each release has.
+A later release gets its row when it opens. The lead counts the open issues by lane in the saved view of that
+release. Slot 1 takes the lane with the most issues and slot 2 the next. Slot 3 takes a third lane, or the first
+lane again on another crate when that lane has more than half of the issues. The closing test runs last, on the
+bench.
+
+The counts of v0.1.1 and v0.2 are those of 2026-12-22, and the counts of v0.3 and v0.3.1 those of 2026-12-27,
+without the simulation bench's, whose closing test each release has.
 
 Platform issues that change `.github/`, `.agents/`, `scripts/` or the root manifests run one at a
 time, in any milestone. Two may run beside each other when they change different scripts and
