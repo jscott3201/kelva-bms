@@ -295,20 +295,26 @@ anything was wrong, with a line for each mistake on standard error. The report o
 
 ## The gate plant
 
-`kelva-bench-plant` is the air handler and the five VAV boxes of the gate's simulated building, as physics on simulated time. Its
-page ([`lib.rs`](../bench/crates/kelva-bench-plant/src/lib.rs)) has what can be read and the order of a step.
+`kelva-bench-plant` is the air handler and the five VAV boxes of the gate's simulated building: the physics on simulated time, and
+the loops that control them on sensor readings. Its page ([`lib.rs`](../bench/crates/kelva-bench-plant/src/lib.rs)) has what can be
+read and the order of a step.
 
 - **Plain operations.** The crate is `no_std` without a dependency, so a maths function, a square root or a read of a clock does
   not compile. A build for unit tests or benchmarks loads `std` and would let them in: every test is in `tests/plant/`, and `[lib]`
   has `test = false` and `bench = false`. `min`, `max`, `clamp` and the `algebraic_` operations do compile and are not used:
-  `tests/plant/no_std.rs` looks for them in the code.
-- **The kept digest.** `tests/plant/digest.rs` folds every value after each step of one run and compares the result with a number
-  that stands there. The gate of a pull request checks it on x86-64 and the daily run on ARM64. The run has parameters, tables and
-  commands of its own, so a default that is tuned does not move it. Nor does a value that becomes readable: it is not added to the
-  list in `readable.rs`.
-- **When the digest is red,** the physics changed. If nobody meant to, that is the fault. If the change is meant, put the number that
-  the failed test prints into `DIGEST`, and say in the pull request which balance changed and why. Never do so for a number that differs
-  between two machines.
+  `tests/plant/no_std.rs` looks for them in the code. It reads the files directly in `src/`, so it also refuses what it would not
+  see: code from elsewhere (`path` and `include`, and in the manifest `path` and `build`), code that only some builds have (`cfg`
+  and `debug_assert`), and a value from the environment of a build (`env` and `option_env`).
+- **Well controlled days.** `tests/plant/days.rs` runs three days of each type and says in numbers what a well controlled day is. When
+  it is red, the plant or its loops get other numbers, in `Params`, `Tuning` or `DayType`. The line is never moved to fit a fault rule.
+- **The kept digests.** `tests/plant/digest.rs` folds every value after each step of one run and compares the result with a
+  number that stands there. `tests/plant/digest_of_the_loops.rs` does the same with a run of the loops, over what they read,
+  give and keep. The gate of a pull request checks it on x86-64 and the daily run on ARM64. Each run has numbers of its own, so
+  a default that is tuned does not move it. Nor does a value of the physics that becomes readable: it is not added to the list
+  in `readable.rs`.
+- **When a digest is red,** the physics changed, or the loops and their sensors when only the second one is. If nobody meant to,
+  that is the fault. If the change is meant, put the number that the failed test prints into `DIGEST`, and say in the pull
+  request which balance or loop changed and why. Never do so for a number that differs between two machines.
 
 ## Tests again and again under load
 

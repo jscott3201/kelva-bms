@@ -18,7 +18,7 @@ const DIGEST: u64 = 13_061_248_412_139_369_231;
 
 /// Everything that the run is made of is written here, and nothing is a default. So a default that is tuned later
 /// does not move the digest.
-fn run_of_the_digest() -> Plant {
+pub fn run_of_the_digest() -> Plant {
     let params = Params {
         air_heat: 0.0012,
         fan_rise: 1.1,

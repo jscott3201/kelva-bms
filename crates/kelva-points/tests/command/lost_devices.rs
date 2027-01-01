@@ -220,6 +220,30 @@ async fn a_release_that_gets_lost_is_tried_again_every_minute_while_the_device_a
     }
 }
 
+/// Nothing but the next try ends such a claim: no loss of the device says that it has to be looked at again.
+#[tokio::test(start_paused = true)]
+async fn a_release_that_is_lost_with_the_read_after_it_is_tried_again_also_when_the_device_was_never_lost()
+ {
+    let (site, node) = Site::with_node().await;
+    let claim = site.claim(&node, set("a", 21.0)).await;
+    site.device.answer_after(SECOND / 2);
+    site.wire.writes_are(Fate::Lost);
+    let request = node.commands.release(crate::support::end_of(claim.id));
+    let answer = tokio::spawn(request);
+    site.pass_until(SECOND / 10, || site.sent().1 > 0).await;
+    site.device.lose_answers();
+    let ending = site.finish(answer).await.unwrap().unwrap();
+    assert_eq!((ending.state, ending.release.after), (ENDING, None));
+    assert_eq!(node.read.health().devices[0].state, DeviceState::Online);
+    site.wire.writes_are(Fate::Arrives);
+    answer_again(&site);
+    site.pass(2 * MINUTE).await;
+    assert_eq!(node.read.health().devices[0].state, DeviceState::Online);
+    let over = site.look_up(&node, claim.id).await;
+    assert_eq!(over.state, ClaimState::Over(EndCause::Released));
+    assert_eq!(site.held().await, None);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_claim_on_a_device_that_stops_is_in_doubt_until_its_slot_was_read_again() {
     let (site, node) = Site::with_node().await;

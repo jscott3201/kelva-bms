@@ -6,14 +6,22 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod balances;
+mod boxes;
 mod coils;
+mod days;
 mod digest;
+mod digest_of_the_loops;
 mod energy;
 mod every_plant;
+mod hours;
+mod loops;
 mod made_up;
 mod no_airflow;
 mod no_std;
 mod readable;
 mod refusals;
+mod sensors;
+mod supply_air;
 mod time;
+mod tuning;
 mod zones_and_lags;
