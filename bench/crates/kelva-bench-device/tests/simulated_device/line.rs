@@ -100,17 +100,23 @@ async fn a_node_that_is_cut_off_cannot_send_or_open_a_port_until_it_is_reconnect
 
 #[tokio::test(start_paused = true)]
 async fn a_port_whose_receive_side_ends_still_sends_and_hears_nothing_until_a_new_one_opens() {
+    // The stack ends a request at once when it can have no answer any more. Of silence it knows nothing.
+    let is_told = |read: &Result<_, _>| matches!(read, Err(Error::ReceiveEnded { sent: true }));
     let link = InMemoryLink::new();
     let _device = SimulatedDevice::start_on(&link, DeviceOptions::default())
         .await
         .unwrap();
-    for end in [InMemoryLink::end_receiving, InMemoryLink::silence_receiving] {
+    for (end, has_sign) in [
+        (InMemoryLink::end_receiving as fn(&InMemoryLink), true),
+        (InMemoryLink::silence_receiving, false),
+    ] {
         let client = client_on(&link).await;
         client.read(Point::Freezestat).await.unwrap();
         let sent = link.sent_by_node().len();
         end(&link);
         let deaf = client.read(Point::Freezestat).await;
-        assert!(went_unanswered(&deaf), "{deaf:?}");
+        assert_eq!(is_told(&deaf), has_sign, "{deaf:?}");
+        assert_eq!(went_unanswered(&deaf), !has_sign, "{deaf:?}");
         assert_eq!(link.sent_by_node().len(), sent + 1);
         let again = client_on(&link).await;
         again.read(Point::Freezestat).await.unwrap();

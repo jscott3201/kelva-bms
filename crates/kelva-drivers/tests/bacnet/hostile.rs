@@ -5,7 +5,7 @@ use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_bench_device::{Instead, Point, SimulatedDevice};
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
-    BacnetError, CallError, Covers, DeviceState, Outcome, PointAddress, PointSource, ProtocolError,
+    BacnetError, Covers, DeviceState, Outcome, PointAddress, PointSource, ProtocolError,
     ReadProblem, Sample, Updates, Value, WatchRefused,
 };
 
@@ -205,20 +205,19 @@ async fn an_answer_that_does_not_decode_as_a_whole_is_asked_for_again_piece_by_p
     assert_eq!(bench.device().state, DeviceState::Online);
 }
 
+/// The stack does not take it from a device that it heard of lately.
 #[tokio::test(start_paused = true)]
-async fn an_announcement_that_the_device_can_take_nothing_costs_one_read_and_no_restart() {
+async fn an_announcement_that_a_device_in_use_can_take_nothing_costs_no_read_and_no_restart() {
     let (bench, _device, mut updates) = bench().await;
     bench.pass(SECOND).await;
     for octets in [0, 49] {
         bench.link.hand_to_node(i_am(INSTANCE, octets, None));
-        bench.pass(POLL).await;
-        assert_eq!(samples(&mut updates).await, []);
-        assert_eq!(bench.device().missed, 1);
-        let last = bench.exchanges().pop().unwrap();
-        assert_eq!(last.outcome, Outcome::Unreadable);
         for _ in 0..3 {
             bench.pass(POLL).await;
             assert_eq!(samples(&mut updates).await.len(), 2, "{octets}");
+            assert_eq!(bench.device().missed, 0, "{octets}");
+            let last = bench.exchanges().pop().unwrap();
+            assert_eq!(last.outcome, Outcome::Answered);
         }
         let health = bench.read.health();
         assert_eq!((health.restarts, health.last_failure), (0, None));
@@ -227,8 +226,6 @@ async fn an_announcement_that_the_device_can_take_nothing_costs_one_read_and_no_
     // The same on the way of a call beside the regular reads.
     bench.link.hand_to_node(i_am(INSTANCE, 0, None));
     bench.settle().await;
-    let refused = bench.read.read_now(&[point(1)], person()).await;
-    assert_eq!(refused, Err(CallError::Unreadable));
     assert!(bench.read.read_now(&[point(1)], person()).await.is_ok());
 }
 
