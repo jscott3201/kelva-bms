@@ -8,6 +8,7 @@ use kelva_base::digest::Digest;
 use kelva_base::id::ServiceId;
 use kelva_base::journal::{NodeService, Stamps, Who};
 use kelva_base::store::{Store, Writer};
+use kelva_drivers::bacnet::STACK_COMMIT;
 use kelva_model::draft::filling::{Filled, FilledBy, Filler, Filling};
 use kelva_model::draft::{AllDiscarded, By, DraftRef, Source, discard_all_of};
 use kelva_model::plan::Plan;
@@ -231,7 +232,11 @@ fn summary(difference: &Difference) -> String {
 
 /// This build, for the site revision that it has checked. The library does not know its own commit in every build.
 fn this_build() -> Build {
-    let pins = [("engine", Some(ENGINE_PIN)), ("library", LIBRARY_COMMIT)];
+    let pins = [
+        ("engine", Some(ENGINE_PIN)),
+        ("library", LIBRARY_COMMIT),
+        ("bacnet", Some(STACK_COMMIT)),
+    ];
     let pins = pins
         .into_iter()
         .filter_map(|(name, pin)| Some((name.to_owned(), pin?.to_owned())));

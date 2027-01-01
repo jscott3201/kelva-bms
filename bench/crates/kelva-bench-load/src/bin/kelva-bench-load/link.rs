@@ -76,6 +76,10 @@ impl<T: TransportPort> TransportPort for Quiet<T> {
         self.0.abort();
     }
 
+    fn closed_on_purpose(&self) -> bool {
+        self.0.closed_on_purpose()
+    }
+
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
         self.0.send_unicast(npdu, mac).await
     }

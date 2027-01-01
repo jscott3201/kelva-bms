@@ -6,7 +6,7 @@ use bacnet_types::enums::{
 use bacnet_types::error::{Error, RemoteError};
 use bacnet_types::primitives::ObjectIdentifier;
 use bacnet_types::primitives::PropertyValue::{self, Enumerated, Real};
-use kelva_bench_device::{ACTIVE, DeviceError, DeviceOptions, INACTIVE, Point};
+use kelva_bench_device::{ACTIVE, DeviceOptions, INACTIVE, Point};
 use tokio::time::sleep;
 
 use crate::support::{ONE_SCAN, start};
@@ -117,7 +117,7 @@ async fn a_status_back_in_service_shows_the_fan_that_started_meanwhile() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_sensor_is_not_set_while_a_client_has_its_point_out_of_service() {
+async fn a_sensor_that_is_set_while_its_point_is_out_of_service_shows_when_the_point_is_back() {
     let (device, client) = start(DeviceOptions::default()).await;
     for (point, value) in [
         (Point::SupplyAirTemperature, Real(30.0)),
@@ -125,14 +125,11 @@ async fn a_sensor_is_not_set_while_a_client_has_its_point_out_of_service() {
     ] {
         let before = client.read(point).await.unwrap();
         client.put_out_of_service(point, true).await;
-        let refused = device.set_value(point, value).await;
-        assert!(
-            matches!(refused, Err(DeviceError::Bacnet(_))),
-            "{refused:?}"
-        );
-        client.put_out_of_service(point, false).await;
+        device.set_value(point, value.clone()).await.unwrap();
         sleep(ONE_SCAN).await;
-        assert_eq!(client.read(point).await.unwrap(), before);
+        assert_eq!(client.read(point).await.unwrap(), before, "{point:?}");
+        client.put_out_of_service(point, false).await;
+        assert_eq!(client.read(point).await.unwrap(), value, "{point:?}");
     }
 }
 

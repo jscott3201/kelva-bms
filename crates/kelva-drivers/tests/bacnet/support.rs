@@ -1,7 +1,7 @@
 //! A driver and a simulated device on one in-memory link, and time that moves for both clocks.
 
 use std::future::pending;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -166,6 +166,17 @@ pub fn settings(limits: Limits) -> NetworkSettings {
     }
 }
 
+/// How the node's port closes.
+#[derive(Default)]
+pub struct Closing {
+    /// How long it takes. The port is open meanwhile.
+    pub takes: Mutex<Duration>,
+    /// How often it began.
+    pub begun: AtomicU32,
+    /// While it is set, the stack's client panics when it asks the port whether somebody closed it.
+    pub panics_when_asked: AtomicBool,
+}
+
 /// A driver on an in-memory link, with the parts a test steers.
 pub struct Bench {
     pub link: InMemoryLink,
@@ -182,6 +193,7 @@ pub struct Bench {
     pub closed: Arc<AtomicBool>,
     /// How long the port takes to open.
     pub opening: Arc<Mutex<Duration>>,
+    pub closing: Arc<Closing>,
     /// While it is set, no broadcast gets out and none fails.
     pub stuck: Arc<AtomicBool>,
     /// While it is set, a request that writes is lost on the way to the device.
@@ -203,11 +215,13 @@ impl Bench {
         let defect = Arc::new(AtomicBool::new(false));
         let closed = Arc::new(AtomicBool::new(false));
         let opening = Arc::default();
+        let closing = Arc::default();
         let stuck = Arc::new(AtomicBool::new(false));
         let loses_writes = Arc::new(AtomicBool::new(false));
         let rounds_writes = Arc::new(AtomicBool::new(false));
         let (port, trap, end) = (link.clone(), Arc::clone(&defect), Arc::clone(&closed));
         let (opens, is_stuck) = (Arc::clone(&opening), Arc::clone(&stuck));
+        let closes = Arc::clone(&closing);
         let loses = Arc::clone(&loses_writes);
         let rounds = Arc::clone(&rounds_writes);
         let Driver {
@@ -221,6 +235,7 @@ impl Bench {
                 trap: Arc::clone(&trap),
                 closed: Arc::clone(&end),
                 opening: Arc::clone(&opens),
+                closing: Arc::clone(&closes),
                 stuck: Arc::clone(&is_stuck),
                 loses_writes: Arc::clone(&loses),
                 rounds_writes: Arc::clone(&rounds),
@@ -238,6 +253,7 @@ impl Bench {
             defect,
             closed,
             opening,
+            closing,
             stuck,
             loses_writes,
             rounds_writes,
@@ -371,6 +387,7 @@ pub struct Trapped {
     trap: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
     opening: Arc<Mutex<Duration>>,
+    closing: Arc<Closing>,
     stuck: Arc<AtomicBool>,
     loses_writes: Arc<AtomicBool>,
     rounds_writes: Arc<AtomicBool>,
@@ -393,9 +410,22 @@ impl TransportPort for Trapped {
     }
 
     async fn stop(&self) -> Result<(), Error> {
+        self.closing.begun.fetch_add(1, Ordering::Relaxed);
+        let takes = *self.closing.takes.lock().unwrap();
+        sleep(takes).await;
         let stopped = self.port.stop().await;
         self.closed.store(true, Ordering::Relaxed);
         stopped
+    }
+
+    fn abort(&self) {
+        self.port.abort();
+    }
+
+    fn closed_on_purpose(&self) -> bool {
+        let panics = self.closing.panics_when_asked.load(Ordering::Relaxed);
+        assert!(!panics, "a defect of the port");
+        self.port.closed_on_purpose()
     }
 
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {

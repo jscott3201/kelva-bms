@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::net::{Ipv4Addr, SocketAddrV4};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bacnet_transport::any::AnyTransport;
@@ -43,6 +44,9 @@ pub(crate) struct ScriptedLink {
     traffic: watch::Receiver<Traffic>,
     answers: watch::Receiver<Answers>,
     receiver: Option<AbortHandle>,
+    /// Whether it was closed on purpose since it last started. The frames pass through a queue of its own,
+    /// which closes before the transport has an answer to that.
+    closed: AtomicBool,
 }
 
 impl ScriptedLink {
@@ -58,7 +62,15 @@ impl ScriptedLink {
             traffic,
             answers,
             receiver: None,
+            closed: AtomicBool::new(false),
         }
+    }
+
+    /// Ends its own part: nothing that the transport still receives comes through.
+    fn close(&self) {
+        // Whoever reads the queue asks why it closed as soon as it does.
+        self.closed.store(true, Ordering::Release);
+        self.receiver.iter().for_each(AbortHandle::abort);
     }
 
     fn loses_what_is_sent(&self) -> bool {
@@ -148,17 +160,22 @@ impl TransportPort for ScriptedLink {
         let link = self.transport.data_link();
         let task = tokio::spawn(receive(from_transport, to_server, traffic, answers, link));
         self.receiver = Some(task.abort_handle());
+        self.closed.store(false, Ordering::Release);
         Ok(from_link)
     }
 
     async fn stop(&self) -> Result<(), Error> {
-        self.receiver.iter().for_each(AbortHandle::abort);
+        self.close();
         self.transport.stop().await
     }
 
     fn abort(&self) {
-        self.receiver.iter().for_each(AbortHandle::abort);
+        self.close();
         self.transport.abort();
+    }
+
+    fn closed_on_purpose(&self) -> bool {
+        self.closed.load(Ordering::Acquire) || self.transport.closed_on_purpose()
     }
 
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
@@ -253,6 +270,8 @@ impl TransportPort for ScriptedLink {
 
 #[cfg(test)]
 mod tests {
+    use bacnet_transport::loopback::LoopbackTransport;
+
     use super::*;
 
     /// The senders whose frames reach the server when one frame from each of `senders` comes in.
@@ -288,6 +307,25 @@ mod tests {
     async fn every_frame_of_the_in_memory_link_reaches_the_server() {
         let heard = senders_heard(DataLink::Loopback, &[&[1], &[7]]).await;
         assert_eq!(heard, [[1], [7]]);
+    }
+
+    #[tokio::test]
+    async fn only_a_link_that_was_stopped_says_that_it_was_closed_on_purpose() {
+        for (end, on_purpose) in [("stop", true), ("abort", true), ("the other side", false)] {
+            let (transport, other_side) = LoopbackTransport::pair(vec![1], vec![2]);
+            let (_script, traffic) = watch::channel(Traffic::Both);
+            let (_script, answers) = watch::channel(Answers::default());
+            let mut link = ScriptedLink::new(transport, traffic, answers);
+            let mut from_link = link.start().await.unwrap();
+            assert!(!link.closed_on_purpose(), "{end}");
+            match end {
+                "stop" => link.stop().await.unwrap(),
+                "abort" => link.abort(),
+                _ => drop(other_side),
+            }
+            assert!(from_link.recv().await.is_none(), "{end}");
+            assert_eq!(link.closed_on_purpose(), on_purpose, "{end}");
+        }
     }
 
     #[test]

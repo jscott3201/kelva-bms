@@ -18,6 +18,9 @@ use crate::contract::{CallError, Outcome};
 /// Asks `question` as a part of `call`, for `longest` at the most. The board hears of another device at
 /// the configured address as [`listen`] tells.
 ///
+/// The stack goes on to wait for answers over a link that hears nothing any more, and then gives what it
+/// has. That would read as if nobody else were there, so such a scan fails at once, whatever it has found.
+///
 /// # Errors
 ///
 /// How the call ended, and what its caller is told.
@@ -32,7 +35,14 @@ pub(super) async fn discover<T: TransportPort + 'static>(
     let events = client.device_events();
     let own_network = || client.low_level().network_number();
     let question = async {
-        let found = timeout(longest, call.charge(client.discover(question))).await;
+        let asked = timeout(longest, call.charge(client.discover(question)));
+        let found = tokio::select! {
+            biased;
+            _ = client.receive_ended() => {
+                return Err((Outcome::LinkFailed, CallError::LinkFailed));
+            }
+            found = asked => found,
+        };
         let found = found.map_err(|_| (Outcome::Abandoned, CallError::TookTooLong))?;
         found.map_err(|error: OpsError| {
             let why = Why::of(&error);

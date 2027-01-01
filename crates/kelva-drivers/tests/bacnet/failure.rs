@@ -14,7 +14,8 @@ use kelva_drivers::contract::{
 };
 
 use crate::support::{
-    Bench, INSTANCE, POLL, READ, SECOND, downs, point, samples, settings, sources, waiting,
+    Bench, INSTANCE, POLL, READ, SECOND, device_id, downs, point, samples, settings, sources,
+    waiting,
 };
 
 #[tokio::test(start_paused = true)]
@@ -149,6 +150,8 @@ async fn a_link_that_never_opened_leaves_the_points_down_and_the_calls_without_a
     assert_eq!(scan.unwrap_err(), CallError::NotRunning);
     let now = bench.read.read_now(&[point(1)], Cause::Collection).await;
     assert_eq!(now.unwrap_err(), CallError::NotRunning);
+    let found = bench.read.inventory(device_id(), Cause::Collection).await;
+    assert_eq!(found.unwrap_err(), CallError::NotRunning);
     assert_eq!(bench.link.sent_by_node().len(), 0);
 }
 

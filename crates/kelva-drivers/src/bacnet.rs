@@ -20,7 +20,8 @@
 //!   identity under the instance that stands for any device, so that the health can name it.
 //! - A scan is one local Who-Is for the range of instances in its scope. Before the first Who-Is of
 //!   a BACnet/IP port the stack also asks the local network, once, for its number
-//!   (What-Is-Network-Number). That question is in no account and no exchange record.
+//!   (What-Is-Network-Number). That question is in no account and no exchange record. A scan whose link
+//!   fails under it fails as well, also when it had found devices by then.
 //! - Nothing else by itself. It subscribes to nothing and announces nothing.
 //! - A write or a release that command authority orders is one WriteProperty of the present value, at the
 //!   priority of the order. It goes out between two reads of the device's identity and the priority array,
@@ -100,7 +101,13 @@
 //!
 //! When the link fails or the driver has a defect, the task ends, every point is down, and the task
 //! starts again after a wait that doubles from one second to a minute. The watched points and their
-//! streams stay. A link that hears nothing any more has failed, also when it can still send.
+//! streams stay. A link that hears nothing any more has failed, also when it can still send. The stack says
+//! so, and why, as soon as its port has stopped receiving, and the text of the failure names the reason. A
+//! UDP port stops at once when its socket is closed or broken. Errors that may pass it bears for ten seconds
+//! in a row, and stops then. Whatever the reason is, it is a failure while the driver reads, because the
+//! driver closes a link only when it has ended its reads. Every call under way then fails at once, also one
+//! that waits for the pace, and that is no miss of the device. A write that had gone out may have been
+//! carried out.
 //!
 //! A link may be deaf without a sign of it. So while the device is silent, the driver also closes the
 //! link after a probe and opens it again, at most once in each [`Limits::longest_probe_wait`]. That is
@@ -135,11 +142,10 @@
 //! # Why it polls in a loop of its own
 //!
 //! The stack has a watch hub that batches, subscribes and backs off by itself. The hub sends its own
-//! requests, and nothing tells the caller of each one and what came of it, so neither a cause nor an
-//! exchange record could be given for them. This driver therefore reads with the device handle, and
-//! writes one record for each call of it ([`Covers::Call`]), with the number of requests that the
-//! call made. It returns to the hub in v0.3, once the stack reports every request, those of the hub
-//! too.
+//! requests. The stack can report each of them, and what it was for, but the driver does not take those
+//! reports yet, so neither a cause nor an exchange record could be given for them. This driver therefore
+//! reads with the device handle, and writes one record for each call of it ([`Covers::Call`]), with the
+//! number of requests that the call made. It returns to the hub in v0.3.
 //!
 //! [`Covers::Call`]: crate::contract::Covers::Call
 //!
@@ -180,6 +186,13 @@ pub use settings::{DeviceSettings, InvalidSettings, IpPort, Limits, NetworkSetti
 use writing::Writer;
 
 use crate::contract::{Driver, DriverTask};
+
+/// The commit of the BACnet stack that the driver is built with, as 40 hexadecimal digits.
+///
+/// A site revision names it among the pins of the build that checked it. The stack does not say its own
+/// commit, so it stands here, and `scripts/check-pins.sh` refuses any other than that of the root
+/// `Cargo.toml`.
+pub const STACK_COMMIT: &str = "f0c4b43f240f03d6cdceb0195a1e10891877ca37";
 
 /// Starts the driver on a BACnet/IP port. It returns at once: the port opens in the driver's task,
 /// and the health of the network tells whether it did.
