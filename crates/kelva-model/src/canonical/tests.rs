@@ -216,6 +216,58 @@ fn the_first_value_past_each_bound_has_no_text_and_the_one_before_has() {
     }
 }
 
+/// Every row of `document`, where it is.
+fn rows_of(document: &Value) -> SomeRows<'_> {
+    let records = document.as_object().unwrap().iter();
+    let records = records.map(|(name, rows)| {
+        let rows = rows.as_object().unwrap().iter();
+        let rows = rows.map(|(key, row)| (key.as_str(), row));
+        (name.as_str(), rows.collect())
+    });
+    records.collect()
+}
+
+/// The document has two records and three rows, and the value stands in one of them.
+#[test]
+fn the_rows_of_a_document_have_its_text_and_its_bounds() {
+    let document =
+        |value: Value| json!({ "b": { "1": {}, "2": { "it": value } }, "a": { "1": {} } });
+    let nested = |depth| (1..depth).fold(json!([]), |inside, _| json!([inside]));
+    let values = |values| json!(vec![0; values - 1]);
+    let long = |bytes| json!("x".repeat(bytes - 2));
+    // What the document has beside the value: its bytes, and itself, two records and three rows.
+    let bytes = write(&document(json!(0))).unwrap().len() - 1;
+    for (reason, last, first) in [
+        (
+            Reason::TooDeep,
+            nested(MAX_DEPTH - 3),
+            nested(MAX_DEPTH - 2),
+        ),
+        (
+            Reason::TooManyValues,
+            values(MAX_VALUES - 6),
+            values(MAX_VALUES - 5),
+        ),
+        (
+            Reason::TooLong,
+            long(MAX_BYTES - bytes),
+            long(MAX_BYTES - bytes + 1),
+        ),
+    ] {
+        let last = document(last);
+        let whole = write(&last);
+        assert!(whole.is_ok(), "{reason:?}");
+        assert!(
+            whole == write_rows(rows_of(&last)),
+            "{reason:?}: another text"
+        );
+        let first = document(first);
+        for refused in [write(&first), write_rows(rows_of(&first))] {
+            assert_eq!(self::reason(refused), Some(reason));
+        }
+    }
+}
+
 /// What is written of a value that is too long takes no more memory than one that fits.
 #[test]
 fn a_text_for_which_there_is_no_room_is_not_begun() {
