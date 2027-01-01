@@ -39,10 +39,9 @@ use crate::rows::{Fields, RowId};
 /// | The heaviest edited rows, which are in memory three times | 225 |
 /// | The heaviest new rows on a site without a revision | 225 |
 ///
-/// The rows of a section are counted over its parts, and only one part of a section that is held against its digests is
-/// built at a time, so cutting it into parts takes up to 10 MB more and not another section. On macOS the allocator keeps
-/// large blocks that are free, to use them again. There a process took up to 247.5 MB when a section was one document, and it
-/// was not measured again since.
+/// The rows of a section are counted over its parts, and the parts are built one after the other, so cutting it into parts
+/// takes up to 10 MB more and not another section. On macOS the allocator keeps large blocks that are free, to use them
+/// again. There a process took up to 247.5 MB when a section was one document, and it was not measured again since.
 pub const HEAVIEST_LOAD: usize = 210_000_000;
 
 /// The most bytes that a head takes, counted in the same way. It leaves room for one full call of changes, so a site that
