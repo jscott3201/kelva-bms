@@ -63,52 +63,63 @@ fn a_name_that_is_too_long_by_one_byte_is_an_error_wherever_somebody_looks_at_it
     }
 }
 
-/// SQLite has a long entry of an index in its memory once while it compares it with another one. Whoever asks for the value
-/// has it there several times, and then once more.
+/// Only whoever walks through the names has a long one in memory: SQLite reads the entry of the index once to compare it.
+/// Nobody else has any of a value that is too long.
 ///
 /// The limit is for the whole process, and nobody can raise it again. Each test has a process of its own.
 #[test]
 fn a_value_of_any_length_in_a_row_is_not_taken_out_of_the_store() {
     const LONG: usize = 8_000_000;
-    let long = "z".repeat(LONG);
-    let sets = |column: &str, section: &str| {
-        format!(
-            "UPDATE model_revision_part SET {column} = zeroblob({LONG}) WHERE revision = 1 AND section = '{section}'"
-        )
+    let after = |does: &str| {
+        let site = site();
+        Hand::of(&site.folder).does(does);
+        site
     };
-    let sites = [
-        ("a part", "drivers", &*long, OF_DRIVERS),
-        ("a section", &*long, "_", Part::Record),
+    let (name, digest) = (
+        format!("hex(zeroblob({LONG} / 2))"),
+        format!("zeroblob({LONG})"),
+    );
+    let rows = [
+        (&*name, "'_'", "NULL"),
+        ("'drivers'", &*name, "NULL"),
+        ("'drivers'", "'_'", &*digest),
     ];
-    let mut sites: Vec<_> = sites
-        .map(|(what, section, part, names)| {
-            let site = site();
-            Hand::of(&site.folder).names(HEAD, section, part, None);
-            (what, site, names)
-        })
-        .into();
-    let digest = site();
-    Hand::of(&digest.folder).does(&sets("digest", "drivers"));
-    sites.push(("a digest", digest, OF_DRIVERS));
-    let other = Connection::open_in_memory().unwrap();
-    let most = LONG * 7 / 4;
-    let sets = format!("PRAGMA hard_heap_limit = {most}");
-    let set: i64 = other.query_row(&sets, [], |row| row.get(0)).unwrap();
-    assert_eq!(set as usize, most);
-    for (what, site, names) in &mut sites {
-        let head = read(&mut site.writer, HEAD).map(drop);
-        assert_eq!(head, altered(*names), "{what}");
-        // As for a head before this one.
-        let later = site.writer.read(|moment| {
-            let later = expect_none_later(moment, Some(HEAD - 1));
-            Ok::<_, StoreError>(later)
+    let mut sites = rows.map(|(section, part, digest)| {
+        after(&format!(
+            "INSERT INTO model_revision_part VALUES (5, {section}, {part}, {digest})"
+        ))
+    });
+    let mut old = after(&format!(
+        "UPDATE model_revision_part SET digest = {digest} WHERE revision = 1 AND section = 'drivers'"
+    ));
+    let limit = |most: usize| {
+        let other = Connection::open_in_memory().unwrap();
+        let sets = format!("PRAGMA hard_heap_limit = {most}");
+        let set: i64 = other.query_row(&sets, [], |row| row.get(0)).unwrap();
+        assert_eq!(set as usize, most);
+    };
+    limit(LONG * 7 / 4);
+    let walked = read(&mut sites[1].writer, HEAD).map(drop);
+    assert_eq!(walked, altered(OF_DRIVERS));
+    limit(LONG * 3 / 4);
+    let digests = |moment: &Transaction<'_>| read_record(moment, HEAD).map(|it| it.digests);
+    for (site, row) in sites.iter_mut().zip(rows) {
+        let looks = site.writer.read(|moment| {
+            let (revision, part) = (5, Part::Record);
+            let next = Digests {
+                revision,
+                ..digests(moment)?
+            };
+            let under_it = expect_its_changes(moment, &next);
+            assert_eq!(under_it, Err(Unreadable::Altered { revision, part }));
+            Ok::<_, Unreadable>(expect_none_later(moment, Some(HEAD)))
         });
-        let is_named = matches!(
-            later.unwrap(),
-            Err(NotPublished::NamedLater { revision: HEAD, .. })
-        );
-        assert!(is_named, "{what}");
+        let (revision, part) = (5, None);
+        let later = NotPublished::NamedLater { revision, part };
+        assert_eq!(looks, Ok(Err(later)), "{row:?}");
     }
+    let list = |moment: &Transaction<'_>| list(moment, &digests(moment)?, Section::Drivers);
+    assert_eq!(old.writer.read(list).map(drop), altered(OF_DRIVERS));
 }
 
 /// How many steps SQLite takes for it, and what comes out.
