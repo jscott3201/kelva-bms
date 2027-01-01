@@ -33,7 +33,7 @@ tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 bacnet-encoding.workspace = true
 bacnet-services.workspace = true
 bacnet-types.workspace = true
-kelva-base = { path = "../kelva-base", features = ["simulated-clock", "store"] }
+kelva-base = { path = "../kelva-base", features = ["fault-injection", "simulated-clock", "store"] }
 kelva-bench-device = { path = "../../bench/crates/kelva-bench-device" }
 kelva-drivers = { path = "../kelva-drivers" }
 open-control-library.workspace = true

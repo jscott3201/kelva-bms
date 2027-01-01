@@ -48,7 +48,7 @@ pub(super) fn before(
 
 /// Holds each checkpoint of `store` until the test lets it go, and tells when one has come so far. When the test lets go
 /// of its end, none is held any more.
-fn hold(store: &Store) -> (Receiver<()>, Sender<()>) {
+pub(super) fn hold(store: &Store) -> (Receiver<()>, Sender<()>) {
     let (comes, has_come) = mpsc::channel();
     let (goes, may_go) = mpsc::channel();
     before(store, move |_| {

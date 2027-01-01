@@ -367,6 +367,7 @@ async fn a_part_that_is_over_is_refused_while_the_disk_or_the_device_is_gone_and
     assert_eq!(site.sent(), (0, 0));
 
     node.halt(Halt::BeforeWrite);
+    drop(part);
     node.crash(&site).await;
     site.device.resume_answering();
     let node = site.start_node(boot("second", true)).await;
