@@ -613,6 +613,10 @@ impl TransportPort for Cable {
             return Ok(());
         }
         let held = self.wire.slot(npdu).await;
+        // The power can go while the device is asked what it holds.
+        if self.is_dead.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         let now = self.wire.clock.now().monotonic();
         let frame = {
             let mut line = self.wire.line();
@@ -653,8 +657,38 @@ impl TransportPort for Cable {
 }
 
 mod tests {
+    use std::future::poll_fn;
+    use std::pin::pin;
+    use std::task::Poll;
+
+    use kelva_bench_device::InMemoryLink;
+
     use super::*;
     use crate::support::{SECOND, SETPOINT, Site, set};
+
+    /// The cable asks the device what the slot holds before it lets a write through, and the power can go meanwhile.
+    #[tokio::test(start_paused = true)]
+    async fn a_write_that_waits_in_the_cable_when_the_power_goes_never_leaves() {
+        let (site, node) = Site::with_node().await;
+        let claim = site.claim(&node, set("a", 21.0)).await.id;
+        let frames = site.link.sent_by_node();
+        let writes = |frame: &Bytes| service(frame).is_some_and(|it| it.1.service_choice == WRITE);
+        let write = frames.into_iter().find(writes).unwrap();
+        site.release(&node, claim).await.unwrap();
+        assert_eq!((site.sent(), site.slots(SETPOINT).await), ((1, 1), vec![]));
+        let cable = Cable {
+            port: site.link.node_port(),
+            wire: Arc::clone(&site.wire),
+            is_dead: Arc::clone(&node.is_dead),
+        };
+        let mut sends = pin!(cable.send_unicast(&write, &InMemoryLink::DEVICE_MAC));
+        let now = poll_fn(|context| Poll::Ready(sends.as_mut().poll(context))).await;
+        assert!(now.is_pending(), "it does not wait in the cable");
+        node.crash(&site).await;
+        sends.await.unwrap();
+        site.pass(SECOND).await;
+        assert_eq!((site.sent(), site.slots(SETPOINT).await), ((1, 1), vec![]));
+    }
 
     /// The node sends no such release, so this one is made here and given to the check.
     #[tokio::test(start_paused = true)]

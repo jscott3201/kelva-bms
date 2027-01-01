@@ -4,13 +4,26 @@
 //! do by itself on a busy machine.
 //!
 //! A core part has none in its changes: nothing here holds up a [`Writer`](super::Writer) that changes something.
+//!
+//! A test that takes the power from a node waits with [`Closing`] until that node has let go of its store.
 
 use std::cell::Cell;
 use std::fmt;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::future::{poll_fn, ready};
+use std::pin::pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::task::{Context, Poll};
+use std::thread;
 use std::time::Duration;
 
-use super::Store;
+use tokio::task::yield_now;
+
+use super::wait::Wait;
+use super::{Shared, Store};
+
+/// How long a node that was killed may take to let go of its store, with all that a test waits for before. It is more than the
+/// three seconds after which a store that closes lets a checkpoint go on by itself.
+const CLOSES_WITHIN: Duration = Duration::from_secs(10);
 
 /// A place in each change of a [service](super::ServiceWriter), one in its start and one in its look for the files, on the
 /// thread of that service, and one in every reading.
@@ -87,5 +100,90 @@ impl Store {
 
     pub(super) fn faults(&self) -> Arc<Faults> {
         Arc::clone(&self.0.faults)
+    }
+
+    /// What tells when this store is closed. Take it before the node is dropped that has the store.
+    #[must_use]
+    pub fn closing(&self) -> Closing {
+        Closing {
+            store: Arc::downgrade(&self.0),
+            is_open: Arc::downgrade(&self.0.is_open),
+        }
+    }
+}
+
+/// Tells when a store is closed: when every writer, the store's own connection and the thread of the
+/// [checkpoint](super::Checkpoints) have let go of it. Nothing of the node that had it can change a file of the store after
+/// that, and the next node opens one of its own. This does not keep it open.
+///
+/// A connection that [only reads](super::open_to_read) is not counted. It changes no file when it closes. One that opens after
+/// the store has closed makes the log and its index beside the file.
+#[derive(Clone, Debug)]
+pub struct Closing {
+    store: Weak<Shared>,
+    is_open: Weak<()>,
+}
+
+impl Closing {
+    /// Waits until the store is closed, for ten seconds of real time at most.
+    ///
+    /// The other tasks of the runtime go on meanwhile, because one that was cut off lets go of what it has only when its
+    /// runtime comes to it. A paused clock of Tokio stands still.
+    ///
+    /// # Panics
+    ///
+    /// When the store is still open then. Something of the node goes on, or the test itself has a handle of the store.
+    pub async fn wait(&self) {
+        self.wait_after("nothing", ready(())).await;
+    }
+
+    /// Waits until `ends` is over, which is the end of another part of the node, and then as [`wait`](Self::wait) does. Both
+    /// have the ten seconds together.
+    ///
+    /// `ends` must not wait for a timer of a paused clock: that clock stands still here, and the test would be red.
+    ///
+    /// # Panics
+    ///
+    /// As `wait` does, and when `ends` is not over then. The message says that `who` still runs.
+    pub async fn wait_after(&self, who: &str, ends: impl Future<Output = ()>) {
+        self.wait_for(CLOSES_WITHIN, who, ends).await;
+    }
+
+    pub(super) async fn wait_for(
+        &self,
+        limit: Duration,
+        who: &str,
+        ends: impl Future<Output = ()>,
+    ) {
+        let wait = Wait::of(limit);
+        let mut ends = pin!(ends);
+        let has_ended = |context: &mut Context<'_>| ends.as_mut().poll(context).is_ready();
+        until(&wait, has_ended, || {
+            format!("{who} still runs after {limit:?}")
+        })
+        .await;
+        let is_closed = |_: &mut Context<'_>| self.is_open.strong_count() == 0;
+        until(&wait, is_closed, || {
+            let holders = self.store.strong_count();
+            format!(
+                "the store is still open after {limit:?}. Handles and writers that have it: {holders}. With none it is the \
+                 store's own connection or the thread of the checkpoint."
+            )
+        })
+        .await;
+    }
+}
+
+/// Lets the threads and the tasks of a node go on until `is_over`, and fails with what `says` when nothing is left of `wait`.
+async fn until(
+    wait: &Wait,
+    mut is_over: impl FnMut(&mut Context<'_>) -> bool,
+    says: impl Fn() -> String,
+) {
+    while !poll_fn(|context| Poll::Ready(is_over(context))).await {
+        assert!(!wait.left().is_zero(), "{}", says());
+        // A thread of the node needs the time, and a task of it the runtime.
+        thread::sleep(Duration::from_millis(1));
+        yield_now().await;
     }
 }

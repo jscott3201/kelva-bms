@@ -1,26 +1,42 @@
 //! What becomes of the claims when the node stops, and when it starts again.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
 use kelva_base::id::PointId;
+use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::Point as Simulated;
+use kelva_drivers::bacnet::start_on;
 use kelva_points::command::{
-    Answer, AskedEnd, ClaimState, Level, PersonName, RequestKey, WriteRequest, Writer,
+    Answer, AskedEnd, ClaimState, Level, PersonName, ReleaseRequest, RequestKey, WriteRequest,
+    Writer,
 };
 use kelva_points::point::{PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
 use kelva_points::text::FieldText;
 use tokio::time::{Instant, sleep};
 
-use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, setpoint};
+use super::building::{Building, Log, OFF, ON, Running, SECOND, fan, left, setpoint, until};
 use crate::node::{Part, StepEnd};
 
 const FAN: Simulated = Simulated::SupplyFanCommand;
 const SETPOINT: Simulated = Simulated::SupplyAirTemperatureSetpoint;
 
 impl Running {
-    /// Takes the power from the node.
-    pub async fn crash(self) {
+    /// Takes the power from the node, and waits until its driver has ended and nothing of it has the store open any more. A
+    /// test that has a handle of its own on a part of this node lets go of it before.
+    ///
+    /// The second at the end is for a frame that waits in the link: it can still leave after the driver has ended (AIO-1307).
+    pub async fn crash(mut self) {
+        // A node that has stopped has neither, and no power can be taken from it.
+        let store = self.node.parts.store.as_ref().unwrap().closing();
+        let driver = self.node.parts.driver.take().unwrap().task;
+        // First what asks for writes, so that no order follows while the driver ends. An order that is under way has a task of
+        // its own, which the driver ends and not who asked for it.
         drop(self.node);
-        // What the disk is at ends by itself.
+        store.wait_after("the driver", driver.stop()).await;
         sleep(SECOND).await;
     }
 
@@ -191,6 +207,109 @@ async fn a_claim_from_before_a_loss_of_power_is_released_by_the_next_start() {
     assert!(told.len() == 1 && told[0].contains(&claim), "{told:?}");
     let _ = node.node.stop().await;
     assert_eq!(building.ledger(), ["over restarted - restarted"]);
+}
+
+/// The link tells what the node sends, which the kill itself cannot see.
+#[tokio::test(start_paused = true)]
+async fn a_killed_node_sends_nothing_more() {
+    let (building, node) = Building::with_node().await;
+    node.turn_on_the_fan().await;
+    let sent = || building.link.sent_by_node().len();
+    let before = sent();
+    sleep(60 * SECOND).await;
+    assert!(sent() > before, "a node that runs sends nothing either");
+    node.crash().await;
+    let before = sent();
+    sleep(600 * SECOND).await;
+    assert_eq!(sent(), before);
+}
+
+/// A release has asked what its slot holds when the power goes. A driver that went on would empty the slot after the answer.
+#[tokio::test(start_paused = true)]
+async fn a_node_that_is_killed_in_the_middle_of_a_release_never_finishes_it() {
+    let (building, node) = Building::with_node().await;
+    let claim = node.turn_on_the_fan().await.parse().unwrap();
+    // The command path looks at the slots after its start, and that is over by then.
+    sleep(10 * SECOND).await;
+    building.device.answer_after(SECOND / 2);
+    let sent = || building.link.sent_by_node();
+    let before = sent().len();
+    // Only an order asks for the slots: property 87, after the tag of a property in such a request.
+    let (object, slots) = (FAN.object().encode(), [0x09, 87]);
+    let asks_for_them = || {
+        sent()[before..].iter().any(|frame| {
+            frame.windows(4).any(|it| it == object) && frame.windows(2).any(|it| it == slots)
+        })
+    };
+    let commands = &node.node.parts.authority.as_ref().unwrap().commands;
+    drop(commands.release(ReleaseRequest {
+        claim,
+        by: Writer::PersonAsNamed(PersonName::new("Grace").unwrap()),
+        reason: None,
+    }));
+    until("the release asks for the slots", asks_for_them).await;
+    node.crash().await;
+    let before = sent().len();
+    sleep(600 * SECOND).await;
+    assert_eq!((sent().len(), building.slot(FAN).await), (before, Some(ON)));
+}
+
+/// Gives the node a driver that has its link when `opens` is over, and waits until that has begun. It blocks a thread, and a
+/// task that was cut off goes on to its next wait.
+fn have_a_driver_open(
+    building: &Building,
+    node: &mut Running,
+    opens: impl Fn() + Send + Sync + 'static,
+) {
+    let (begins, has_begun) = channel();
+    let link = building.link.clone();
+    let connect = move || {
+        begins.send(()).unwrap();
+        opens();
+        Ok(link.node_port())
+    };
+    let settings = building.configuration().site().network().clone();
+    let (clock, heartbeat) = (building.clock.clock(), Heartbeat::default());
+    let driver = start_on(settings, clock, heartbeat, connect).unwrap();
+    node.node.parts.driver.as_mut().unwrap().task = driver.task;
+    has_begun.recv().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_kill_waits_for_a_driver_that_takes_its_time_to_end() {
+    let (building, mut node) = Building::with_node().await;
+    let has_ended = Arc::new(AtomicBool::new(false));
+    let ends = Arc::clone(&has_ended);
+    have_a_driver_open(&building, &mut node, move || {
+        thread::sleep(2 * SECOND);
+        ends.store(true, Ordering::SeqCst);
+    });
+    node.crash().await;
+    assert!(has_ended.load(Ordering::SeqCst));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[should_panic(expected = "the driver still runs after 10s")]
+async fn a_kill_fails_the_test_when_the_driver_of_the_node_does_not_end() {
+    let (building, mut node) = Building::with_node().await;
+    // The thread is let go when this test is over, however it ends.
+    let (_lets_go, held) = channel::<()>();
+    let held = Mutex::new(held);
+    have_a_driver_open(&building, &mut node, move || {
+        let _ = held.lock().unwrap().recv();
+    });
+    node.crash().await;
+}
+
+/// A test that went on would have the killed node beside the next one.
+#[tokio::test(start_paused = true)]
+#[should_panic(
+    expected = "the store is still open after 10s. Handles and writers that have it: 1."
+)]
+async fn a_kill_fails_the_test_when_something_keeps_the_store_of_the_node_open() {
+    let (_building, node) = Building::with_node().await;
+    let _keeps_it_open = node.node.parts.store.clone();
+    node.crash().await;
 }
 
 /// The slot is looked at before anything is sent to it.

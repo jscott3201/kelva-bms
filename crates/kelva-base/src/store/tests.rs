@@ -6,6 +6,8 @@
 mod bytes;
 mod change;
 pub(super) mod checkpoint;
+#[cfg(feature = "fault-injection")]
+mod closing;
 mod disk_errors;
 #[cfg(feature = "fault-injection")]
 mod faults;

@@ -12,6 +12,7 @@ use kelva_base::clock::trust::{BootWait, ClockState, SimulatedTrust, TrustReason
 use kelva_base::clock::{BootId, MonotonicTime, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
+use kelva_base::store::faults::Closing;
 use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
@@ -390,6 +391,7 @@ impl Site {
             path,
             driver: task,
             is_dead,
+            store: store.closing(),
         };
         // The driver hears of the device, and a second later the command path looks at it.
         self.pass(2 * SECOND).await;
@@ -585,7 +587,9 @@ pub struct Node {
     halt: Arc<Mutex<Option<Halt>>>,
     path: JoinHandle<()>,
     driver: DriverTask,
-    is_dead: Arc<AtomicBool>,
+    /// Shared with the cable of this node.
+    pub is_dead: Arc<AtomicBool>,
+    store: Closing,
 }
 
 #[derive(Clone)]
@@ -647,13 +651,27 @@ impl Node {
         read_backs.told.lock().unwrap().get(claim) == Some(&made)
     }
 
-    /// Takes the power from the node: nothing of it is sent or stored any more.
+    /// Takes the power from the node: nothing of it is sent or stored any more, and nothing of it has the store open. A test
+    /// that has a handle of its own on the node lets go of it before.
+    ///
+    /// The second at the end is for what was cut off and has nothing of the store, such as the driver, whose end nobody waits for
+    /// here. An order of it can have a frame that waits in the link after that too (AIO-1307).
     pub async fn crash(self, site: &Site) {
         self.is_dead.store(true, Ordering::Relaxed);
         self.path.abort();
         assert!(self.path.await.unwrap_err().is_cancelled());
-        // What the disk is at ends by itself.
+        self.releaser.turns.nobody_asks();
+        drop((self.commands, self.releaser, self.read, self.driver));
+        self.store.wait().await;
+        site.pass(SECOND).await;
+    }
+
+    /// Ends the command path alone, as a panic in it would. The driver goes on for as long as somebody has what this gives.
+    pub async fn end_the_path(self, site: &Site) -> DriverTask {
+        self.path.abort();
+        assert!(self.path.await.unwrap_err().is_cancelled());
         site.pass(STEP).await;
+        self.driver
     }
 
     /// The node without anybody who could ask for something.
