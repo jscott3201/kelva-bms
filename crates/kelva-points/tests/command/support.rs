@@ -662,6 +662,14 @@ impl Node {
         site.pass(STEP).await;
     }
 
+    /// Ends the command path alone, as a panic in it would. The driver goes on for as long as somebody has what this gives.
+    pub async fn end_the_path(self, site: &Site) -> DriverTask {
+        self.path.abort();
+        assert!(self.path.await.unwrap_err().is_cancelled());
+        site.pass(STEP).await;
+        self.driver
+    }
+
     /// The node without anybody who could ask for something.
     pub fn without_callers(self) -> DriverTask {
         self.releaser.turns.nobody_asks();
