@@ -548,8 +548,15 @@ fn a_release_is_answered_also_while_a_read_of_the_disk_never_returns() {
     let runtime = Unwaited::new();
     runtime.block_on(async {
         let (folder, slots) = (Folder::new(), Slots::default());
-        let (commands, _) = claims_that_end_together(&folder, &slots).await;
-        let [over, open] = [0, 1].map(|number| commands.open_claims()[number].id);
+        let commands = start(&folder, &slots);
+        // These last for hours. On a busy machine a claim of a few seconds can end by its own time before the test
+        // releases it, and the right answer is `Ending` or `NotOpen` then.
+        let over = commands.write(request(1, AskedEnd::Default)).await;
+        let open = commands.write(request(2, AskedEnd::Default)).await;
+        let [over, open] = [over, open].map(|answer| {
+            assert_eq!(answer.outcome, Outcome::Applied);
+            answer.claim.unwrap().id
+        });
         let ended = commands.release(end_of(over)).await.unwrap();
         assert_eq!(ended.state, ClaimState::Over(EndCause::Released));
         let other = Connection::open(folder.file()).unwrap();

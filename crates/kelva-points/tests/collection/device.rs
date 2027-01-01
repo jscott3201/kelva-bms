@@ -28,6 +28,8 @@ use kelva_points::table::{Intake, LatestValues, PointState, Quality};
 use kelva_points::text::FieldText;
 use tokio::time::sleep;
 
+mod units;
+
 const SECOND: Duration = Duration::from_secs(1);
 const STEP: Duration = Duration::from_millis(50);
 

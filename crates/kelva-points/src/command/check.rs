@@ -241,6 +241,15 @@ mod tests {
                 }),
             ),
             (
+                Refusal::WrongUnit,
+                Box::new(|r| {
+                    r.unit = Some(PointUnit {
+                        unit: Unit::DegreesFahrenheit,
+                        ..CELSIUS
+                    })
+                }),
+            ),
+            (
                 Refusal::OutOfRange,
                 Box::new(|r| r.value = Value::Number(30.1)),
             ),

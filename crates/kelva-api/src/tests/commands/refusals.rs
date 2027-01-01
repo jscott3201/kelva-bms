@@ -7,6 +7,7 @@ use bacnet_types::primitives::PropertyValue;
 use kelva_base::supervision::Fence;
 use kelva_bench_device::Instead;
 use kelva_points::command::{EndCause, LevelTable, Refusal, Sent};
+use kelva_points::point::{Accepts, PointUnit, Scale, Unit};
 use serde_json::json;
 use tokio::time::sleep;
 
@@ -143,6 +144,11 @@ async fn what_the_request_itself_breaks_is_refused_with_a_claim_that_says_so() {
         (
             SETPOINT,
             body("/value/unit", difference),
+            Refusal::WrongUnit,
+        ),
+        (
+            SETPOINT,
+            body("/value/unit/code", json!("DEG_F")),
             Refusal::WrongUnit,
         ),
         (SETPOINT, to(30.01), Refusal::OutOfRange),
@@ -296,6 +302,52 @@ async fn a_number_with_hundreds_of_digits_is_told_in_a_few() {
         assert_eq!(answer.json()["claim"]["value"]["number"], number);
     }
     assert_eq!(building.sent(), (0, 0));
+}
+
+/// The API knows the name of each of them, or the answer would be that the body is none.
+#[tokio::test(start_paused = true)]
+async fn a_command_can_be_in_any_unit_of_the_node_and_only_one_in_that_of_its_point_is_sent() {
+    let building = Building::new().await;
+    let units = PropertyIdentifier::UNITS;
+    let fahrenheit = Instead::Value(PropertyValue::Enumerated(64));
+    building
+        .device
+        .answer_with(AIR_SETPOINT.object(), units, fahrenheit);
+    let mut settings = settings();
+    settings.allowed[0].accepts = Accepts::Number {
+        unit: Some(PointUnit {
+            unit: Unit::DegreesFahrenheit,
+            scale: Scale::Absolute,
+        }),
+        range: Some(50.0..=86.0),
+    };
+    let mut node = building.start(settings).await;
+    let body = |unit: &str| with(to(70.5), "/value/unit/code", json!(unit));
+    for unit in Unit::ALL {
+        if *unit != Unit::DegreesFahrenheit {
+            let answer = node
+                .command(SETPOINT, unit.code(), &body(unit.code()))
+                .await;
+            check(&answer, Refusal::WrongUnit);
+        }
+    }
+    assert_eq!(building.sent(), (0, 0));
+
+    let answer = node.command(SETPOINT, "own", &body("DEG_F")).await;
+    assert_eq!(answer.status, 200, "{:?}", answer.json());
+    let value =
+        json!({"kind": "number", "number": 70.5, "unit": {"code": "DEG_F", "scale": "absolute"}});
+    assert_eq!(answer.json()["value"], value);
+    assert_eq!(answer.json()["outcome"], json!({"is": "applied"}));
+    assert_eq!(building.degrees().await, Some(70.5));
+    assert_eq!(building.sent(), (1, 0));
+    // The reading of the point is in its own unit too.
+    sleep(6 * SECOND).await;
+    let reading = node
+        .api
+        .get(&format!("/api/v0/points/{}", point(SETPOINT)))
+        .await;
+    assert_eq!(reading.json()["state"]["value"], value);
 }
 
 #[tokio::test(start_paused = true)]
