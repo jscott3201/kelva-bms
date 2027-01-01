@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// What stands in the outermost object, one row for each kind, with ` | ` between two texts.
+/// What stands in the outermost object. A row begins with its kind, and ` | ` stands between two texts. Four bytes from the
+/// `\u123é` on end inside its last letter.
 const INSIDE: &str = r##"
 Comment | // c | /* c */ | # c | "a" // c | "a" /* c */: 1 | "a" # c | "a": // c | "a": /* c */ 1 | "a": # c
 Comment | "a":1 // c | "a":1 /* c */ | "a":1# c | "a":1, // c | "a":1, # c | "a":[// c | "a":[1 /* c */] | "a":[1, # c
@@ -15,7 +16,7 @@ NumberForm | "a":-a | "a":--1 | "a":1.5.2 | "a":1e5.2 | "a":1-2 | "a":1+ | "a":2
 NoValue | "a":'a' | "a":nan | "a":NaN | "a":+1 | "a":.5 | "a":True | "a":truth | "a":nul | "a":fals | "a":b
 NoValue | "a": | "a":[,1] | "a":[1,,2] | "a"::1 | "a":, "b":1 | "a":[} | "a":]
 UnknownEscape | "a":"\x" | "a":"\U0041" | "a":"\u12g4" | "a":"\u+123" | "a":"\u12é4" | "a":"\u" | "a":"\'" | "a":"\é"
-UnknownEscape | "\x":1 | "\u12g4":1 | "\u12é4":1 | "a":"\ud83d\u12g4" | "a":["\0"]
+UnknownEscape | "\x":1 | "\u12g4":1 | "\u123é":1 | "a":"\u123é" | "a":"\u1€" | "a":"\ud83d\u12g4" | "a":["\0"]
 HalfOfAPair | "a":"\ud800" | "a":"\udc00" | "a":"\ud800A" | "a":"\ud800\u0041" | "a":"\ud800\ud800" | "a":"\udbff\n"
 HalfOfAPair | "\ud800":1 | "\udc00":1 | "\ud800A":1 | "\ud800\u0041":1 | "\ud800\ud800":1 | "a":"b\udfffc"
 "##;
