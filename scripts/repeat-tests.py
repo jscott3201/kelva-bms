@@ -455,13 +455,13 @@ def self_test() -> None:
             tests, stop = {tuple(A.split()), tuple(B.split())}, nextest_report.FIRST + 100
             expect(case, verdict(results_of(report), tests, runs, stop)[:2], (good, lines))
 
-        # The whole program in a tree of its own, with the stand-in. Whatever it starts has its standard error, so
+        # The gate's part in a tree of its own, with the stand-in. Whatever it starts has its standard error, so
         # `communicate` comes back only when all of it has ended.
         programs = tree / "bin"
-        for made in (programs, tree / "scripts"):
+        for made in (programs, tree / "scripts", tree / ".agents"):
             made.mkdir()
-        for source in (__file__, nextest_report.__file__):
-            (tree / "scripts" / Path(source).name).write_bytes(Path(source).read_bytes())
+        for name in (".agents/gate.sh", "scripts/repeat-tests.py", "scripts/nextest_report.py"):
+            (tree / name).write_bytes((ROOT / name).read_bytes())
         (programs / "cargo").write_text(STAND_IN.replace("{python}", sys.executable))
         (programs / "cargo").chmod(0o755)
         environment = os.environ | {"PATH": f"{programs}{os.pathsep}{os.environ['PATH']}"}
@@ -486,7 +486,7 @@ def self_test() -> None:
             (programs / "plan").write_text(json.dumps(whole))
             # A report that an earlier run left, in which all is well.
             report.write_text(report_of(WHOLE, WHOLE).replace(BEGAN, began))
-            command = [sys.executable, str(tree / "scripts" / Path(__file__).name), "all()", *arguments]
+            command = ["bash", str(tree / ".agents/gate.sh"), "repeat", "all()", *arguments]
             pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
             alone = 0 if group else -1
             patched = environment | {"PYTHONPATH": modules}
@@ -511,11 +511,14 @@ def self_test() -> None:
             if send:
                 expect(f"{case}, and nextest was told", (programs / f"{whole['hangs']} left").exists(), True)
 
+        def told(action: str) -> list[str]:
+            """What the stand-in was asked for, or nothing when it did not run."""
+            return json.loads((programs / action).read_text()) if (programs / action).exists() else []
+
         two, abort = report_of(WHOLE, WHOLE), (B, TO_THE_END, ABORT)
         red = report_of(WHOLE, [(A, SHORT, None), (B, SHORT, PANIC)])
         run("a_green_run", (0, "2 whole rounds of 2 tests, 2 asked for. None"), "--runs", "2", report=two)
-        asked = json.loads((programs / "run").read_text())
-        built = json.loads((programs / "list").read_text())
+        asked, built = told("run"), told("list")
         same = ["--workspace", "--locked", "--profile=repeat", "--filterset=all()"]
         expect("the_same_build_for_the_list_and_the_run", (built[:4], asked[:4]), (same, same))
         want = ["--stress-count=2", f"--test-threads={3 * cores()}", "--no-tests=fail", "--retries=0"]
@@ -525,7 +528,7 @@ def self_test() -> None:
         early = report_of(WHOLE, [(A, SHORT, None), abort])
         stopped = {"hangs": "run", "run": 100, "report": early}
         run("the_time_is_over", (0, "1 test run cut off"), "--minutes", "0.05", **stopped)
-        expect("a_time_alone_asks_for_no_count", json.loads((programs / "run").read_text())[4], "--stress-duration=63s")
+        expect("a_time_alone_asks_for_no_count", told("run")[4:5], ["--stress-duration=63s"])
         no = "There is no result."
         # Python runs this at its start: the wall clock jumps when a program is two seconds old.
         (tree / "sitecustomize.py").write_text(
