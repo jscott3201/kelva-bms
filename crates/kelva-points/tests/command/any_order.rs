@@ -54,7 +54,8 @@ enum Told {
 struct World {
     site: Site,
     node: Option<Node>,
-    part: Part,
+    /// `None` while no node runs.
+    part: Option<Part>,
     boots: u32,
     /// What is known of the clock in this boot.
     trust: SimulatedTrust,
@@ -95,7 +96,7 @@ impl World {
             crashes: 0,
             began: site.now(),
             site,
-            part: Part::start(&node),
+            part: Some(Part::start(&node)),
             node: Some(node),
             boots: 0,
             trust,
@@ -121,8 +122,8 @@ impl World {
         let (ask, lasts) = self.requests[number];
         let length = Duration::from_secs(lasts.into());
         let request = lasting(length, ask.request(number));
-        let answer = self.part.commands.write(request);
-        let start = self.part.number;
+        let part = self.part.as_ref().unwrap();
+        let (answer, start) = (part.commands.write(request), part.number);
         self.call(async move { Told::Write(start, answer.await) });
     }
 
@@ -230,6 +231,7 @@ impl World {
                     self.node().halt(halt);
                     self.site.pass(5 * SECOND).await;
                 }
+                self.part = None;
                 self.node.take().unwrap().crash(&self.site).await;
                 self.crashes += 1;
                 self.calls.clear();
@@ -251,7 +253,7 @@ impl World {
                 self.began = self.site.now();
                 let boot = in_run(&self.boot(), &self.trust);
                 let node = self.site.start_node(boot).await;
-                self.part = Part::start(&node);
+                self.part = Some(Part::start(&node));
                 self.node = Some(node);
             }
             Event::WaitEnds { is_trusted } => {
@@ -266,7 +268,7 @@ impl World {
                 }
             }
             Event::PartEnds => {
-                self.part.end(self.site.now());
+                self.part.as_mut().unwrap().end(self.site.now());
                 self.start_the_part();
             }
         }
@@ -305,9 +307,10 @@ impl World {
     fn start_the_part(&mut self) {
         if let Some(node) = &self.node
             && self.has_disk
-            && self.part.is_over()
+            && let Some(part) = &mut self.part
+            && part.is_over()
         {
-            self.part.start_again(node);
+            part.start_again(node);
         }
     }
 
@@ -393,7 +396,7 @@ impl World {
     fn take_answer(&mut self, answer: Told) {
         let claim = match answer {
             Told::Write(start, answer) => {
-                self.part.check(start, &answer);
+                self.part.as_ref().unwrap().check(start, &answer);
                 let Some(claim) = answer.claim else {
                     return;
                 };

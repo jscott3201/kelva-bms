@@ -12,6 +12,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Poll;
 use std::thread;
@@ -230,6 +231,8 @@ pub async fn until_it_ends_the_process<T: Debug>(node: impl Future<Output = T>) 
 #[derive(Clone, Default)]
 pub struct Exits {
     taken: Arc<Mutex<Vec<CoreFault>>>,
+    /// What keeps each supervisor here that has ended its process.
+    held: Arc<Mutex<Vec<Sender<()>>>>,
     supervisor_fails: Arc<AtomicBool>,
 }
 
@@ -237,15 +240,21 @@ impl Exits {
     pub fn door(&self) -> Exit {
         let exits = self.clone();
         Exit::new(move |fault| {
-            exits.lock().push(fault);
             let is_supervisor = thread::current().name() == Some("kelva-watch");
-            if is_supervisor && !exits.supervisor_fails.load(Ordering::SeqCst) {
-                loop {
-                    thread::park();
-                }
-            }
+            let is_held = is_supervisor && !exits.supervisor_fails.load(Ordering::SeqCst);
+            let (holds, held) = channel();
+            // Before the exit is told, so that whoever hears of it can let go at once.
+            exits.held.lock().unwrap().extend(is_held.then_some(holds));
+            exits.lock().push(fault);
+            let _ = held.recv();
             resume_unwind(Box::new("the process has ended"))
         })
+    }
+
+    /// Lets go of each supervisor that has ended its process, and so of all that its node had. It comes right before the
+    /// [kill](Running::crash) of that node.
+    pub fn let_go(&self) {
+        self.held.lock().unwrap().clear();
     }
 
     /// Lets the thread of a supervisor fail at the exit from now on. It has said why the process ends then, and does not

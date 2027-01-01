@@ -34,6 +34,15 @@ async fn crashed_at(
     id.parse().unwrap()
 }
 
+/// A test that went on would have the killed node beside the next one.
+#[tokio::test(start_paused = true)]
+#[should_panic(expected = "the store is still open after 10s. Handles and writers that have it: ")]
+async fn a_crash_fails_the_test_when_something_keeps_the_store_of_the_node_open() {
+    let (site, node) = Site::with_node().await;
+    let _keeps_it_open = node.commands.clone();
+    node.crash(&site).await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn after_a_crash_between_commit_and_write_the_claim_says_that_it_never_landed() {
     let (site, node) = Site::with_node().await;
