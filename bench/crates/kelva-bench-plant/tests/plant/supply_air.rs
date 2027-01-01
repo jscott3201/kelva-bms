@@ -5,7 +5,7 @@ use kelva_bench_plant::{
     Tuning,
 };
 
-use crate::made_up::{ByHand, HOUR_MS, assert_near, tuning};
+use crate::made_up::{self, ByHand, HOUR_MS, assert_near, tuning};
 
 /// A loop that opens 0.1 for each kelvin and adds nothing up, to a setpoint of 15 °C at every outdoor air. So the
 /// output is a tenth of the error.
@@ -123,6 +123,18 @@ fn outdoor_air_cools_until_it_reads_warmer_than_the_return_air_and_again_below_t
     ] {
         by_hand.state.outdoor_air = outdoor_air;
         assert_eq!(by_hand.step().economizer, may_cool, "{outdoor_air}");
+    }
+}
+
+/// Without a step before, outdoor air may cool as soon as it does not read warmer, however little colder it is.
+#[test]
+fn outdoor_air_that_reads_a_little_colder_may_cool_from_the_start() {
+    let return_air = made_up::start().zone_temperatures.iter().sum::<f64>() / 5.0;
+    for (colder, may_cool) in [(0.5, true), (-0.5, false)] {
+        let day = made_up::steady_day(return_air - colder, 0.0);
+        let plant = Plant::new(made_up::params(), day, made_up::start()).unwrap();
+        let loops = Loops::new(tuning(), 0, &plant).unwrap();
+        assert_eq!(loops.control().economizer, may_cool, "{colder}");
     }
 }
 

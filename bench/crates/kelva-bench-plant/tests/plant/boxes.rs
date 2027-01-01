@@ -76,6 +76,33 @@ fn a_box_without_air_opens_its_damper_and_asks_for_no_more_than_before() {
     }
 }
 
+/// The plant gives no such reading. A loop that gets one all the same opens and shuts nothing because of it.
+#[test]
+fn a_loop_whose_reading_is_no_number_stays_where_its_integral_stands() {
+    for no_number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut by_hand = ByHand::new(tuning());
+        let state = &mut by_hand.state;
+        state.supply_air = 13.0;
+        (state.zones[0].temperature, state.zones[1].temperature) = (19.0, 26.0);
+        state.zones[1].airflow = 32.0;
+        let before = by_hand.hour();
+        let state = &mut by_hand.state;
+        state.supply_air = no_number;
+        for zone in &mut state.zones {
+            (zone.temperature, zone.airflow) = (no_number, no_number);
+        }
+        let now = by_hand.step();
+        let loops = |it: &Control| {
+            let [cold, warm, ..] = it.zones;
+            [it.supply_air, cold.heating, warm.cooling]
+        };
+        for (before, now) in loops(&before).iter().zip(loops(&now)) {
+            assert!(before.integral.abs() > 0.5, "{before:?}");
+            assert_eq!([now.output, now.integral], [before.integral; 2]);
+        }
+    }
+}
+
 type Case = (
     &'static str,
     fn(&mut State, f64),
