@@ -189,6 +189,18 @@ fn a_store_that_is_opened_again_does_not_list_the_readers_of_the_one_before() {
     assert_eq!(told(&store), ["model", "model"]);
 }
 
+#[test]
+fn of_two_stores_that_are_open_each_lists_its_own_readers() {
+    let [(one, first, _one), (two, second, _two)] = [all_are_long(), all_are_long()];
+    let now = || (oldest(&first), oldest(&second));
+    let of_one = reader(&one, "model").read(|_| Ok::<_, StoreError>(now()));
+    assert_eq!(of_one, Ok((Some("model"), None)));
+    let of_two = reader(&two, "history").read(|_| Ok::<_, StoreError>(now()));
+    assert_eq!(of_two, Ok((None, Some("history"))));
+    assert_eq!(told(&first), ["model", "model"]);
+    assert_eq!(told(&second), ["history", "history"]);
+}
+
 /// Another process may have it open, or nobody.
 #[test]
 fn a_reader_reads_all_the_same_when_this_process_has_no_store_open_there() {

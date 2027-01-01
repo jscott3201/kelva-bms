@@ -537,6 +537,7 @@ impl Drop for Shared {
 ///
 /// It does not keep the store open. The store lists its readings when this process has it open now. Otherwise nobody does, and
 /// the reader works all the same: when no store is open there, or only one that has begun to close, or one of another process.
+/// A store that closes while it is open leaves its log beside the file, with all that was stored, and the next one moves it.
 ///
 /// # Errors
 ///
