@@ -199,9 +199,16 @@ async fn a_page_that_ends_before_an_unreadable_event_says_so() {
 /// cannot be read now.
 fn damage(site: &Site, sequence: u64) -> Vec<u64> {
     let sqlite = site.sqlite();
-    let checkpoint = "PRAGMA wal_checkpoint(TRUNCATE)";
-    let is_busy: i64 = sqlite.query_row(checkpoint, [], |row| row.get(0)).unwrap();
-    assert_eq!(is_busy, 0);
+    // After so many events the store itself moves its log into the file. SQLite refuses a second checkpoint at once while one
+    // runs, so this one is asked for again until it is done.
+    wait_until(|| {
+        let checkpoint = "PRAGMA wal_checkpoint(TRUNCATE)";
+        let is_busy: i64 = sqlite.query_row(checkpoint, [], |row| row.get(0)).unwrap();
+        is_busy == 0
+    });
+    // A page that is still in the log is read from there, and the damage below would reach nobody.
+    let log = site.folder.file().with_file_name("node.db-wal");
+    assert_eq!(fs::metadata(log).unwrap().len(), 0);
     let size: i64 = sqlite
         .query_row("PRAGMA page_size", [], |row| row.get(0))
         .unwrap();
