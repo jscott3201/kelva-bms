@@ -456,7 +456,9 @@ def leave(*_):
 
 
 signal.signal(signal.SIGTERM, leave)
-(here / action).write_text(json.dumps(sys.argv[3:]))
+# Whole when it is there, because whoever waits for it then stops this.
+(here / "new").write_text(json.dumps(sys.argv[3:]))
+(here / "new").rename(here / action)
 # A minute at most, when a broken program does not end it.
 while plan["hangs"] == action and time.time() < began + 60:
     time.sleep(1)
@@ -553,6 +555,15 @@ def self_test() -> None:
                     process.kill()
                     failures.append(f"FAIL: repeat-tests {case}: something that it started is still there")
                     return
+        def half_a_minute_later(ahead: float = 0) -> str:
+            """Lets half a minute go by as soon as the stand-in for nextest can be stopped, and sets the wall clock that
+            many seconds ahead. A real wait could be over before the stand-in has started, on a busy machine."""
+            later = f"* os.path.exists({str(programs / 'run')!r})"
+            return (
+                "import os, time\nwall, steady = time.time, time.monotonic\n"
+                f"time.time = lambda: wall() + {30 + ahead} {later}\ntime.monotonic = lambda: steady() + 30 {later}\n"
+            )
+
             status, text = want
             if process.returncode != status or text not in out + errors:
                 got = f"got status {process.returncode}: {out}{errors}"
@@ -576,18 +587,14 @@ def self_test() -> None:
         run("a_red_run", (1, f"RED 1 of 2 runs: {B}"), "--runs", "2", run=100, report=red)
         early = report_of(WHOLE, [(A, SHORT, None), abort])
         stopped = {"hangs": "run", "run": 100, "report": early}
-        run("the_time_is_over", (0, "1 test run cut off"), "--minutes", "0.05", **stopped)
-        expect("a_time_alone_asks_for_no_count", told("run")[4:5], ["--stress-duration=63s"])
-        no = "There is no result."
-        # The wall clock jumps when a program is two seconds old.
-        jump = (
-            "import time\nreal, old = time.time, time.monotonic() + 2\n"
-            "time.time = lambda: real() + 6 * (time.monotonic() > old)\n"
-        )
+        soon, no = ("--minutes", "0.5"), "There is no result."
+        run("the_time_is_over", (0, "1 test run cut off"), *soon, at_start=half_a_minute_later(), **stopped)
+        expect("a_time_alone_asks_for_no_count", told("run")[4:5], ["--stress-duration=90s"])
         once = report_of([(A, SHORT, PANIC), (B, SHORT, None)], WHOLE, [(A, SHORT, None), abort])
         named = f"RED 1 of 2 runs: {A}\n"
         clock_set, plan = (1, f"{named}FAIL: the clock was set during the run. {no}"), stopped | {"report": once}
-        run("a_clock_that_is_set_forward", clock_set, "--minutes", "0.05", at_start=jump, **plan)
+        for case, ahead in (("a_clock_that_is_set_forward", 6), ("a_clock_that_is_set_back", -6)):
+            run(case, clock_set, *soon, at_start=half_a_minute_later(ahead), **plan)
         # The signal comes when the program opens the report to read it.
         signalled = (
             "import os, pathlib, signal\nreal = pathlib.Path.open\ndef opened(path, *rest, **more):\n"
@@ -614,8 +621,7 @@ def self_test() -> None:
         first = report_of([abort])
         run("nextest_that_is_stopped_at_once", (1, f"3 runs.\n{alone}"), "--runs", "3", run=100, report=first)
         run("a_red_run_without_a_red_test", (1, "ended by itself with status 100"), "--runs", "2", run=100, report=two)
-        # Half a minute, so that a load that nobody ends is not there for long.
-        soon = ("--minutes", "0.5")
+        # These end before their time, and it is short, so that a load that nobody ends is not there for long.
         for send in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             want = (1, f"FAIL: the command was stopped. {no}")
             run(f"a_run_that_gets_{send.name}", want, *soon, send=(send,), **stopped)
