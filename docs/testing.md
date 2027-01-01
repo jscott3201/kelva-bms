@@ -20,6 +20,7 @@ repeat them. What a change must test is in the `kelva-safety-tests` skill
 | --- | --- | --- |
 | `default` | you, while working | Stops at the first failure; names a test that runs past 30 seconds. |
 | `ci` | the gate | Runs everything and reports every failure; no retries; a test still running after two minutes is stopped and fails; a test that leaves a process or handle behind fails; failures are repeated at the end of the log. |
+| `repeat` | the gate's part `repeat` | Judges a test as `ci` does. Shows only the failures, and writes a report that the part reads ("Tests again and again under load" below). |
 
 No profile retries a failed test. A test that passes on a second try is a defect to fix, not to
 hide: timing, ordering or a shared resource is wrong.
@@ -309,6 +310,43 @@ page ([`lib.rs`](../bench/crates/kelva-bench-plant/src/lib.rs)) has what can be 
   the failed test prints into `DIGEST`, and say in the pull request which balance changed and why. Never do so for a number that differs
   between two machines.
 
+## Tests again and again under load
+
+A test that is red by chance, once in fifty runs, is green in most runs of the gate. It shows itself in many runs, and
+sooner on a machine that has more to do than it can:
+
+```bash
+bash .agents/gate.sh repeat 'package(kelva-node) and test(/^node::tests::publishing::/)'
+```
+
+This builds what the gate's test part builds. Then it runs the tests that the filter names in rounds, each test once in a
+round, three at once for each core and beside one and a half busy processes for each core. It ends after 200 rounds or
+10 minutes, whichever comes first. `--minutes <n>` gives another time and then no count, `--runs <n>` another count, and
+both can stand together. The `kelva-safety-tests` skill ("How") says when a change needs it.
+
+| It ends with | What it means |
+| --- | --- |
+| `RED 4 of 11 runs: <test>`, one line for each, then `FAIL` | These tests failed by themselves. Find out why, as for a red test in the gate. The line with `FAIL` also says how many of the red runs were red only by the time limit of 120 seconds for one test: nextest ended them there, and found no panic and no error in what they had printed. That number is only a guide: a slow test that panics on purpose or prints a line that begins with `Error: ` is missing from it, and a test that really hangs is in it. |
+| `Repeat OK` | No test was red in the whole rounds that it counts. When the time was over first, that can be far fewer than were asked for. |
+| `FAIL: the time was over before one whole round` | None was red, and some tests never ended. Give it more time or fewer tests. |
+| `FAIL: … There is no result.` | The filter, the build, nextest or its report was at fault, or somebody stopped it. The line says which. When somebody stopped nextest alone or set the clock, each test that was red in a round before that is named first. |
+
+- **The end of the time cuts off the tests that run then.** They count as neither red nor green. Each that had run for
+  a second or more is named with its seconds, the longest first, and one line counts the others. nextest's own lines
+  above call them failed (`SIGTERM`). A test that ended in the last tenth of a second counts as cut off too, because
+  nextest's times are no more exact than that on a busy machine.
+- **A test that hangs when the time is over does not make the run red:** look for it among those that were cut off. It is
+  red only when it began two minutes or more before the end, because that is the limit for one test. So a run of two
+  minutes or less never shows a hang as red.
+- **On a shared machine** put `taskset -c 0-3` in front (Linux): the tests and the load then keep to four cores.
+- **A kill leaves nothing of the run,** also when SIGKILL hits the command or its whole process group: the load sees it,
+  stops nextest and ends. Three kills leave something, which then ends by itself. One during the build leaves the build.
+  One in the moment between the start of nextest and that of the load leaves nextest until its count or its time is
+  over. So does one that hits the load too, as `pkill -KILL -f repeat-tests` does.
+- **One at a time in a checkout:** nextest writes the report of every run to the same place.
+- **What a green run does not show:** anything about doctests, which nextest does not run, or about a slow disk.
+- **Every day** the job `repeat` does this for every test ("CI" below).
+
 ## Planted faults in command code
 
 A line that a test reaches is not yet a line whose result a test checks. For the code that decides whether a
@@ -547,6 +585,12 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **Loads job.** The daily run and a run by hand also check the design loads ("Design loads" above), in a job that no
   other event starts. It puts the three reports in the run's summary, also when a load failed. `CI OK` does not wait for
   it, but a load that fails makes the run red. It keeps no Rust cache.
+- **Repeat job.** The daily run and a run by hand also run every test again and again for 20 minutes ("Tests again and
+  again under load" above), in a job that no other event starts. One whole round of all the tests is expected in that
+  time, sometimes two. `CI OK` does not wait for it, but a red test makes the run red, and the run's summary names each.
+  Each name needs an open issue that somebody has picked up, and then merging goes on. Read the names each day and not
+  only the colour: one known test can keep the job red for days and hide a second one. It builds from nothing and keeps
+  no Rust cache.
 - **ARM64 run.** [`arm64-tests.yml`](../.github/workflows/arm64-tests.yml) runs the gate's test part
   and then its part `clocks` ("Clock reads" above) on 64-bit ARM Linux once a day on `development`, because the
   node ships there and the gate's own runners are x86_64. The second runs when a test failed too, and either

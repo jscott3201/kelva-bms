@@ -44,6 +44,8 @@ not apply.
 - Formats and generated files get golden tests compared byte for byte.
 - A failing test is a finding. Never edit an expectation, a tolerance or a vector to make it pass. One
   that fails once in many runs is a finding too: find out why, and never repeat it until it happens to pass.
-- A test whose result depends on real threads, sockets or the disk, and not only on a clock that is stepped,
-  runs at least 200 times on Linux before you report, with more busy loops beside it than the machine has
-  cores. A Mac does not show what Linux does with any of the three.
+- A new or changed test runs again and again under load on Linux before you report when it waits in real time, or
+  when the node, store or device in it has threads, sockets or files of its own, also if the test's clock stands
+  still: `bash .agents/gate.sh repeat '<filter>'`, 200 runs. Where 10 minutes are over first, the report says how
+  many runs it was. A filter for the whole module is better than one for the single test, because nextest runs one
+  test only once in each round (`docs/testing.md`, "Tests again and again under load").
