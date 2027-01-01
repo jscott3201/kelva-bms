@@ -314,48 +314,29 @@ impl Intake {
         let mut turn = self.0.writing();
         let entry = slot.latest();
         let received = observation.arrived.monotonic();
-        let in_time = self.0.in_time(entry.as_of, point, received);
+        let in_time = self.0.in_time(entry.as_of, received);
         let refused = if entry.point.enabled {
-            in_time.err()
+            in_time.err().map(|wrong| wrong.not_taken(point))
         } else {
             Some(NotTaken::Disabled(point))
         };
         if let Some(refused) = refused {
             // A time that has not come yet is a mistake of the caller, and says nothing of the device.
-            if in_time != Err(NotTaken::AfterNow(point))
+            if in_time != Err(WrongTime::AfterNow)
                 && let Some(answered) = entry.answered(received)
             {
                 slot.replace(answered);
             }
             return Err(refused);
         }
-        let value = observation
-            .value
-            .map_err(BadCause::Unreadable)
-            .and_then(|value| entry.point.check(value))
-            .map_err(|cause| Refused {
-                cause,
-                last_good: entry
-                    .last_good()
-                    .map(|(value, received)| (value.clone(), received)),
-            });
+        let value = entry.judged(observation.value.map_err(BadCause::Unreadable));
         let arrival = Arrival {
-            stamp: ReceiveStamp {
-                time: observation.arrived.civil(),
-                start: self.0.start,
-                sequence: turn.next_number(),
-            },
+            stamp: self.0.stamp(&mut turn, observation.arrived),
             received,
             via: observation.via,
             flags: observation.flags,
         };
-        slot.replace(Entry {
-            point: Arc::clone(&entry.point),
-            as_of: received,
-            heard: received,
-            down: None,
-            last: Some(Sample { value, arrival }),
-        });
+        slot.replace(entry.with_sample(value, arrival));
         Ok(())
     }
 
@@ -380,7 +361,8 @@ impl Intake {
         let _writing = self.0.writing();
         let entry = slot.latest();
         let found = at.monotonic();
-        self.0.in_time(entry.heard, point, found)?;
+        let in_time = self.0.in_time(entry.heard, found);
+        in_time.map_err(|wrong| wrong.not_taken(point))?;
         slot.replace(Entry {
             point: Arc::clone(&entry.point),
             // A mark from before the enabling leaves the bound of a sample where it is.
@@ -480,19 +462,41 @@ impl Table {
     /// Whether something found at `at` may follow an entry whose bound for it is `bound`: the entry's
     /// `as_of` for a sample, its `heard` for a down mark. Only a writer whose turn it is calls this,
     /// with the entry that is there, and it keeps the turn until it has replaced it.
-    fn in_time(
-        &self,
-        bound: MonotonicTime,
-        point: PointId,
-        at: MonotonicTime,
-    ) -> Result<(), NotTaken> {
+    fn in_time(&self, bound: MonotonicTime, at: MonotonicTime) -> Result<(), WrongTime> {
         if at > self.clock.now().monotonic() {
-            return Err(NotTaken::AfterNow(point));
+            return Err(WrongTime::AfterNow);
         }
         if at < bound {
-            return Err(NotTaken::Outdated(point));
+            return Err(WrongTime::Outdated);
         }
         Ok(())
+    }
+
+    /// The node's mark on the sample that is taken in next, which was found at `at`.
+    const fn stamp(&self, turn: &mut Turn, at: Moment) -> ReceiveStamp {
+        ReceiveStamp {
+            time: at.civil(),
+            start: self.start,
+            sequence: turn.next_number(),
+        }
+    }
+}
+
+/// What is wrong with the time that was given for something, beside what is known of its point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WrongTime {
+    /// It is after the table's own reading of the clock.
+    AfterNow,
+    /// Something newer is known.
+    Outdated,
+}
+
+impl WrongTime {
+    const fn not_taken(self, point: PointId) -> NotTaken {
+        match self {
+            Self::AfterNow => NotTaken::AfterNow(point),
+            Self::Outdated => NotTaken::Outdated(point),
+        }
     }
 }
 
@@ -533,6 +537,30 @@ impl Entry {
             down: down.cloned(),
             last: self.last.clone(),
         })
+    }
+
+    /// What the next sample of the point has for a value: `value` when it passes, and otherwise why it does not, with
+    /// the last good value from before it.
+    fn judged(&self, value: Result<Value, BadCause>) -> Result<Value, Refused> {
+        value
+            .and_then(|value| self.point.check(value))
+            .map_err(|cause| Refused {
+                cause,
+                last_good: self
+                    .last_good()
+                    .map(|(value, received)| (value.clone(), received)),
+            })
+    }
+
+    /// What follows this entry when a sample is taken in.
+    fn with_sample(&self, value: Result<Value, Refused>, arrival: Arrival) -> Self {
+        Self {
+            point: Arc::clone(&self.point),
+            as_of: arrival.received,
+            heard: arrival.received,
+            down: None,
+            last: Some(Sample { value, arrival }),
+        }
     }
 
     /// The last value that passed and when it arrived: that of the last sample, or the one kept from
