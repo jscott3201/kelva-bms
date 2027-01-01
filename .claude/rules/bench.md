@@ -5,7 +5,7 @@ paths:
 
 # The simulation bench
 
-Source: `simulation-bench.md` (AIO-212, with the gate plant's physics and the v0.5.1 fault set),
+Source: `simulation-bench.md` (AIO-212, with the gate plant's physics and the v0.5.2 fault set),
 `performance-budget.md` (AIO-393), `building-simulator.md` (AIO-1137) and `haxall-bench.md` (the
 Haystack lane). If a rule here disagrees with the note, the note wins, within the limit that
 `AGENTS.md` sets: tell the lead so this file is corrected.
@@ -16,8 +16,10 @@ Haystack lane). If a rule here disagrees with the note, the note wins, within th
   controller's loops act on sensor readings. It never serves a value its balances did not compute,
   never reads node state, and never holds a threshold from a fault rule.
 - Same seed and inputs, same bytes: no wall clock, no unseeded randomness, on x86-64 and Arm alike.
-  The plant uses addition, subtraction, multiplication, division and square root only. The
-  determinism test compares with a digest kept in the repository.
+  The plant uses addition, subtraction, multiplication and division only. Its crate is `no_std` without a
+  dependency, so a maths function, a square root or a read of a clock does not compile there. `min`, `max`,
+  `clamp` and the `algebraic_` operations do compile and are not used: a limit is a comparison, and a test
+  holds both. The determinism test compares with a digest kept in the repository.
 - A fault comes from a fault script that names faults and simulated times, never a rule or an expected
   result. On the gate plant it is applied through the override inputs, a sensor's too. A reading
   that drops out is missing in the plant as well; only a wholly silent device is the
@@ -35,8 +37,8 @@ Haystack lane). If a rule here disagrees with the note, the note wins, within th
   apply is refused, never skipped. A receipt injects no fault and keeps the model's own control as its
   baseline; a point that the adapter derives, such as the supply fan status, is named in it.
 - The operator's day is one scripted person on the simulated building, through the workspace alone. The
-  closing tests of v0.5.2, v0.6, v0.8.1, v0.9, v0.11 and v0.12 play and extend one script, from v0.11
-  with the assistant off and on; no other release's does. A moment without a screen, or a planted
+  closing tests of v0.5.3, v0.6, v0.8.1, v0.9, v0.11, v0.11.3 and v0.12 play and extend one script, from
+  v0.11.3 with the assistant off and on; no other release's does. A moment without a screen, or a planted
   problem that was not found, fails; more steps for a moment than the release before is explained, not
   hidden. It never claims minutes (AIO-1162).
 - A closed-loop receipt compares a program revision with the plant's baseline control over the
@@ -53,7 +55,7 @@ Haystack lane). If a rule here disagrees with the note, the note wins, within th
   in the note. The edge class binds: a box with 8 GB of memory and 64 GB of eMMC or SSD must carry
   5,000 points, 100 devices, 2,000 fault rules and 200 sequences inside 1 GB resident memory and
   1 GB of logical writes a day.
-- The tags of v0.6, v0.8.1, v0.10, v0.11 and v0.12 need a recorded run that meets the rows due by then. Elsewhere the
+- The tags of v0.6.1, v0.8.1, v0.10, v0.11 and v0.12 need a recorded run that meets the rows due by then. Elsewhere the
   tests of the row's own issue show a row that falls due. A failed row is a
   finding: never loosen a budget to pass. A budget changes only by an owner decision with the run
   attached.

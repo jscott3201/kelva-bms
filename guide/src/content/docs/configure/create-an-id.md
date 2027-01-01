@@ -1,6 +1,8 @@
 ---
 title: Create an id
 description: Print a new id for a piece of equipment, a space or anything else in a site.
+sidebar:
+  order: 2
 ---
 
 `kelva id new` prints a new id for something you add to a site, such as a piece of equipment. It

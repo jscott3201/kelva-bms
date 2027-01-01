@@ -24,7 +24,8 @@ pub struct Point {
     ///
     /// It follows from how the point is collected, such as three missed refreshes of a polled
     /// point. Nothing but this time tells a dead driver from a steady value. The table refuses a
-    /// point where it is zero.
+    /// point where it is zero. For a [published](crate::table::publishing) point it is the age that
+    /// its service declares, which has narrower bounds.
     pub stale_after: Duration,
     /// Whether the point is collected. A disabled point keeps its id and holds no sample.
     pub enabled: bool,

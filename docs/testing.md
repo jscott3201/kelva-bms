@@ -285,6 +285,23 @@ anything was wrong, with a line for each mistake on standard error. The report o
 - **Every day.** The gate's part `loads` runs each load for a minute with a fixed seed ("CI" below). It is not in a whole
   run of the gate, because it takes four minutes.
 
+## The gate plant
+
+`kelva-bench-plant` is the air handler and the five VAV boxes of the gate's simulated building, as physics on simulated time. Its
+page ([`lib.rs`](../bench/crates/kelva-bench-plant/src/lib.rs)) has what can be read and the order of a step.
+
+- **Plain operations.** The crate is `no_std` without a dependency, so a maths function, a square root or a read of a clock does
+  not compile. A build for unit tests or benchmarks loads `std` and would let them in: every test is in `tests/plant/`, and `[lib]`
+  has `test = false` and `bench = false`. `min`, `max`, `clamp` and the `algebraic_` operations do compile and are not used:
+  `tests/plant/no_std.rs` looks for them in the code.
+- **The kept digest.** `tests/plant/digest.rs` folds every value after each step of one run and compares the result with a number
+  that stands there. The gate of a pull request checks it on x86-64 and the daily run on ARM64. The run has parameters, tables and
+  commands of its own, so a default that is tuned does not move it. Nor does a value that becomes readable: it is not added to the
+  list in `readable.rs`.
+- **When the digest is red,** the physics changed. If nobody meant to, that is the fault. If the change is meant, put the number that
+  the failed test prints into `DIGEST`, and say in the pull request which balance changed and why. Never do so for a number that differs
+  between two machines.
+
 ## Tests again and again under load
 
 A test that is red by chance, once in fifty runs, is green in most runs of the gate. It shows itself in many runs, and

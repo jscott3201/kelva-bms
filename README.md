@@ -22,7 +22,7 @@ site. The controllers keep running their own loops.
 > simulated equipment only. Today it reads one BACnet/IP device and runs one fault rule. It takes commands
 > from programs on its own machine, without sign-in, and writes only to a device on that same machine,
 > such as the simulator. The rest of this page describes what is being built, with the version each part
-> is planned for. The first release is planned as v0.12. Before it, v0.5.2 is planned as a package that
+> is planned for. The first release is planned as v0.12. Before it, v0.5.3 is planned as a package that
 > only reads, to install beside a building's own system. A building that starts with it stays on it until
 > v0.12, which takes over everything it has recorded. None of the versions between them can. Nothing is
 > stable before 1.0.
@@ -31,9 +31,9 @@ site. The controllers keep running their own loops.
 
 | If you | Kelva is being built to | Planned for |
 | --- | --- | --- |
-| **Run a building** | Show every point with its unit, its age and whether it can be trusted, and the building's alarms and fault cases | v0.5, fault cases v0.5.1 |
-| **Integrate building systems** | Scan the building's BACnet network, let you choose the points, and work beside a BACnet or Haystack compatible building management system (BMS) without replacing it | v0.3 and v0.3.1 over BACnet, v0.12 over Haystack |
-| **Look for faults and waste** | Run the open library's HVAC fault rules, each made live after a trial you review, and say *not evaluated* when the data is not good enough to judge | v0.5.1 |
+| **Run a building** | Show every point with its unit, its age and whether it can be trusted, and the building's alarms and fault cases | v0.5, fault cases v0.5.2 |
+| **Integrate building systems** | Scan the building's BACnet network, let you choose the points, and work beside a BACnet or Haystack compatible building management system (BMS) without replacing it | v0.3 to v0.3.2 over BACnet, v0.11.5 over Haystack |
+| **Look for faults and waste** | Run the open library's HVAC fault rules, each made live after a trial you review, and say *not evaluated* when the data is not good enough to judge | v0.5.2 |
 | **Write control sequences** | Run a new sequence in shadow beside the control you have (it works out what it would write, and writes nothing), compare the two, then promote it or roll it back | v0.10 |
 | **Write software for buildings** | Offer one HTTP and JSON API with an event stream, which Kelva's own web workspace uses too | v0.1, then every version |
 | **Work with AI agents** | Give an agent its own account, limits and audit trail on that same API, off until you turn it on | v0.11 |
@@ -119,24 +119,16 @@ The guide takes it from there, step by step:
 | --- | --- |
 | v0.1 Thin slice | One simulated controller, read and written from end to end: one fault rule, one recorded fault, one command |
 | v0.2 Core | The base for everything after it: records that survive a power cut, every change to the site's device, points and fault rule kept as a numbered revision, a clock that is checked before it is trusted, fault rules that go on after a short stop, and parts that are started again after a fault, or set aside when they keep failing |
-| v0.3 Collect | BACnet discovery and collection from the controllers that you choose, each value with its age and how far it can be trusted |
-| v0.3.1 Model | The node knows the building's equipment and not only its points, takes the changes that a controller reports by itself, can join a BACnet/IP network from another IP subnet, finds a controller that moved to another address, keeps its own log, checks its own records every day, and holds the evidence for why a value is old. The pages for it follow in v0.5.1 and v0.7 |
-| v0.4 Serve | First boot and sign-in, rights and roles, and the API on the management network |
-| v0.5 Watch | Alarms, history and trends, and the first web pages over the collected data |
-| v0.5.1 Faults | Fault rules and fault cases, a one-command demo, and a preview for developers |
-| v0.5.2 Install | A package to install beside a building's own system, with a backup and a guide. The node only reads. Its operator has one list of alarms and faults, and a log for comfort complaints |
-| v0.6 Command | The full write path: overrides, the switch that stops automation, and the audit trail |
-| v0.7 Diagnose | Network probes, surveys and captures, engineering writes, and the `kelva` tool's site commands |
-| v0.7.1 Commission | The commissioning job, readiness and point checkout |
-| v0.8 Schedules | Schedules and calendars, maintenance and out-of-use marks, and manual readings |
-| v0.8.1 Operate | What an operator needs to run the building day to day without an integrator |
-| v0.9 Notify | Alarm routes, escalation, email and webhooks, so every alarm reaches the right person; on-call rotas, web push and the morning brief |
-| v0.10 Sequences | Control sequences in shadow, then active, with rollback |
-| v0.10.1 Engineer | The drawn sequence editor with replay, and the tools around it: compare two versions, test, and roll out unit by unit |
-| v0.11 Agents | Agent accounts, limits and proposals, the switch that stops agents, and an assistant that puts what it finds in the operator's list and interrupts only for a reason |
-| v0.11.1 Energy | BACnet and Modbus meter readings, energy use and emissions reports |
-| v0.11.2 Harden | Certificates, passkeys, secrets sealed to the computer's security chip, and the audit export |
-| v0.12 First release | Project Haystack reads, signed updates, backups that a later version can open, and the way over for a building on v0.5.2 |
+| v0.3 Collect | BACnet collection from the controllers that you list, each value with its age and how far it can be trusted. **v0.3.1 Model:** the node knows the building's equipment and not only its points, takes the changes that a controller reports by itself, can join a BACnet/IP network from another IP subnet, finds a controller that moved to another address, keeps its own log, checks its own records every day, and holds the evidence for why a value is old. **v0.3.2 Find:** scan a BACnet network, see what each controller has, and choose the points to read |
+| v0.4 Serve | First boot and sign-in, rights and roles, and the API on the management network. **v0.4.1 Read:** live updates, search, and the reason why a point has its value. **v0.4.2 Workspace:** the first web pages, one for each place, unit and point. **v0.4.3 Run:** the node's log and the computer's settings over the API, the site as text files, and a security check of all that the API opens. **v0.4.4 Trends:** a history of the readings, and trend charts |
+| v0.5 Watch | Alarms, one page of what needs a person now, the shift note and reports. **v0.5.1 Set up:** set up a building on screen: choose devices and points, say what they are, one unit at a time or many at once, and check every change before it counts. **v0.5.2 Faults:** fault rules and fault cases, and a one-command demo. **v0.5.3 Install:** a package to install beside a building's own system, with a guided setup, a backup and a guide. The node only reads. Its operator has one list of alarms and faults, the alarms of the controllers included, and a log for comfort complaints |
+| v0.6 Command | The full write path: a person on site overrides a point and releases it, with the switch that stops automation and the audit trail. **v0.6.1 Groups and remote:** commands to many points at once, setpoints that stay, and commands from outside the building. **v0.6.2 Developers:** a preview for developers, with packages for calling the API |
+| v0.7 Diagnose | Network probes, surveys and captures, and the `kelva` tool's site commands. **v0.7.1 Commission:** the commissioning job, readiness and point checkout. **v0.7.2 Toolbox:** engineering writes to a controller, and a backup of it. **v0.7.3 Exchange:** points and plans brought in from files and from the BMS, and the building's model taken out |
+| v0.8 Schedules | Schedules and calendars, maintenance and out-of-use marks, and manual readings. **v0.8.1 Operate:** what an operator needs to run the building day to day without an integrator. **v0.8.2 Records:** floor plans, documents, histories brought in from files, and summary reports |
+| v0.9 Notify | Alarm routes, escalation, email and webhooks, so every alarm reaches the right person; on-call rotas, web push and the morning brief. **v0.9.1 Work:** work items, the companies that do the work, and the handover between shifts |
+| v0.10 Sequences | Control sequences in shadow, then active, with rollback. **v0.10.1 Engineer:** the drawn sequence editor with replay, and the tools around it: compare two versions, test, and roll out unit by unit. **v0.10.2 Extend:** a site's own fault rules and page templates, and equipment drawn flat and in 3D with its live values |
+| v0.11 Agents | Agent accounts, limits and proposals, and the switch that stops agents. **v0.11.1 Energy:** BACnet and Modbus meter readings, energy use and emissions reports. **v0.11.2 Harden:** certificates, passkeys, secrets sealed to the computer's security chip, and the audit export. **v0.11.3 Assistant:** an assistant that puts what it finds in the operator's list and interrupts only for a reason. **v0.11.4 Update:** signed updates, and backups that a later version can open. **v0.11.5 Import:** Project Haystack reads, and gaps in a history filled from the devices' own logs |
+| v0.12 First release | The handover package, the whole guide, and the way over for a building on v0.5.3 |
 | v0.13 Link | The site link: reach a building from elsewhere with no inbound port open, through a relay that passes on encrypted traffic. Services that only read come first, then people and agents |
 | v0.14 Savings | Energy savings measured against a weather baseline |
 | v0.15 Peak | Peak control for one building: the coming peak worked out from the billing meter, a load cut that staff start and end, a limit in kW that Kelva cuts load to stay under, within comfort bounds, and a report of what each cut did |
