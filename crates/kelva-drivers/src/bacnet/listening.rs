@@ -188,3 +188,22 @@ impl<T: TransportPort> TransportPort for Listening<T> {
         self.transport.local_broadcast_destinations()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+    use kelva_bench_device::InMemoryLink;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_link_that_is_given_up_is_let_go_of() {
+        let link = InMemoryLink::new();
+        let mut port = Listening::new(link.node_port(), Arc::default());
+        let mut received = port.start().await.unwrap();
+        port.abort();
+        assert!(port.closed_on_purpose());
+        assert!(received.recv().await.is_none());
+    }
+}
