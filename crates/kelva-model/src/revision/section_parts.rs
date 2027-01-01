@@ -225,13 +225,16 @@ impl PartList {
     }
 }
 
-/// Which parts of which sections a revision changed or emptied.
+/// Which parts of which sections a revision changed or emptied. No section in it is without a part.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChangedParts(BTreeMap<Section, BTreeMap<PartName, Option<Digest>>>);
 
 impl ChangedParts {
     /// What a revision changed that has these rows, in any order: the section, the part, and its new digest or `None` when
-    /// the revision emptied it. They come from a store too. It stops at the first row that it refuses.
+    /// the revision emptied it. They come from a store too.
+    ///
+    /// It stops at the first row that it refuses, and so at the latest after one row more than all sections together have
+    /// parts, which is [`MOST_PARTS`] for each.
     ///
     /// # Errors
     ///

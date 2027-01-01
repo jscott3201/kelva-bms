@@ -238,6 +238,26 @@ fn a_revision_changed_each_part_once_and_none_into_nothing() {
     }
 }
 
+/// As for a list: the row after the last name of the last section is the last that is looked at.
+#[test]
+fn a_revision_can_have_changed_every_part_there_is_and_not_one_row_more() {
+    let parts = || {
+        Section::ALL
+            .into_iter()
+            .flat_map(|it| names().into_iter().map(move |part| (it, part, None)))
+    };
+    let most = Section::ALL.len() * MOST_PARTS;
+    assert!(ChangedParts::of_rows(parts()).is_ok());
+    let mut asked = 0;
+    let rows = parts().chain(parts()).inspect(|_| asked += 1);
+    let refused = ChangeRefused {
+        section: Section::ALL[0],
+        part: PartRefused::Twice { part: name("00") },
+    };
+    assert_eq!(ChangedParts::of_rows(rows), Err(refused));
+    assert_eq!(asked, most + 1);
+}
+
 /// The order is that of the scheme, which is not that of the bytes for these two keys.
 #[test]
 fn a_part_escapes_and_orders_its_keys_as_a_document_does() {
