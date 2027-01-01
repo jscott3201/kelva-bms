@@ -124,8 +124,8 @@ within the limit that `AGENTS.md` sets: tell the lead so this file is corrected.
   time offered; in a repeated hour the picker shows both offsets. The locale's clock replaces the
   theme's fixed 24-hour default.
 - WCAG 2.2 AA for every screen.
-- The workspace works with AI off; AI text is labelled, never the only way to know. From v0.11
-  proposals and remarks are rows on Now, below the alarms
+- The workspace works with AI off; AI text is labelled, never the only way to know. Proposals
+  (v0.11) and remarks (v0.11.3) are rows on Now, below the alarms
   (note (`docs/design/assistant-and-operator.md`)).
 - Parts are shadcn/ui components on the React Aria base, styled with Tailwind. Every colour, size
   and font comes from the theme's `tokens.json` through generated CSS; none is written into a part.
