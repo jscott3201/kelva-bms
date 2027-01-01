@@ -6,8 +6,9 @@ use std::path::Path;
 
 use kelva_model::canonical::LARGEST_NUMBER;
 use kelva_node::configuration::{MAX_BYTES, MAX_POINTS, check};
+use kelva_points::point::{Accepts, PointUnit, Scale, Unit};
 
-use crate::fixture::{accepted, good, set};
+use crate::fixture::{accepted, good, set, set_in};
 use crate::made_up_zones::none;
 
 const PAGE: &str = "../../guide/src/content/docs/configure/write-the-configuration-file.md";
@@ -86,5 +87,38 @@ fn the_guide_lists_every_field() {
             first.contains(&format!("`{key}`"))
         });
         assert!(listed, "{PAGE} has no row for `{key}`");
+    }
+}
+
+/// They stand on the page in the order in which a refusal names them.
+#[test]
+fn the_guide_lists_every_unit_and_no_other_and_the_file_takes_each_at_both_scales() {
+    let page = page();
+    let head = "\n| `unit` | What it is |\n| --- | --- |\n";
+    let (_, after) = page
+        .split_once(head)
+        .expect("the page has a table of the units");
+    let rows = after.lines().take_while(|line| line.starts_with('|'));
+    let listed: Vec<_> = rows.map(|row| row.split('`').nth(1).unwrap()).collect();
+    let units: Vec<_> = Unit::ALL.iter().map(|unit| unit.code()).collect();
+    assert_eq!(listed, units);
+    for (name, &unit) in listed.iter().zip(Unit::ALL) {
+        for (spelled, scale) in [
+            ("absolute", Scale::Absolute),
+            ("difference", Scale::Difference),
+        ] {
+            let text = set("# temperature", "unit", &format!("unit = \"{name}\""));
+            let text = set_in(
+                &text,
+                "# temperature",
+                "scale",
+                &format!("scale = \"{spelled}\""),
+            );
+            let accepts = accepted(&text).site().points()[2].point.accepts.clone();
+            let Accepts::Number { unit: found, .. } = accepts else {
+                panic!("{accepts:?}");
+            };
+            assert_eq!(found, Some(PointUnit { unit, scale }));
+        }
     }
 }
