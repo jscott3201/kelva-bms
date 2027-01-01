@@ -164,7 +164,8 @@ async fn what_a_start_reads_of_the_binding_is_read_by_the_node() {
     let node = building.start("second").await;
     let long = store.read_times().long;
     let by_the_node = long.iter().filter(|read| read.by == "node").count();
-    // Before the head is published, after it and before the rule runs, each with a look at the tables first.
+    // What the head runs by and what the recorder is to store each open a reader, which looks at the tables first, and read
+    // the newest binding with it. The other two are readings of the node's own entries with a writer.
     assert_eq!(by_the_node, 6, "{long:?}");
     drop(store);
     node.end().await;
