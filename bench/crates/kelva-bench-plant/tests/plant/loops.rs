@@ -219,12 +219,13 @@ proptest! {
     #[test]
     fn whatever_the_loops_read_the_plant_takes_their_commands_and_all_that_they_keep_is_finite(
         tuning in any_tuning(),
-        states in vec(any_state(), 1..40),
-        time_of_day_ms in 0..DAY_MS,
+        states in vec((any_state(), any::<bool>()), 1..40),
     ) {
         let mut plant = Plant::new(made_up::params(), steady_day(0.0, 0.0), start()).unwrap();
         let mut loops = Loops::new(tuning, 1, &plant).unwrap();
-        for (step, state) in (0..).zip(&states) {
+        for (step, (state, occupied)) in (0..).zip(&states) {
+            // The morning start ends after an hour.
+            let time_of_day_ms = if *occupied { HOUR_MS } else { 0 };
             let input = loops.input(Moment { state, step, time_of_day_ms });
             prop_assert_eq!(plant.advance_to((step + 1) * STEP_MS, |_| input), Ok(()));
             let (control, readings) = (loops.control(), loops.readings(plant.moment()));
@@ -233,8 +234,7 @@ proptest! {
             let Openings { heating_valve, cooling_valve, outdoor_damper, .. } = control.commands;
             prop_assert!(heating_valve == 0.0 || cooling_valve == 0.0);
             let running = control.supply_air != LoopState { output: 0.0, integral: 0.0 };
-            let occupied = time_of_day_ms >= HOUR_MS;
-            prop_assert!(!(running && occupied) || outdoor_damper >= tuning.least_outdoor_air);
+            prop_assert!(!(running && *occupied) || outdoor_damper >= tuning.least_outdoor_air);
         }
     }
 }

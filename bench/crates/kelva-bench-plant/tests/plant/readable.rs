@@ -65,11 +65,13 @@ pub fn values_of_loops(readings: &Readings, control: &Control) -> Vec<f64> {
         commands,
         setpoints,
         supply_air_setpoint,
+        least_outdoor_air,
         economizer,
         supply_air,
         zones,
     } = *control;
     values.extend([on(fan), on(economizer), supply_air_setpoint]);
+    values.push(least_outdoor_air);
     values.extend([setpoints.heating, setpoints.cooling]);
     values.extend([commands.outdoor_damper, commands.heating_valve]);
     values.push(commands.cooling_valve);

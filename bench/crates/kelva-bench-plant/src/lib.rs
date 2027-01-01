@@ -51,7 +51,8 @@
 //! 2. While the fan is commanded on and reads as running: the heating and the cooling loop of each zone, the airflow
 //!    setpoint of its box, and its flow loop.
 //! 3. Then the supply air loop, whose one output opens the heating valve, the outdoor air damper and the cooling valve
-//!    one after the other.
+//!    one after the other. When the occupancy begins, the damper stays where it is, or goes to its least opening if it
+//!    stood below that.
 //!
 //! Otherwise no loop runs: every valve and damper is commanded to 0, and every output, airflow setpoint and integral is
 //! 0. So the fan is off at night, and the morning begins with nothing of the evening.

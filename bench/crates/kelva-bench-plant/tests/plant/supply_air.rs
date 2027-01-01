@@ -170,7 +170,8 @@ fn outdoor_air_that_reads_a_little_colder_may_cool_from_the_start() {
     }
 }
 
-/// The error stays as it is, so what moves is moved by the changeover alone.
+/// The error stays as it is, so what moves is moved by the changeover alone. It is the same in the middle of the
+/// occupancy and in the step in which that begins, and with it a least opening of the damper.
 #[test]
 fn a_changeover_lands_where_the_cooling_command_is_the_same() {
     for (from, to, error, expected) in [
@@ -188,14 +189,61 @@ fn a_changeover_lands_where_the_cooling_command_is_the_same() {
         (WARM, COLD, 0.5, [0.05, 0.0, 0.25, 0.0]),
         (WARM, COLD, -5.5, [-0.55, 0.5, 0.25, 0.0]),
     ] {
+        for hour_before in [7, 12] {
+            let mut by_hand = ByHand::new(by_error_alone());
+            by_hand.state.supply_air = 15.0 + error;
+            by_hand.state.outdoor_air = from;
+            by_hand.time_of_day_ms = hour_before * HOUR_MS;
+            by_hand.hour();
+            by_hand.state.outdoor_air = to;
+            by_hand.time_of_day_ms = 12 * HOUR_MS;
+            // In the step that changes over, and in the next.
+            for _ in 0..2 {
+                assert_opened(&by_hand.step(), expected);
+            }
+        }
+    }
+}
+
+/// The occupancy begins at 08:00, and with it the least opening goes from 0 to 0.25. The error stays as it is, so what
+/// moves is moved by that alone.
+#[test]
+fn a_new_least_opening_moves_the_damper_no_further_than_it_has_to_and_no_valve() {
+    for (outdoor_air, error, stood, expected) in [
+        // Below it: (0.2 - 0.1) / 0.8 open. Then at it, above it and fully open.
+        (COLD, 2.0, 0.125, [0.1, 0.0, 0.25, 0.0]),
+        (COLD, 3.0, 0.25, [0.1, 0.0, 0.25, 0.0]),
+        // 0.1 + 0.8 x (0.625 - 0.25) / 0.75
+        (COLD, 6.0, 0.625, [0.5, 0.0, 0.625, 0.0]),
+        (COLD, 9.0, 1.0, [0.9, 0.0, 1.0, 0.0]),
+        // In both idle bands, and at each end of the lower one.
+        (COLD, -1.0, 0.0, [-0.1, 0.0, 0.25, 0.0]),
+        (COLD, 0.5, 0.0, [0.05, 0.0, 0.25, 0.0]),
+        (COLD, 1.0, 0.0, [0.1, 0.0, 0.25, 0.0]),
+        (COLD, 10.5, 1.0, [1.05, 0.0, 1.0, 0.0]),
+        // With heating open, and with cooling.
+        (COLD, -5.5, 0.0, [-0.55, 0.5, 0.25, 0.0]),
+        (COLD, 15.5, 1.0, [1.55, 0.0, 1.0, 0.5]),
+        // While outdoor air may not cool: idle, heating and cooling.
+        (WARM, 0.5, 0.0, [0.05, 0.0, 0.25, 0.0]),
+        (WARM, -5.5, 0.0, [-0.55, 0.5, 0.25, 0.0]),
+        (WARM, 5.5, 0.0, [0.55, 0.0, 0.25, 0.5]),
+    ] {
         let mut by_hand = ByHand::new(by_error_alone());
         by_hand.state.supply_air = 15.0 + error;
-        by_hand.state.outdoor_air = from;
-        by_hand.hour();
-        by_hand.state.outdoor_air = to;
-        // In the step that changes over, and in the next.
+        by_hand.state.outdoor_air = outdoor_air;
+        by_hand.time_of_day_ms = 8 * HOUR_MS - 1;
+        let before = by_hand.hour().commands;
+        assert_near(before.outdoor_damper, stood);
+        by_hand.time_of_day_ms = 8 * HOUR_MS;
+        // In the step in which it begins, and in the next.
         for _ in 0..2 {
-            assert_opened(&by_hand.step(), expected);
+            let control = by_hand.step();
+            assert_opened(&control, expected);
+            let now = control.commands;
+            assert_near(now.outdoor_damper, stood.max(0.25));
+            assert_near(now.heating_valve, before.heating_valve);
+            assert_near(now.cooling_valve, before.cooling_valve);
         }
     }
 }

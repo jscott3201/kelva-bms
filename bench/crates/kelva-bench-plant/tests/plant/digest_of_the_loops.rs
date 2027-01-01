@@ -16,7 +16,7 @@ const UNTIL_MS: u64 = DAY_MS + 6 * HOUR_MS;
 ///
 /// It moves when the loops, the sensors or the physics change, and then the pull request says why. `docs/testing.md`,
 /// "The gate plant", has the steps.
-const DIGEST: u64 = 16_378_737_719_338_742_526;
+const DIGEST: u64 = 13_710_319_944_800_307_229;
 
 /// Every number is written here and none is a default, so a default that is tuned later does not move the digest. The
 /// plant and the day are those of `digest.rs`: from -7 °C to 32 °C within one day.
@@ -104,11 +104,12 @@ fn the_loops_give_the_same_bytes_however_the_calls_are_spaced_and_others_with_an
     assert_ne!(digest_of(DAY_MS, SEED + 1, |_, _| ()), in_one_call);
 }
 
-/// A digest says nothing about a branch that its run never took.
+/// A digest says nothing about a branch that its run never took. One is missing here: when the occupancy begins, the
+/// damper always stands below its new least opening. The other cases of that are in `supply_air.rs`.
 #[test]
 fn the_run_of_the_loops_takes_every_branch_with_every_value_finite() {
-    let mut seen = [0_u32; 16];
-    let mut economizer = None;
+    let mut seen = [0_u32; 17];
+    let mut before = None;
     digest_of(DAY_MS, SEED, |moment, loops| {
         let control = loops.control();
         assert_finite(moment.state);
@@ -116,7 +117,9 @@ fn the_run_of_the_loops_takes_every_branch_with_every_value_finite() {
         let commands = &control.commands;
         let of = |any: fn(&ZoneControl) -> bool| control.zones.iter().any(any);
         let least = 0.21;
-        let changed = economizer.replace(control.economizer) == Some(!control.economizer);
+        let before = before.replace(*control).unwrap_or(*control);
+        let changed = before.economizer != control.economizer;
+        let begins = before.least_outdoor_air < control.least_outdoor_air;
         let cases = [
             !control.fan,
             control.fan && !moment.state.fan_status(),
@@ -130,6 +133,7 @@ fn the_run_of_the_loops_takes_every_branch_with_every_value_finite() {
             commands.cooling_valve > 0.0 && !control.economizer,
             changed && control.economizer,
             changed && !control.economizer,
+            begins && before.commands.outdoor_damper > 0.0,
             of(|zone| zone.heating.output == 1.0),
             of(|zone| zone.heating.output > 0.0 && zone.heating.output < 1.0),
             of(|zone| zone.cooling.output == 1.0),

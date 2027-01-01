@@ -51,6 +51,8 @@ pub struct Control {
     /// The setpoint of the supply air, °C. It follows the outdoor air with the fan off too, and stays where it is while
     /// the outdoor air reads as no number.
     pub supply_air_setpoint: f64,
+    /// The least opening of the outdoor air damper that stands now, from 0 to 1. It is 0 while nobody is there.
+    pub least_outdoor_air: f64,
     /// Whether outdoor air may cool. When it reads too warm for that, its damper stays at its least opening. This too
     /// stays as it is while the outdoor or the return air reads as no number.
     pub economizer: bool,
@@ -133,6 +135,10 @@ impl Control {
                 readings.outdoor_air,
                 setpoint_before,
             ),
+            least_outdoor_air: match period {
+                Period::Occupied => tuning.least_outdoor_air,
+                Period::Night | Period::MorningStart => 0.0,
+            },
             economizer: economizer(economizer_before, readings, tuning.economizer_hysteresis),
             supply_air: LoopState::AT_REST,
             zones: [ZoneControl::AT_REST; ZONES],
@@ -168,20 +174,16 @@ impl Control {
                 design_airflows[i],
             )
         });
-        let scale = |economizer| Scale::new(tuning.idle_band, economizer);
-        let (stood_in, now) = (scale(self.economizer), scale(at_rest.economizer));
+        let scale = |it: &Self| Scale::new(tuning.idle_band, it.economizer, it.least_outdoor_air);
+        let (stood_in, now) = (scale(self), scale(&at_rest));
         let too_warm = readings.supply_air - at_rest.supply_air_setpoint;
         let supply_air = now.step(&stood_in, &self.supply_air, tuning, too_warm);
         let opened = now.opened(supply_air.output);
-        let least = match period {
-            Period::Occupied => tuning.least_outdoor_air,
-            Period::Night | Period::MorningStart => 0.0,
-        };
         Self {
             commands: Openings {
-                outdoor_damper: least + opened.outdoor_air * (1.0 - least),
-                heating_valve: opened.heating,
-                cooling_valve: opened.cooling,
+                outdoor_damper: opened.outdoor_damper,
+                heating_valve: opened.heating_valve,
+                cooling_valve: opened.cooling_valve,
                 box_dampers: zones.map(|(_, damper)| damper),
                 reheat_valves: zones.map(|(zone, _)| zone.heating.output),
             },

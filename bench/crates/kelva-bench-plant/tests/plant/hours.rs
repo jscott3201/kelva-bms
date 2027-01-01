@@ -61,7 +61,12 @@ fn the_hours_switch_the_fan_the_setpoints_and_the_least_opening_of_the_damper() 
             (fan, setpoints),
             "{time_of_day_ms}"
         );
-        assert_eq!(control.commands.outdoor_damper, least, "{time_of_day_ms}");
+        let damper = control.commands.outdoor_damper;
+        assert_eq!(
+            [control.least_outdoor_air, damper],
+            [least; 2],
+            "{time_of_day_ms}"
+        );
         if !fan {
             // The fan still reads as running here, as in the first step of an evening.
             assert_at_rest(&control);

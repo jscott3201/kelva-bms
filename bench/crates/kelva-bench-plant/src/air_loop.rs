@@ -12,6 +12,9 @@
 //! | 1 + half to 2 | The cooling valve, fully open at 2 |
 //!
 //! While the outdoor air is too warm to cool with, its part is not in the scale: cooling goes from half to 1.
+//!
+//! So the same output opens something else once the economizer changes over, or the least opening does when the occupancy
+//! begins. The output then moves in that step, so that no valve jumps and the damper goes no further than it has to.
 
 use crate::pi::{LoopState, within};
 use crate::{Readings, Tuning};
@@ -50,10 +53,9 @@ pub(crate) fn economizer(before: bool, readings: &Readings, hysteresis: f64) -> 
 /// What the output of the loop opens, each from 0 to 1.
 #[derive(Clone, Copy)]
 pub(crate) struct Opened {
-    pub(crate) heating: f64,
-    /// How far the outdoor air damper is between its least opening and fully open.
-    pub(crate) outdoor_air: f64,
-    pub(crate) cooling: f64,
+    pub(crate) heating_valve: f64,
+    pub(crate) outdoor_damper: f64,
+    pub(crate) cooling_valve: f64,
 }
 
 /// The scale that the output runs over.
@@ -63,13 +65,21 @@ pub(crate) struct Scale {
     half: f64,
     /// Whether the part of the outdoor air is in it.
     economizer: bool,
+    /// The least opening of the outdoor air damper.
+    least: f64,
+}
+
+/// How far `output` is on the way from one place of the scale to another, from 0 to 1.
+fn part(output: f64, (from, to): (f64, f64)) -> f64 {
+    within((output - from) / (to - from), (0.0, 1.0))
 }
 
 impl Scale {
-    pub(crate) fn new(idle_band: f64, economizer: bool) -> Self {
+    pub(crate) fn new(idle_band: f64, economizer: bool, least: f64) -> Self {
         Self {
             half: idle_band / 2.0,
             economizer,
+            least,
         }
     }
 
@@ -84,32 +94,51 @@ impl Scale {
 
     pub(crate) fn opened(&self, output: f64) -> Opened {
         let half = self.half;
-        let part = |from: f64, to: f64| within((output - from) / (to - from), (0.0, 1.0));
-        let cooling = self.cooling();
+        let outdoor_air = if self.economizer {
+            part(output, (half, 1.0 - half))
+        } else {
+            0.0
+        };
         Opened {
-            heating: part(-half, -1.0),
-            outdoor_air: if self.economizer {
-                part(half, 1.0 - half)
-            } else {
-                0.0
-            },
-            cooling: part(cooling.0, cooling.1),
+            heating_valve: part(output, (-half, -1.0)),
+            outdoor_damper: self.least + outdoor_air * (1.0 - self.least),
+            cooling_valve: part(output, self.cooling()),
         }
     }
 
-    /// How far an output of this scale has to move to command the same cooling in `to`.
+    /// The output at which the damper is commanded to `opening`, or where its part begins if the least opening is more.
+    fn output_at(&self, opening: f64) -> f64 {
+        if opening > self.least {
+            let outdoor_air = (opening - self.least) / (1.0 - self.least);
+            self.half + outdoor_air * (1.0 - 2.0 * self.half)
+        } else {
+            self.half
+        }
+    }
+
+    /// How far an output of this scale has to move to go on in `to`. Up to the end of the idle band around 0 it stays.
     ///
-    /// Up to the end of the idle band around 0 it stays: what it opens is the same in both. From an open damper with
-    /// the cooling shut it goes to where cooling begins.
+    /// When the economizer changes over, it moves to where the same cooling is commanded: from an open damper with the
+    /// cooling shut to where cooling begins.
+    ///
+    /// When only the least opening changes, an output in the part of the outdoor air moves to where the damper is
+    /// commanded as before, or to its new least opening if it stood below that. Any other output stays.
     fn moved_to(&self, to: &Self, output: f64) -> f64 {
-        if self.economizer == to.economizer || output <= self.half {
+        if output <= self.half {
             return 0.0;
         }
-        let (from, begins) = (self.cooling().0, to.cooling().0);
-        if output > from {
-            begins - from
+        if self.economizer != to.economizer {
+            let (from, begins) = (self.cooling().0, to.cooling().0);
+            return if output > from {
+                begins - from
+            } else {
+                begins - output
+            };
+        }
+        if self.economizer && self.least != to.least && output < 1.0 - self.half {
+            to.output_at(self.opened(output).outdoor_damper) - output
         } else {
-            begins - output
+            0.0
         }
     }
 
