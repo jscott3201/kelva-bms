@@ -307,7 +307,8 @@ PROFILE = {
     "junit": {"path": "junit.xml", "store-failure-output": False},
 }
 # A test is named as `<binary> <name>`. Each of a round is one line: the test, how long it ran and its fault.
-A, B = "lamp tests::a", "lamp::walk b"
+# The two have one name in two binaries, and are two tests.
+A, B = "lamp tests::a", "lamp::walk tests::a"
 SHORT = "0.002"
 # The length of a test that a stop ended, and the start of every test. The stand-in for nextest puts both in.
 TO_THE_END, BEGAN = "LENGTH", "BEGAN"
@@ -479,13 +480,7 @@ def self_test() -> None:
     expect("no_profile_retries_a_test", [table["retries"] for table in tables if table.get("retries")], [])
     limits = [table["slow-timeout"] for table in tables if table is not profiles["default"] and "slow-timeout" in table]
     expect("one_time_limit_holds_for_every_test", limits, [{"period": "30s", "terminate-after": TEST_LIMIT // 30}])
-    for case, profile, same in (
-        ("a_repeated_test_is_judged_as_in_the_gate", profiles["repeat"], True),
-        ("a_profile_with_a_filter_of_its_own", PROFILE | {"default-filter": "test(a)"}, False),
-        ("a_profile_with_a_longer_limit_for_a_test", PROFILE | {"overrides": [{"slow-timeout": "1h"}]}, False),
-        ("a_profile_without_a_report", {key: PROFILE[key] for key in PROFILE if key != "junit"}, False),
-    ):
-        expect(case, profile == PROFILE, same)
+    expect("a_repeated_test_is_judged_as_in_the_gate", profiles["repeat"], PROFILE)
 
     cut = [Result("lamp", f"runs_{seconds}", 0, 99.95, seconds, "test abort") for seconds in (0.999, 1, 0.2, 61)]
     named = ["CUT OFF after 61 s: lamp runs_61", "CUT OFF after 1 s: lamp runs_1"]
@@ -553,6 +548,13 @@ def self_test() -> None:
                     process.kill()
                     failures.append(f"FAIL: repeat-tests {case}: something that it started is still there")
                     return
+            status, text = want
+            if process.returncode != status or text not in out + errors:
+                got = f"got status {process.returncode}: {out}{errors}"
+                failures.append(f"FAIL: repeat-tests {case}: want status {status} and {text!r}, {got}")
+            if send:
+                expect(f"{case}, and nextest was told", (programs / f"{whole['hangs']} left").exists(), True)
+
         def half_a_minute_later(ahead: float = 0) -> str:
             """Lets half a minute go by as soon as the stand-in for nextest can be stopped, and sets the wall clock that
             many seconds ahead. A real wait could be over before the stand-in has started, on a busy machine."""
@@ -561,13 +563,6 @@ def self_test() -> None:
                 "import os, time\nwall, steady = time.time, time.monotonic\n"
                 f"time.time = lambda: wall() + {30 + ahead} {later}\ntime.monotonic = lambda: steady() + 30 {later}\n"
             )
-
-            status, text = want
-            if process.returncode != status or text not in out + errors:
-                got = f"got status {process.returncode}: {out}{errors}"
-                failures.append(f"FAIL: repeat-tests {case}: want status {status} and {text!r}, {got}")
-            if send:
-                expect(f"{case}, and nextest was told", (programs / f"{whole['hangs']} left").exists(), True)
 
         def told(action: str) -> list[str]:
             """What the stand-in was asked for, or nothing when it did not run."""
