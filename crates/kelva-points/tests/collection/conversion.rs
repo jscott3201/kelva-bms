@@ -280,7 +280,8 @@ const TAKEN: [(&str, &[u32], &[u32]); 25] = [
     ("PPM", &[96], &[96]),
 ];
 
-/// Every code up to 300, which is more than the register and the standard's own units need, and a few far beyond.
+/// Every code up to 300, where the standard has those up to 255 and the makers the rest, and a few far beyond. The standard
+/// goes on at 47,808. The one after it here ends in the same 16 bits as 62, which is °C.
 #[test]
 fn a_number_is_taken_as_it_is_under_a_code_of_its_points_unit_and_scale_and_is_bad_under_any_other()
 {
@@ -290,7 +291,16 @@ fn a_number_is_taken_as_it_is_under_a_code_of_its_points_unit_and_scale_and_is_b
             .map(|row| row.0)
             .eq(Unit::ALL.iter().map(|unit| unit.code()))
     );
-    let codes = || (0..=300).chain([511, 65_000, 65_535, 4_194_303, u32::MAX]);
+    let far = [
+        511,
+        47_808,
+        65_536 + 62,
+        65_000,
+        65_535,
+        4_194_303,
+        u32::MAX,
+    ];
+    let codes = || (0..=300).chain(far);
     for (name, of_a_reading, of_a_difference) in TAKEN {
         let unit = Unit::from_code(name).unwrap();
         for (scale, taken) in [

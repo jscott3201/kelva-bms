@@ -24,7 +24,8 @@ The node refuses a command unless all of this holds:
   has no range. The node never moves a value into the range: it refuses it and says what the range is.
 - **There is a name, a reason and an end.** Without an end the command lasts 4 hours. The longest is 7 days. There is
   no sign-in yet, so nobody checks the name.
-- **The device can take it.** It answers, the object takes commands, and the device has the point in the same unit as the node.
+- **The device can take it.** It answers, and the object takes commands. For a number the device also has to give the one
+  code that the node has for the point's unit. So a command in percent is refused when the device gives relative humidity.
 - **No other system holds the priority.** See [Values of other systems](#values-of-other-systems).
 - **The earlier command on the point is settled.** While nobody knows whether it can still land, the node takes no new one.
 - **There are not too many commands.** The node takes 30 in a minute from all programs together. You can set 1 to 600.

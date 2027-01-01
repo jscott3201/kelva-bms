@@ -55,6 +55,10 @@ async fn each_rule_refuses_by_its_own_code_with_a_row_and_without_a_request_that
         unit: Unit::DegreesCelsius,
         scale: Scale::Difference,
     };
+    let fahrenheit = PointUnit {
+        unit: Unit::DegreesFahrenheit,
+        scale: Scale::Absolute,
+    };
     let long = "r".repeat(300);
     let cases = [
         (with(&|ask| ask.point = id(3)), "point_not_allowed"),
@@ -80,6 +84,8 @@ async fn each_rule_refuses_by_its_own_code_with_a_row_and_without_a_request_that
         ),
         (with(&|ask| ask.unit = None), "wrong_unit"),
         (with(&|ask| ask.unit = Some(difference)), "wrong_unit"),
+        // 21 is in the point's range. It would be a warm room in the one unit, and ice in the other.
+        (with(&|ask| ask.unit = Some(fahrenheit)), "wrong_unit"),
         (
             with(&|ask| ask.value = Value::Number(30.01)),
             "out_of_range",
