@@ -1,6 +1,7 @@
 //! The end of the link's receive side, with the reason that the stack gives for it: while the driver collects,
 //! with a call under way, and while the driver closes the link itself.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -8,13 +9,13 @@ use kelva_bench_device::InMemoryLink;
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
     CallError, DeviceState, DownReason, FailureKind, NetworkState, NotSent, Operation, Outcome,
-    Value, Via, WriteAnswer,
+    ScanScope, Value, Via, WriteAnswer,
 };
 use tokio::task::yield_now;
 
 use crate::orders::{collecting, finished, release, write};
 use crate::support::{
-    Bench, POLL, READ, SECOND, device_id, downs, person, point, samples, written,
+    Bench, INSTANCE, POLL, READ, SECOND, device_id, downs, person, point, samples, written,
 };
 
 /// Ends the receive side of the node's open port. The second argument is the defect of the port.
@@ -41,6 +42,10 @@ const ENDS: [(End, &str); 3] = [
 
 /// How long a port takes to close here: a part of the time that the driver gives it, and longer than that.
 const CLOSINGS: [Duration; 2] = [Duration::from_millis(500), Duration::from_secs(60 * 60)];
+
+fn everything() -> ScanScope {
+    ScanScope::BacnetInstances(0..=4_194_302)
+}
 
 impl Bench {
     fn end(&self, end: End) {
@@ -312,4 +317,56 @@ async fn an_end_that_comes_while_the_driver_closes_a_silent_link_is_no_failure()
             assert_eq!(bench.read.health().restarts, 0, "{reason}");
         }
     }
+}
+
+/// The first of these is a scan that runs to its end, which shows what the others had found.
+#[tokio::test(start_paused = true)]
+async fn a_scan_whose_link_ends_fails_at_once_whether_it_had_an_answer_or_not() {
+    for answers in [0, 1] {
+        for end in std::iter::once(None).chain(ENDS.map(Some)) {
+            let bench = Bench::new(Limits::default());
+            let _device = match answers {
+                0 => None,
+                _ => Some(bench.start_device(INSTANCE).await),
+            };
+            bench.settle().await;
+            let scan = tokio::spawn({
+                let read = Arc::clone(&bench.read);
+                async move { read.scan(everything(), person()).await }
+            });
+            bench.pass(SECOND).await;
+            assert!(!scan.is_finished());
+            let Some((end, reason)) = end else {
+                let found = finished(&bench, Box::pin(scan)).await.unwrap();
+                assert_eq!(found.unwrap().len(), answers);
+                continue;
+            };
+            bench.end(end);
+            bench.settle().await;
+            assert!(scan.is_finished(), "{reason}");
+            let failed = scan.await.unwrap();
+            assert_eq!(failed, Err(CallError::LinkFailed), "{answers} {reason}");
+            let record = bench.exchanges().pop().unwrap();
+            let record = (record.operation, record.outcome);
+            assert_eq!(record, (Operation::Scan, Outcome::LinkFailed), "{reason}");
+        }
+    }
+}
+
+/// The driver closes the link then, and the scan that is under way cannot hear the rest.
+#[tokio::test(start_paused = true)]
+async fn a_scan_under_way_when_the_link_fails_for_another_reason_fails_too() {
+    let (bench, _device) = Bench::with_device().await;
+    let _updates = bench.watch(&READ);
+    bench.pass(POLL - SECOND).await;
+    let scan = bench.read.scan(everything(), person());
+    let ((), failed) = tokio::join!(
+        async {
+            bench.settle().await;
+            bench.link.cut_off_node();
+            bench.pass(2 * SECOND).await;
+        },
+        scan
+    );
+    assert_eq!(failed, Err(CallError::LinkFailed));
 }

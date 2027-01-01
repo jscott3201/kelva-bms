@@ -20,7 +20,8 @@
 //!   identity under the instance that stands for any device, so that the health can name it.
 //! - A scan is one local Who-Is for the range of instances in its scope. Before the first Who-Is of
 //!   a BACnet/IP port the stack also asks the local network, once, for its number
-//!   (What-Is-Network-Number). That question is in no account and no exchange record.
+//!   (What-Is-Network-Number). That question is in no account and no exchange record. A scan whose link
+//!   fails under it fails as well, also when it had found devices by then.
 //! - Nothing else by itself. It subscribes to nothing and announces nothing.
 //! - A write or a release that command authority orders is one WriteProperty of the present value, at the
 //!   priority of the order. It goes out between two reads of the device's identity and the priority array,
