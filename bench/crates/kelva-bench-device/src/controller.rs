@@ -5,6 +5,7 @@ use std::time::Duration;
 use bacnet_device_core::write::local::LocalCommandSource;
 use bacnet_objects::traits::BACnetObject;
 use bacnet_server::server::BACnetServer;
+use bacnet_transport::port::TransportPort;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::Error;
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
@@ -51,17 +52,17 @@ pub(crate) enum Request {
 }
 
 /// One task owns the server and the fan's state, so a script request and a scan never interleave.
-pub(crate) struct Controller {
-    server: BACnetServer<ScriptedLink>,
+pub(crate) struct Controller<T: TransportPort + 'static> {
+    server: BACnetServer<ScriptedLink<T>>,
     /// What the fan status input was last set to.
     fan_proves: bool,
     /// Whether the script holds the fan status off.
     status_held_off: bool,
 }
 
-impl Controller {
+impl<T: TransportPort + 'static> Controller<T> {
     /// Takes over a device that has just started, with its fan off.
-    pub(crate) fn new(server: BACnetServer<ScriptedLink>) -> Self {
+    pub(crate) fn new(server: BACnetServer<ScriptedLink<T>>) -> Self {
         Self {
             server,
             fan_proves: false,

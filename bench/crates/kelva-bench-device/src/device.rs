@@ -12,10 +12,10 @@ use bacnet_objects::device_identity::{DeviceIdentity, build_database_with_extra}
 use bacnet_objects::multistate::MultiStateValueObject;
 use bacnet_objects::traits::BACnetObject;
 use bacnet_server::server::{BACnetServer, ServerConfig};
-use bacnet_transport::any::AnyTransport;
 use bacnet_transport::bip::BipTransport;
 use bacnet_transport::bvll::decode_bip_mac;
 use bacnet_transport::loopback::LoopbackTransport;
+use bacnet_transport::port::TransportPort;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::Error;
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
@@ -83,7 +83,7 @@ impl SimulatedDevice {
         Ok((Self::start(options, device).await?, client))
     }
 
-    /// Starts the device at the device's end of `link`. It takes the place of the device there, if
+    /// Starts the device at the first place of `link`. It takes the place of the device there, if
     /// any: the same one after a restart, or another one at the same address.
     ///
     /// # Errors
@@ -93,8 +93,21 @@ impl SimulatedDevice {
         link: &InMemoryLink,
         options: DeviceOptions,
     ) -> Result<Self, DeviceError> {
-        let device = link.attach_device().await?;
-        Self::start(options, device).await
+        Self::start(options, link.device_port(None)).await
+    }
+
+    /// Starts the device on `link` at `address`, beside the devices at other addresses. It takes the place
+    /// of the device there, if any, as [`Self::start_on`] does at the first place.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Bacnet`] when the stack refuses `options`.
+    pub async fn start_at(
+        link: &InMemoryLink,
+        address: SocketAddrV4,
+        options: DeviceOptions,
+    ) -> Result<Self, DeviceError> {
+        Self::start(options, link.device_port(Some(address))).await
     }
 
     /// Starts the device on UDP at 127.0.0.1 and `port`. Use this one in real time only, and
@@ -123,7 +136,7 @@ impl SimulatedDevice {
 
     async fn start(
         options: DeviceOptions,
-        transport: impl Into<AnyTransport>,
+        transport: impl TransportPort + 'static,
     ) -> Result<Self, DeviceError> {
         let identity = DeviceIdentity::new(options.instance, VENDOR_ID)?
             .with_name("Simulated supply fan controller");
@@ -159,13 +172,18 @@ impl SimulatedDevice {
         })
     }
 
-    /// The data link address that a client sends to: one octet in memory, the IPv4 address and
-    /// port on UDP.
+    /// The address that the device's own end was made with. A client sends to it, unless the device was moved.
+    ///
+    /// It is one octet after [`Self::start_in_memory`], and the IPv4 address and port on UDP. On an
+    /// [`InMemoryLink`] it is the address that the device said when it joined, or
+    /// [`InMemoryLink::DEVICE_MAC`] after [`Self::start_on`], also when the first place was moved before.
+    /// It does not follow [`InMemoryLink::move_device`] or [`InMemoryLink::move_device_from`].
     pub fn mac(&self) -> &[u8] {
         &self.mac
     }
 
-    /// Where the device listens on UDP, or `None` on the in-memory link.
+    /// Where the device listens on UDP. After [`Self::start_in_memory`] it is `None`, and on an
+    /// [`InMemoryLink`] the address of [`Self::mac`], which does not follow a move.
     pub fn udp_address(&self) -> Option<SocketAddrV4> {
         let (ip, port) = decode_bip_mac(&self.mac).ok()?;
         Some(SocketAddrV4::new(ip.into(), port))
