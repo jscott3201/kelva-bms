@@ -608,6 +608,14 @@ impl TransportPort for Cable {
         self.port.stop().await
     }
 
+    fn abort(&self) {
+        self.port.abort();
+    }
+
+    fn closed_on_purpose(&self) -> bool {
+        self.port.closed_on_purpose()
+    }
+
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
         if self.is_dead.load(Ordering::Relaxed) {
             return Ok(());
@@ -653,8 +661,25 @@ impl TransportPort for Cable {
 }
 
 mod tests {
+    use kelva_bench_device::InMemoryLink;
+
     use super::*;
     use crate::support::{SECOND, SETPOINT, Site, set};
+
+    /// The driver's client asks it when nothing more comes through.
+    #[tokio::test(start_paused = true)]
+    async fn a_cable_that_was_stopped_says_so() {
+        let (site, _node) = Site::with_node().await;
+        let mut cable = Cable {
+            port: InMemoryLink::new().node_port(),
+            wire: Arc::clone(&site.wire),
+            is_dead: Arc::default(),
+        };
+        let _received = cable.start().await.unwrap();
+        assert!(!cable.closed_on_purpose());
+        cable.stop().await.unwrap();
+        assert!(cable.closed_on_purpose());
+    }
 
     /// The node sends no such release, so this one is made here and given to the check.
     #[tokio::test(start_paused = true)]
