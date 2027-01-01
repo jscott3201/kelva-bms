@@ -75,9 +75,11 @@ branches in a checkout that others use:
    release to install yet, and what the node can do today. Correct what it can do at every release,
    and with it the pages `how-kelva-works.md` and `what-kelva-may-write.md` of the guide, which say
    what holds today. Once the guide is published, a link of `README.md` into `guide/src/` takes the
-   page's published address. The first sentence goes with the first release that publishes a build,
-   planned as v0.5.3: a package for a node that only reads. From then on the pages say that this one
-   can be installed, that it only reads, and that v0.12 is the first release meant for everybody.
+   page's published address. Give each page of the guide that is new since the last release and that a
+   reader of `README.md` looks for a row in its table. The first sentence goes with the first
+   release that publishes a build, planned as v0.5.3: a package for a node that only reads. From
+   then on the pages say that this one can be installed, that it only reads, and that v0.12 is the
+   first release meant for everybody.
    The releases from v0.6 to v0.11.5 publish no package of the node: v0.11.4 builds the full package and
    tests it, and v0.12 is the first to publish it. For v0.5.3, `SECURITY.md` gets a row that
    says that v0.5.3 gets fixes until v0.12 is released. The release notes and the install page say
