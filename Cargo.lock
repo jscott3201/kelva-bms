@@ -993,6 +993,7 @@ dependencies = [
  "kelva-drivers",
  "proptest",
  "rusqlite",
+ "shuttle",
  "tokio",
  "tracing",
  "tracing-subscriber",

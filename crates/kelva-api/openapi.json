@@ -252,6 +252,24 @@
               "reason"
             ],
             "type": "object"
+          },
+          {
+            "description": "The service of the node that publishes the point says that it has no good value. No device has the point.",
+            "properties": {
+              "code": {
+                "const": "publisher_says_bad",
+                "type": "string"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/UntrustedText",
+                "description": "Why, in the service's words."
+              }
+            },
+            "required": [
+              "code",
+              "reason"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -2888,6 +2906,11 @@
           {
             "const": "check_read",
             "description": "A slow read beside a subscription.",
+            "type": "string"
+          },
+          {
+            "const": "published",
+            "description": "A service of the node published it. No device has the point.",
             "type": "string"
           }
         ]

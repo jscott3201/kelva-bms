@@ -54,7 +54,9 @@ pub struct Counts {
     pub outdated: u64,
     /// Samples of a point that is disabled. They are normal until its collection ends.
     pub disabled: u64,
-    /// Updates of a point that the table does not have. Any is a mistake of whoever watches points.
+    /// Updates of a point that the table does not have, and those of a point that a service of the node
+    /// [publishes](crate::table::publishing): a driver has nothing to say of either. Any is a mistake of
+    /// whoever watches points. This count does not tell the two apart.
     pub unknown: u64,
     /// Updates from later than now. Any means that the driver and the table run on different clocks,
     /// and that the points of that driver are not kept up to date.
@@ -114,7 +116,7 @@ impl Collector {
             Ok(()) => &mut counts.downs,
             Err(NotTaken::Outdated(_)) => &mut counts.outdated,
             Err(NotTaken::Disabled(_)) => &mut counts.disabled,
-            Err(NotTaken::UnknownPoint(_)) => &mut counts.unknown,
+            Err(NotTaken::UnknownPoint(_) | NotTaken::Published(_)) => &mut counts.unknown,
             Err(NotTaken::AfterNow(_)) => &mut counts.after_now,
         };
         *count += 1;
