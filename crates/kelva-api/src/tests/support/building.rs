@@ -439,7 +439,7 @@ impl Node {
     /// The task that brings news to the streams is ended here by hand. [`Api`] does not end it when it is dropped, as the
     /// server of a real node does, and the task asks the store for events for as long as it runs.
     ///
-    /// The step at the end is for a frame that waits in the link: it can still leave after the driver has ended (AIO-1413).
+    /// The second at the end is for a frame that waits in the link: it can still leave after the driver has ended (AIO-1307).
     pub async fn crash(mut self) {
         let store = self.store.clone();
         self.path.abort();
@@ -450,7 +450,7 @@ impl Node {
             drop(self);
         };
         store.wait_after("the driver", ends).await;
-        sleep(STEP).await;
+        sleep(SECOND).await;
     }
 
     /// From now on the command path does nothing more, as when the disk never answers it.

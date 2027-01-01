@@ -28,7 +28,7 @@ impl Running {
     /// Takes the power from the node, and waits until its driver has ended and nothing of it has the store open any more. A
     /// test that has a handle of its own on a part of this node lets go of it before.
     ///
-    /// The second at the end is for a frame that waits in the link: it can still leave after the driver has ended (AIO-1413).
+    /// The second at the end is for a frame that waits in the link: it can still leave after the driver has ended (AIO-1307).
     pub async fn crash(mut self) {
         // A node that has stopped has neither, and no power can be taken from it.
         let store = self.node.parts.store.as_ref().unwrap().closing();

@@ -140,6 +140,8 @@ impl Closing {
     /// Waits until `ends` is over, which is the end of another part of the node, and then as [`wait`](Self::wait) does. Both
     /// have the ten seconds together.
     ///
+    /// `ends` must not wait for a timer of a paused clock: that clock stands still here, and the test would be red.
+    ///
     /// # Panics
     ///
     /// As `wait` does, and when `ends` is not over then. The message says that `who` still runs.
