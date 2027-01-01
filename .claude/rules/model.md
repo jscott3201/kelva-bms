@@ -26,7 +26,7 @@ note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
 - Every class, owner and relation row is proposed, accepted, rejected or retired, in revisions too, with source and basis
   in words and no confidence score. What it says never changes. Only people decide (in bulk by template). A fact whose
   point is gone stays and counts for nothing: no fact refuses a start. Only accepted facts reach the binder, the graph or automation. Device profile and naming rule proposers and review by equipment
-  arrive in v0.5.1, templates and bulk accept in v0.7.1; agents get vocabulary lookup, a proposal check
+  arrive in v0.5.1, as do templates and bulk accept; agents get vocabulary lookup, a proposal check
   (acceptance checks and SHACL as a dry run), a rule trial, a template fit and draft writes, all on
   the pinned pack (`device-onboarding.md`). The proposal check runs the acceptance checks, which decide,
   and where the graph is on validates a trial neighbourhood graph against the shapes as advice; it is
@@ -46,7 +46,7 @@ note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
   stored text before anything is built (AIO-725). A plan names the class of each row. An edit compares stored rows as
   text and never builds a section: 8 MB with what the call brings, two at a time; a published draft is held against its
   entry once for each reading (AIO-1096).
-- The confirm window comes at v0.7 (AIO-1112, AIO-1113, then AIO-470). From v0.4 until then a plan with a reachability
+- The confirm window comes at v0.7.2 (AIO-1112, AIO-1113, then AIO-470). From v0.4 until then a plan with a reachability
   change has the finding `reachability_needs_confirm_window`, except that of the node file, and settings of this class are
   shown and cannot be changed (AIO-552).
 - A draft with a reachability change holds nothing else, except in a revision of the node file, which waits for nothing.
@@ -57,7 +57,7 @@ note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
   first, then stored; no finding and no limit stops it. When the rows from before cannot come back, a new window begins
   and at its end the change stays (`model.revision.kept`). Adding or removing a provider, its mark, the
   remote ranges and removing an ACME server are of the class authority and never wait (AIO-1112).
-- From v0.7 a publish goes through when all its findings are old ones. Old: the head has it too, it is on a row of a record
+- From v0.7.2 a publish goes through when all its findings are old ones. Old: the head has it too, it is on a row of a record
   that carries how people reach the node (where the record holds other fields too, such as the network row, it names a
   field of the class reachability), and the draft leaves that row, or the field that the finding names, as it is.
   A finding that rests on several fields names none. A rule that such a row keeps from being checked is a finding.
@@ -82,12 +82,12 @@ note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
   A start that can read neither the waiting rows nor their journal entries gives nobody anything.
 - Vocabulary: Brick plus the named extension classes in open-control-ontology, as one compiled-in
   pack fixed by the engine and library pins.
-- A site type (v0.7.1, AIO-1185) is the site's own name under exactly one released class. A row that
+- A site type (v0.7.3, AIO-1185) is the site's own name under exactly one released class. A row that
   names a type always holds that class as an accepted one too, checked at acceptance and at publish.
   The binder request, rules and sequences read released classes only and never see a type or a
   subclass statement; nor does any reader outside the note's short list. Only a person accepts a type or
   its place on a unit.
-- A site tag is declared before it is used (v0.7.1, AIO-1186): one spelling, set kinds and values. It
+- A site tag is declared before it is used (v0.7.3, AIO-1186): one spelling, set kinds and values. It
   never drives binding. A type or tag change that moves something in an alarm scope or a schedule target
   is a binding basis change, in a grant's scope (tags only) an authority change; the plan names it.
 - A tenant is a record with dated spaces and dated meter shares (v0.16, AIO-925), not a site tag: one tenant
@@ -121,6 +121,6 @@ note wins, within the limit that `AGENTS.md` sets: tell the lead so this file is
   accepted, confirmed or assumed, at most 64. While a deployment in shadow or active reads one, a publish that
   removes or renames it, changes kind or unit, unaccepts it or moves its limits outside the input's is refused.
   Class read behaviour, so never an agent's; an assumed one for an active deployment also needs Promote (`engineering-workflows.md`, "Values for each unit", AIO-1069).
-- Company records (`co_`, v0.9, AIO-984) live here; the name is kept apart so it can be erased, and none of
+- Company records (`co_`, v0.9.1, AIO-984) live here; the name is kept apart so it can be erased, and none of
   it reaches the graph. Records and whose company is whose are Authority changes (`alarm-handling.md`,
   "Companies"). A company is not a tenant.

@@ -18,7 +18,7 @@ within the limit that `AGENTS.md` sets: tell the lead so this file is corrected.
 - Now shows one "needs you" list ordered by urgency: the attention list's records plus every item
   due by a time (overrides ending, marks ending, follow-ups, one-offs today, rounds, node conditions),
   each with its one action; it reads those records and changes nothing twice (AIO-231). Open fault
-  cases join the attention list at v0.5.2, in the node's order; a case that holds a posted alarm is one
+  cases join the attention list at v0.5.3, in the node's order; a case that holds a posted alarm is one
   row with it, and a case without one has nothing to acknowledge (AIO-959).
 - From v0.7.1 Now and Open work show, at the top, one line per unsealed checkout run the person is in: a link
   back, no act, whatever place is selected, never a run they are not in (AIO-254).
@@ -71,9 +71,9 @@ within the limit that `AGENTS.md` sets: tell the lead so this file is corrected.
   driver list. The device
   page carries the computed onboarding strip from v0.5.1; the Model page arrives at v0.5.1 with
   classification review by equipment and naming rules as checked text, gains the allow list editor, slot survey and level table at v0.6 and
-  template apply and bulk accept at v0.7.1; the guided "Add a device" flow (v0.7.1) stores no state of its own
+  has template apply and bulk accept from v0.5.1; the guided "Add a device" flow (v0.5.3) stores no state of its own
   (`device-onboarding.md`).
-- Air handler and terminal unit pages lead with the generated picture where the unit has parts (v0.10);
+- Air handler and terminal unit pages lead with the generated picture where the unit has parts (v0.10.2);
   every other equipment page, and a unit with no part to draw, shows key values by role and a 24 hour
   trend (AIO-242). Both drawings read one drawing state and decide nothing. 3D waits for the tablet test (AIO-776).
   - Only an ok feedback reading moves a part. A command draws an outline, never a position or a state.
@@ -104,7 +104,7 @@ within the limit that `AGENTS.md` sets: tell the lead so this file is corrected.
   `/help/`, to its guide page or the nearest guide section (AIO-612).
 - Units, locale and clock format are personal settings on the node. Layout choices (rail, simple or
   detailed, theme) stay in the browser under the person's id until v0.8.1, then on the node (AIO-484).
-- Occupants (v0.5.2) is a list of Building. It holds Comfort calls, and gains a Requests list at v0.16. Ending
+- Occupants (v0.5.3) is a list of Building. It holds Comfort calls, and gains a Requests list at v0.16. Ending
   a request shows the node's plan first, which says whether the air keeps running for others. The
   occupant reference and caller text show only with the right to them. Request types are edited on
   their own page in Settings (`occupant-services.md`).
@@ -113,7 +113,7 @@ within the limit that `AGENTS.md` sets: tell the lead so this file is corrected.
   the time typed and the time received. Commands, test writes, releases, acknowledgements,
   approvals, sign-offs, the stop switches and configuration changes never wait on it. It sends only
   from an open page, never from the service worker, and a late item changes no verdict (AIO-935).
-- My visit (v0.9) lists one person's jobs, held items and acts from the node's own reads and keeps no
+- My visit (v0.9.1) lists one person's jobs, held items and acts from the node's own reads and keeps no
   copy. Finish visit releases nothing by itself (AIO-945).
 - Units: a site default with a per-person override. English only, through catalogues.
 - Clock, number and date formats come from the site locale (`en-US`: 12-hour clock), which

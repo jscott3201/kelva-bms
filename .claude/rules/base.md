@@ -101,7 +101,7 @@ move in here with the code of that release.
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.4 Serve | After damage to one row the node starts and stores: the end of the journal is read on a second connection, and is the highest number that counts of the table and its index by kind (AIO-1057). No reader goes past entries that the disk cannot read before the node has stored their range (AIO-1058) | `data-and-service-patterns.md` |
-| v0.4 Serve | The log level settings, timed raises and reading the log | `logging.md` |
-| v0.9 Notify | Log destinations, which push from a cursor through the egress guard | `logging.md` |
-| v0.12 First release | The one release verifier, a module of `kelva-base` behind the feature `release-verify` | `releases-and-channels.md` |
+| v0.4.1 Read | After damage to one row the node starts and stores: the end of the journal is read on a second connection, and is the highest number that counts of the table and its index by kind (AIO-1057). No reader goes past entries that the disk cannot read before the node has stored their range (AIO-1058) | `data-and-service-patterns.md` |
+| v0.4.3 Run | The log level settings, timed raises and reading the log | `logging.md` |
+| v0.9.1 Work | Log destinations, which push from a cursor through the egress guard | `logging.md` |
+| v0.11.4 Update | The one release verifier, a module of `kelva-base` behind the feature `release-verify` | `releases-and-channels.md` |
