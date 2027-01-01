@@ -249,6 +249,80 @@ fn a_number_in_another_unit_than_the_points_is_bad_and_never_taken_as_it_is() {
     assert_eq!(table.value(), Some(Value::Number(55.4)));
 }
 
+/// The codes that the units note names for each unit: those that a reading takes, and those that a difference does.
+/// They stand here once more, so that a code that moves in the register does not move the test along.
+const TAKEN: [(&str, &[u32], &[u32]); 25] = [
+    ("DEG_C", &[62], &[62, 121]),
+    ("DEG_F", &[64], &[64, 120]),
+    ("K", &[63], &[63, 121]),
+    ("PA", &[53], &[53]),
+    ("KiloPA", &[54], &[54]),
+    ("PSI", &[56], &[56]),
+    ("IN_H2O", &[58], &[58]),
+    ("M3-PER-SEC", &[85], &[85]),
+    ("M3-PER-HR", &[135], &[135]),
+    ("L-PER-SEC", &[87], &[87]),
+    ("FT3-PER-MIN", &[84], &[84]),
+    ("GAL_US-PER-MIN", &[89], &[89]),
+    ("M-PER-SEC", &[74], &[74]),
+    ("FT-PER-MIN", &[77], &[77]),
+    ("W", &[47], &[47]),
+    ("KiloW", &[48], &[48]),
+    ("BTU_IT-PER-HR", &[50], &[50]),
+    ("TON_FG", &[52], &[52]),
+    ("KiloW-HR", &[19], &[19]),
+    ("THM_US", &[21], &[21]),
+    ("M3", &[80], &[80]),
+    ("GAL_US", &[83], &[83]),
+    // The only unit for which "no units" is the right answer of a device.
+    ("UNITLESS", &[95], &[95]),
+    ("PERCENT", &[98, 29], &[98, 29]),
+    ("PPM", &[96], &[96]),
+];
+
+/// Every code up to 300, which is more than the register and the standard's own units need, and a few far beyond.
+#[test]
+fn a_number_is_taken_as_it_is_under_a_code_of_its_points_unit_and_scale_and_is_bad_under_any_other()
+{
+    assert!(
+        TAKEN
+            .iter()
+            .map(|row| row.0)
+            .eq(Unit::ALL.iter().map(|unit| unit.code()))
+    );
+    let codes = || (0..=300).chain([511, 65_000, 65_535, 4_194_303, u32::MAX]);
+    for (name, of_a_reading, of_a_difference) in TAKEN {
+        let unit = Unit::from_code(name).unwrap();
+        for (scale, taken) in [
+            (Scale::Absolute, of_a_reading),
+            (Scale::Difference, of_a_difference),
+        ] {
+            let table = Table::of(Accepts::Number {
+                unit: Some(PointUnit { unit, scale }),
+                range: None,
+            });
+            for code in codes() {
+                // Another number each time, so that no earlier one passes for it.
+                let number = 0.1 + f64::from(code);
+                table.take(Sample {
+                    unit: Ok(Some(DeviceUnit::Bacnet(code))),
+                    ..table.sample(contract::Value::Number(number))
+                });
+                if taken.contains(&code) {
+                    let value = Some(Value::Number(number));
+                    assert_eq!(table.value(), value, "{code} at {name}, {scale:?}");
+                } else {
+                    let why = table.unreadable();
+                    assert!(
+                        why.contains("not the point's unit"),
+                        "{code} at {name}: {why}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_number_whose_unit_is_not_known_is_bad_where_the_point_declares_one() {
     let error = BacnetError::Error { class: 2, code: 27 };

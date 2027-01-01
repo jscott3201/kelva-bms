@@ -4,9 +4,10 @@
 //! turns that into what the table takes: a sample becomes an [`Observation`], and a device that is
 //! silent becomes a down mark on each of its points. It is the only place that knows both sides.
 //!
-//! It converts no number. A value is kept in the unit in which the device gave it, and a device that
-//! names another unit than the one its point declares gives a bad value and not a wrong one. So does a
-//! number whose unit is not known, because the device gave no readable one, as it may after it was set
+//! It converts no number. A value is taken as the device gave it, and only in the unit of its point. The
+//! driver hands over the code by which the device names the unit, and the [register](crate::point::Unit) says
+//! whether that is the point's unit. A device that names another one gives a bad value and not a wrong one. So
+//! does a number whose unit is not known, because the device gave no readable one, as it may after it was set
 //! up anew, or because the driver does not ask for it. A point that declares no unit takes the number as
 //! it is.
 //!
@@ -164,6 +165,9 @@ fn observation(sample: contract::Sample, unit: Option<PointUnit>) -> Observation
 /// Refuses a number in another unit than its point's, and one whose unit is not known, whether the
 /// device did not give it or was not asked. A value that has no unit in its protocol, and a point that
 /// declares none, leave nothing to compare.
+///
+/// The scale comes from the point and never from the device: the code of a difference at a point that is
+/// none names another unit.
 fn check_unit(
     value: &contract::Value,
     given: Result<Option<DeviceUnit>, ReadProblem>,
@@ -174,8 +178,7 @@ fn check_unit(
     };
     let reason = match given {
         Ok(None) => return Ok(()),
-        // A unit that is not known here is another one.
-        Ok(Some(given)) if given == device_unit(declared.unit) => return Ok(()),
+        Ok(Some(given)) if is_named_by(declared, given) => return Ok(()),
         Ok(Some(given)) => {
             format!("the device gives the value in {given}, which is not the point's unit")
         }
@@ -184,11 +187,19 @@ fn check_unit(
     Err(FieldText::new(&reason))
 }
 
-/// What a device calls `unit`.
-pub(crate) const fn device_unit(unit: Unit) -> DeviceUnit {
-    match unit {
-        Unit::DegreesCelsius => DeviceUnit::Bacnet(62),
+/// Whether a device that names the unit of a number `given` gives it in `declared`.
+fn is_named_by(declared: PointUnit, given: DeviceUnit) -> bool {
+    match given {
+        DeviceUnit::Bacnet(code) => declared.is_named_by_bacnet(code),
+        // The words of a protocol that is not known here name another unit.
+        _ => false,
     }
+}
+
+/// What the node calls `unit` when it writes: the plain code, and never one of those that only a reading may
+/// have. A device that names the unit otherwise refuses the write.
+pub(crate) const fn device_unit(unit: Unit) -> DeviceUnit {
+    DeviceUnit::Bacnet(unit.plain_bacnet_code())
 }
 
 fn converted(value: contract::Value) -> Result<Value, FieldText> {

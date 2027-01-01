@@ -28,6 +28,7 @@ open-control-library = { git = "https://github.com/jscott3201/open-control-libra
 # The engine, at ENGINE_PIN: its public facade, and the tracker that a host judges its frames with.
 oce-api = { git = "https://github.com/jscott3201/open-control-engine", rev = "00ee4dddc2a5a134dfdea72c27b4d3cee0a43239" }
 oce-cadence = { git = "https://github.com/jscott3201/open-control-engine", rev = "00ee4dddc2a5a134dfdea72c27b4d3cee0a43239" }
+oce-verify = { git = "https://github.com/jscott3201/open-control-engine", rev = "00ee4dddc2a5a134dfdea72c27b4d3cee0a43239" }
 
 # The BACnet stack, at one commit of its development branch until its next stable release. The crates
 # are one set: scripts/check-pins.sh holds them to one commit.
