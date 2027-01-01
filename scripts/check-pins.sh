@@ -131,18 +131,22 @@ def manifests(pin):
 
 
 def misstated(commit):
-    """What is wrong with the constant that states the BACnet stack's commit, or None."""
+    """What is wrong with the constant that states the BACnet stack's commit, or None.
+
+    The name may stand in the file once, and only in that line. So a comment with the right commit cannot hide a
+    constant, a static or a re-export that names another. This reads text and not Rust: it does not see a name that
+    a `*` import brings in.
+    """
     try:
         with open(STATED, encoding="utf-8") as file:
             source = file.read()
     except (OSError, UnicodeDecodeError):
         source = ""
-    values = re.findall(r"\bconst STACK_COMMIT\b[^=;]*=\s*([^;]*);", source)
-    if len(values) != 1:
-        return f"must state the BACnet stack's commit once, as STACK_COMMIT, and does {len(values)} times"
-    if not re.fullmatch(r'"[0-9a-f]{40}"', values[0]):
-        return "states a STACK_COMMIT that is not one 40-hex commit"
-    if values[0].strip('"') != commit:
+    values = re.findall(r'^pub const STACK_COMMIT: &str = "([0-9a-f]{40})";$', source, re.M)
+    if len(values) != 1 or len(re.findall(r"\bSTACK_COMMIT\b", source)) != 1:
+        return ("must state the BACnet stack's commit once, on a line of its own: "
+                'pub const STACK_COMMIT: &str = "<40-hex commit>";')
+    if values[0] != commit:
         return f"states {values[0]} as the BACnet stack's commit, and the manifests name {commit}"
     return None
 
@@ -285,7 +289,7 @@ leave() { # leave <scratch folder>
 
 # Each case is a scratch repository with a stub cargo, so no case needs a toolchain or the network.
 self_test() {
-  local tmp failed=0 pin other commit engine library bacnet on_other no_pin empty_pin output
+  local tmp failed=0 pin other commit engine library bacnet on_other no_pin empty_pin output once
   tmp=$(mktemp -d)
   # Expanded now: tmp is local to this function.
   # shellcheck disable=SC2064
@@ -547,20 +551,33 @@ TOML
     stated "$@"
   }
   bacnet_stated "$pin"
-  want "states \"$pin\" as the BACnet stack's commit, and the manifests name $other" \
+  want "states $pin as the BACnet stack's commit, and the manifests name $other" \
     another_stated_bacnet_commit --manifests
   bacnet_stated "$pin"
-  want "states \"$pin\" as the BACnet stack's commit" another_stated_bacnet_commit_in_the_lint_part
+  want "states $pin as the BACnet stack's commit" another_stated_bacnet_commit_in_the_lint_part
+  once="must state the BACnet stack's commit once, on a line of its own"
   bacnet_stated "$other" "$other"
-  want 'and does 2 times' a_bacnet_commit_stated_twice --manifests
+  want "$once" a_bacnet_commit_stated_twice --manifests
   bacnet_stated "${other:0:12}"
-  want 'is not one 40-hex commit' a_short_stated_bacnet_commit --manifests
+  want "$once" a_short_stated_bacnet_commit --manifests
   bacnet_stated "$other"
   : > crates/kelva-drivers/src/bacnet.rs
-  want 'and does 0 times' a_bacnet_commit_that_is_not_stated --manifests
+  want "$once" a_bacnet_commit_that_is_not_stated --manifests
   bacnet_stated "$other"
   rm crates/kelva-drivers/src/bacnet.rs
-  want 'and does 0 times' a_bacnet_driver_that_is_missing --manifests
+  want "$once" a_bacnet_driver_that_is_missing --manifests
+  # bacnet_hidden <line>: the right constant stands in a comment, and the compiler takes this line.
+  bacnet_hidden() {
+    bacnet_stated "$other"
+    printf '/*\n%s\n*/\n%s\n' "$(cat crates/kelva-drivers/src/bacnet.rs)" "$1" > hidden
+    mv hidden crates/kelva-drivers/src/bacnet.rs
+  }
+  bacnet_hidden "pub static STACK_COMMIT: &str = \"$pin\";"
+  want "$once" a_bacnet_commit_in_a_comment_beside_another_in_a_static --manifests
+  bacnet_hidden 'pub use settings::STACK_COMMIT;'
+  want "$once" a_bacnet_commit_in_a_comment_beside_one_from_elsewhere --manifests
+  bacnet_hidden "pub const  STACK_COMMIT: &str = \"$pin\";"
+  want "$once" a_bacnet_commit_in_a_comment_beside_another_spelling --manifests
   # bacnet_resolved <source>: the same entry, and where cargo resolved the crate from.
   bacnet_resolved() {
     crate <<< "bacnet-client = { git = \"$bacnet\", rev = \"$other\" }"
