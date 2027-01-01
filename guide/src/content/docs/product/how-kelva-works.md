@@ -65,7 +65,7 @@ leave behind is a value that it wrote.
 | The node or its machine | The values that the node wrote stay on the equipment until it runs again. |
 
 The last row is the one to plan for.
-[When the node ends itself](/configure/run-and-stop-the-node/#when-the-node-ends-itself) says what to do.
+[When the node ends itself](/configure/when-a-part-of-the-node-fails/#when-the-node-ends-itself) says what to do.
 
 ## What Kelva does not need
 
