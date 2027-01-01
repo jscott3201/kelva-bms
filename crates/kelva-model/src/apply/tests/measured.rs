@@ -1,12 +1,12 @@
 //! How much memory a plan and a publish take beside subsystems that hang, each with a head of its own, and how long the
 //! rows of all subsystems keep everybody else from writing. It measures; `plan/tests/size.rs` says how the memory is read.
 //!
-//! The most of ten runs in MB, on Linux in the release build:
+//! The largest of ten runs in MB, on Linux in the release build. In another ten the last one of the table took 222:
 //!
 //! | | Nobody hangs | One | Three |
 //! | --- | --- | --- | --- |
-//! | 27,000 points, 12.6 MB of text in a head | 125 | 136 | 152 |
-//! | The heaviest draft that is known, 9.4 MB | 196 | 213 | 215 |
+//! | 27,000 points, 12.6 MB of text in a head | 123 | 134 | 150 |
+//! | The heaviest draft that is known, 9.4 MB | 203 | 212 | 215 |
 //!
 //! On macOS it was up to 50 MB more when a section was one document, and was not measured again since.
 //!

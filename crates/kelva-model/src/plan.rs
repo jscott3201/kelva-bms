@@ -374,13 +374,14 @@ pub(crate) fn to_publish_of(
     let (declared, draft) = (rules.declared, plan.draft);
     let found = draft::expect_open(moment, draft)?;
     draft::expect_never_published(moment, draft.id)?;
-    let base = read_base(rules, moment)?;
     // The name of a plan does not say whether it had a finding.
     if let Some(being_filled) = Finding::of_filling(moment, &found)? {
-        let (head, mut findings) = (base.number(), Listed::default());
+        let head = revision::head_record(moment)?.map(|head| head.digests.revision());
+        let mut findings = Listed::default();
         findings.extend([being_filled]);
         return Err(PlanRefused::NotValid { head, findings });
     }
+    let base = read_base(rules, moment)?;
     // It is looked at also when it is still the head: a digest that is not its own is no plan of this site.
     let planned_on = match plan.head {
         None => None,
