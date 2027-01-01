@@ -30,7 +30,7 @@
     "point_not_good": "a gate point that the input gate would refuse as an input of the rule (stale, down, out of range, never read, device fault), or that was picked and is no longer there, makes the gate unmet; so does a fan status point while AHU-0039 is in fault on the same air handler"
   },
   "entry_keys": {
-    "tier": "first: offered to a new site and proven in v0.5. operating-state: needs an operating state point, proven in v0.6. later: not admitted from this file",
+    "tier": "first: offered to a new site and proven in v0.5.2. operating-state: needs an operating state point, proven in v0.6. later: not admitted from this file",
     "name": "the card's name",
     "severity": "the card's severity, 1 (highest) to 4",
     "suppressed_by": "the card's list of rules that suppress this one on the related equipment",
@@ -295,7 +295,7 @@
       "not_covered": [
         {
           "obligation": "The outdoor air reading must be trustworthy.",
-          "how": "Input quality only. A biased sensor is not detected here; a sensor-health rule is outside v0.5."
+          "how": "Input quality only. A biased sensor is not detected here; a sensor-health rule is outside v0.5.2."
         },
         {
           "obligation": "A fan status stuck on must not open the gate.",

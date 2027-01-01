@@ -97,8 +97,8 @@ is a fault, and `reason` says why.
 A rule measures how long something lasts, so it starts fresh whenever it may have missed something. It
 then says `not_evaluated` with the reason `restarted` until it has run for long enough. In an event,
 `run.began_because` says why the rule last started. After a
-[short stop of the node](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop) a rule can go
-on without a fresh start.
+[short stop of the node](/configure/when-a-fault-rule-finds-nothing/#when-a-fault-rule-goes-on-after-a-short-stop) a
+rule can go on without a fresh start.
 
 | `began_because` | Meaning |
 | --- | --- |
@@ -129,14 +129,14 @@ says. `gap_ms` is null unless the code is `restored` or `gap_too_long`.
 | `stored_state.code` | What happened |
 | --- | --- |
 | `restored` | The rule went on with what it remembered. |
-| `no_snapshot` | The store had no state of the rule. The rule is new here, its equipment has a new `id`, no stop has been in good order yet, or the last one [kept nothing of it](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop). |
-| `not_the_last_stop` | The state was from an earlier stop. Since then the node crashed, the machine lost power, a [start failed](/configure/run-and-stop-the-node/#when-the-node-does-not-start) after the line `this start has its number`, or a stop could not store a new one. |
+| `no_snapshot` | The store had no state of the rule. The rule is new here, its equipment has a new `id`, no stop has been in good order yet, or the last one [kept nothing of it](/configure/when-a-fault-rule-finds-nothing/#when-a-fault-rule-goes-on-after-a-short-stop). |
+| `not_the_last_stop` | The state was from an earlier stop. Since then the node crashed, the machine lost power, a [start failed](/configure/when-the-node-does-not-start/) after the line `this start has its number`, or a stop could not store a new one. |
 | `gap_too_long` | The time in `gap_ms` was so long that the rule may have missed something. After a restart of the machine that can be so after a short stop too: the first moment came too soon to go on at, and the next one too late. |
 | `gap_unknown` | Nobody can tell how long the rule was away. The machine started again and its clock was not trusted, or time may have been lost. On systems other than Linux nobody ever can. A rule has this code there when no other row of this table kept it from going on before. |
-| `other_instance` | The program of the rule, one of its points or a setting of its inputs has [changed](/configure/run-and-stop-the-node/#when-a-fault-rule-goes-on-after-a-short-stop) since the stop. |
+| `other_instance` | The program of the rule, one of its points or a setting of its inputs has [changed](/configure/when-a-fault-rule-finds-nothing/#when-a-fault-rule-goes-on-after-a-short-stop) since the stop. |
 | `other_engine_version` | Another version of the node stored the state, with another engine for the rules. |
-| `damaged` | The state could not be read, the store did not give it in time, or it was not as the node had stored it. In the first two cases the log has the line [`the last state of a fault rule cannot be read, so the rule starts fresh`](/configure/run-and-stop-the-node/#read-the-log), which gives the reason. If you did not alter the store, look for errors of the disk. |
-| `refused_by_engine` | The engine did not take the state, or the rule failed before it had run once with it. The log has the line [`a fault rule does not go on from its stored state`](/configure/run-and-stop-the-node/#read-the-log), which gives the reason. |
+| `damaged` | The state could not be read, the store did not give it in time, or it was not as the node had stored it. In the first two cases the log has the line [`the last state of a fault rule cannot be read, so the rule starts fresh`](/configure/read-the-log/), which gives the reason. If you did not alter the store, look for errors of the disk. |
+| `refused_by_engine` | The engine did not take the state, or the rule failed before it had run once with it. The log has the line [`a fault rule does not go on from its stored state`](/configure/read-the-log/), which gives the reason. |
 | `class_starts_fresh` | A rule of this kind always starts fresh, such as one that counts events. |
 
 ### Know what an event does not say
@@ -168,8 +168,8 @@ When it is `not_all_stored`, these say why:
 
 The third is `now` of each rule in `rules`. When it is `unknown` with the code `ended`, nobody takes down what the rule
 says, and it may be in fault. `event_log` can still say `all_stored`, because it counts only what the event recorder found.
-The node [starts the event recorder again](/configure/run-and-stop-the-node/#when-a-part-fails) by itself, unless it is
-parked.
+The node [starts the event recorder again](/configure/when-a-part-of-the-node-fails/#when-a-part-fails) by itself,
+unless it is parked.
 
 `all_stored` does not say that every event can be read. A disk can damage one later. You hear of it when you
 get there: by `ends_before_unreadable` in the list, and by an `unreadable_event` in the stream. A stream that

@@ -3,8 +3,11 @@
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
+use kelva_base::supervision::Fence;
+use kelva_points::point::{Accepts, Kind, Point};
 use kelva_points::sample::{DeviceFlags, Observation, Value, Via};
 use kelva_points::table::Intake;
+use kelva_points::table::publishing::{Declared, PublishedPoint, Publisher};
 use kelva_points::text::FieldText;
 use serde_json::{Value as Json, json};
 
@@ -178,6 +181,60 @@ async fn every_cause_of_a_bad_value_has_its_code() {
             "reason": {"untrusted": "unknown-object", "is_cut": false},
         })
     );
+}
+
+/// No part of the node publishes a point yet, so a made-up one does.
+#[tokio::test(start_paused = true)]
+async fn what_a_service_publishes_has_its_own_way_in_and_its_reason_is_no_answer_of_a_device() {
+    const SERVICE: Publisher = Publisher::new("device_health");
+    const ANSWERS: u8 = 8;
+    let published = PublishedPoint {
+        publisher: SERVICE,
+        point: Point {
+            id: point(ANSWERS),
+            name: FieldText::new("Roof unit answers"),
+            accepts: Accepts::Boolean,
+            stale_after: Duration::from_secs(60),
+            enabled: true,
+        },
+    };
+    let mut site = Site::new();
+    site.intake = Intake::with_published(records(), [published], site.clock.clock(), 1).unwrap();
+    let mut api = Api::new(&site);
+    let run = Fence::default();
+    let declared = Declared {
+        point: point(ANSWERS),
+        kind: Kind::Boolean,
+        unit: None,
+    };
+    let handle = site
+        .intake
+        .publisher_handle(SERVICE, [declared], run.pass());
+    let handle = handle.unwrap();
+
+    let now = site.clock.clock().now();
+    let on = Ok(Value::Boolean(true));
+    handle.publish(point(ANSWERS), on, now).unwrap();
+    let good = read(&mut api, ANSWERS).await;
+    assert_eq!(good["state"]["quality"], "ok");
+    assert_eq!(good["last_sample"]["via"], "published");
+    assert_eq!(good["last_sample"]["flags"], Json::Null);
+
+    let reason = Err(FieldText::new("nobody has looked"));
+    handle.publish(point(ANSWERS), reason, now).unwrap();
+    let bad = read(&mut api, ANSWERS).await;
+    assert_eq!(
+        bad["state"],
+        json!({
+            "quality": "bad",
+            "cause": {
+                "code": "publisher_says_bad",
+                "reason": {"untrusted": "nobody has looked", "is_cut": false},
+            },
+            "last_good": {"value": {"kind": "boolean", "boolean": true}, "age_ms": 0},
+        })
+    );
+    assert_eq!(bad["last_sample"]["via"], "published");
 }
 
 #[tokio::test(start_paused = true)]

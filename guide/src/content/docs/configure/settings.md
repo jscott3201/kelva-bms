@@ -1,6 +1,8 @@
 ---
 title: Look up a setting
 description: See the settings of the node, such as how long it waits for a part that hangs, with the default and the bounds of each.
+sidebar:
+  order: 11
 ---
 
 The table has the settings of the node, each with its default and its bounds. Nobody can change a setting on a running node
@@ -30,8 +32,8 @@ Your devices, points and command levels are not here. They stand in the
 ## The parts that the node starts again
 
 The settings that begin with `supervision.service` are for four parts of the node: the API, the event recorder, the
-`loader` and the `state writer`. [When a part fails](/configure/run-and-stop-the-node/#when-a-part-fails) says what each
-one does, and what you can do.
+`loader` and the `state writer`. [When a part fails](/configure/when-a-part-of-the-node-fails/#when-a-part-fails) says
+what each one does, and what you can do.
 
 Two of them have tighter bounds than the others:
 
@@ -58,4 +60,4 @@ what you still need.
 4. Start the node again with the file.
 
 If the site does not take the zone of the file,
-[see why it keeps its own](/configure/run-and-stop-the-node/#when-the-site-keeps-its-time-zone).
+[see why it keeps its own](/configure/keep-the-clock-and-the-time-zone-right/#when-the-site-keeps-its-time-zone).

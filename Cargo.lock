@@ -876,6 +876,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kelva-bench-plant"
+version = "0.2.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "kelva-cli"
 version = "0.2.0"
 dependencies = [
@@ -993,6 +1000,7 @@ dependencies = [
  "kelva-drivers",
  "proptest",
  "rusqlite",
+ "shuttle",
  "tokio",
  "tracing",
  "tracing-subscriber",

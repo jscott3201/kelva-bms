@@ -1,11 +1,11 @@
 # Releasing the node
 
 A release takes `development` as it stands into `main` (v0.12 will not, see "Candidates", and neither will
-a patch of v0.5.2, see "A patch of v0.5.2"), with its changelog section assembled from the
+a patch of v0.5.3, see "A patch of v0.5.3"), with its changelog section assembled from the
 fragments, and the lead tags the commit that the merge leaves on `main`. Afterwards `main` goes back
 into `development`, so that the next release can merge. The release workflow that builds, signs and
 publishes from a tag is designed in the note `releases-and-channels.md`
-and not built yet: until it is, a release is its tag and its section in [`CHANGELOG.md`](../CHANGELOG.md). v0.5.2
+and not built yet: until it is, a release is its tag and its section in [`CHANGELOG.md`](../CHANGELOG.md). v0.5.3
 adds one Debian package for each architecture with its published SHA-256, and no signature. Who builds and
 publishes them, and at which step, is not written yet: AIO-1162 writes it here before that tag.
 
@@ -23,9 +23,12 @@ whose header lists everything it refuses. The build, lint and test commands are 
   (design note, "The manifest").
 - **The changelog heading** is `## [X.Y.Z] - YYYY-MM-DD`, dated in UTC.
 - A milestone named `v0.N` is released as `0.N.0`, and one named `v0.N.M`
-  as `0.N.M`. Before v0.12 only v0.5.2 has patches, `0.5.3` and on, because no other release before v0.12
-  publishes a package: a defect in one of those is fixed in the next milestone. No milestone takes a number
-  after `0.5.2` in that line. From v0.12 on a milestone has two numbers, and the third is for patches only.
+  as `0.N.M`. Before v0.12 only v0.5.3 has patches, `0.5.4` and on, because no other release before v0.12
+  publishes a package of the node: a defect in one of those is fixed in the next milestone. No milestone takes
+  a number after `0.5.3` in that line. From v0.12 on a milestone has two numbers, and the third is for patches
+  only.
+- v0.4, v0.4.1 and v0.4.2 are for test machines only, because the security gate for all that the API opens
+  runs before v0.4.3. Their release notes say so.
 - The first release kept the form it was made in: the tag `v0.1` and the heading `## [0.1]`, for the
   version `0.1.0`. Neither changes, and `assemble` reads `## [0.1]` as `0.1.0`.
 - Between releases, `development` builds carry the version of the last release, or of the one being
@@ -72,14 +75,17 @@ branches in a checkout that others use:
    release to install yet, and what the node can do today. Correct what it can do at every release,
    and with it the pages `how-kelva-works.md` and `what-kelva-may-write.md` of the guide, which say
    what holds today. Once the guide is published, a link of `README.md` into `guide/src/` takes the
-   page's published address. The first sentence goes with the first release that publishes a build,
-   planned as v0.5.2: a package for a node that only reads. From then on the pages say that this one
-   can be installed, that it only reads, and that v0.12 is the first release meant for everybody.
-   The releases from v0.6 to v0.11.2 publish no package. For v0.5.2, `SECURITY.md` gets a row that
-   says that v0.5.2 gets fixes until v0.12 is released. The release notes and the install page say
+   page's published address. Give each page of the guide that is new since the last release and that a
+   reader of `README.md` looks for a row in its table. The first sentence goes with the first
+   release that publishes a build, planned as v0.5.3: a package for a node that only reads. From
+   then on the pages say that this one can be installed, that it only reads, and that v0.12 is the
+   first release meant for everybody.
+   The releases from v0.6 to v0.11.5 publish no package of the node: v0.11.4 builds the full package and
+   tests it, and v0.12 is the first to publish it. For v0.5.3, `SECURITY.md` gets a row that
+   says that v0.5.3 gets fixes until v0.12 is released. The release notes and the install page say
    that the node only reads, that no real building has run it and no outside party has tested it,
-   how to check the SHA-256, and that the building stays on v0.5.2 and its patches until v0.12,
-   which takes over everything it has. Until v0.5.2 the banner names the version that the guide
+   how to check the SHA-256, and that the building stays on v0.5.3 and its patches until v0.12,
+   which takes over everything it has. Until v0.5.3 the banner names the version that the guide
    describes. For v0.12, `README.md`, `SECURITY.md`, the guide's first page and its install page,
    and the release notes say that no real building has run the version, whether an outside
    penetration test was made, which limits of the performance budget
@@ -209,14 +215,14 @@ than the live ones.
 The settings behind it: in Settings, Pages, Source is "GitHub Actions", and the environment `github-pages` lets
 only `main` deploy. GitHub does not redirect a Pages site when a repository is renamed.
 
-## A patch of v0.5.2
+## A patch of v0.5.3
 
-An installed node stays on v0.5.2 until v0.12, and `development` soon holds parts of v0.6: the way to command
+An installed node stays on v0.5.3 until v0.12, and `development` soon holds parts of v0.6: the way to command
 equipment, and another layout of the store. So a fix for it comes from a branch of its own (design lead,
 2026-12-24). The scripts and workflows do not know such a branch yet: AIO-1168 builds that, tries it and writes
-the steps here, before v0.5.2 is tagged.
+the steps here, before v0.5.3 is tagged.
 
-- **The branch** is `release/0.5`, cut from the tag of v0.5.2 when the first fix is due. This one branch has the
+- **The branch** is `release/0.5`, cut from the tag of v0.5.3 when the first fix is due. This one branch has the
   protection of `main`, which only the owner can set, and `CI OK` on every pull request into it.
 - **A fix goes to `development` first** and is then taken over, so that none is forgotten. Where the code there has
   changed, the branch gets a fix of its own, and its pull request says so.
