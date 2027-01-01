@@ -441,11 +441,15 @@ impl Node {
     ///
     /// The step at the end is for a frame that waits in the link: it can still leave after the driver has ended (AIO-1413).
     pub async fn crash(mut self) {
-        let (store, driver) = (self.store.clone(), self.driver.take().unwrap());
+        let store = self.store.clone();
         self.path.abort();
-        self.api.kill_the_desk();
-        drop(self);
-        store.wait_after("the driver", driver.stop()).await;
+        // The API goes last, so that whoever waits for an answer still hears that the command path has ended.
+        let ends = async move {
+            self.driver.take().unwrap().stop().await;
+            self.api.kill_the_desk();
+            drop(self);
+        };
+        store.wait_after("the driver", ends).await;
         sleep(STEP).await;
     }
 
