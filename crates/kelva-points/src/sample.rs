@@ -10,7 +10,7 @@ use crate::text::FieldText;
 /// A value, in its point's unit.
 ///
 /// A value by itself says nothing about whether it may be used. One that a reader gets came through
-/// the [`Intake`](crate::table::Intake), and stands beside its quality in a
+/// the [table](crate::table), and stands beside its quality in a
 /// [`PointState`](crate::table::PointState).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -76,8 +76,9 @@ impl Value {
     }
 }
 
-/// What the [`Intake`](crate::table::Intake) takes in for one point: what a driver got, as it got it,
-/// and when. The intake judges it.
+/// What the [`Intake`](crate::table::Intake) takes in for one field point: what a driver got, as it got it,
+/// and when. The intake judges it. A point that no device has gets its values
+/// [another way](crate::table::publishing).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Observation {
     /// The value, or, when the device answered and gave none, why, in the driver's words: the
@@ -120,6 +121,8 @@ pub enum Via {
     Poll,
     /// A slow read beside a subscription. It finds out a device that stopped sending.
     CheckRead,
+    /// A service of the node [published](crate::table::publishing) it. No device has the point, and no driver says this.
+    Published,
 }
 
 /// How and when a sample came. It holds no value.
@@ -127,7 +130,8 @@ pub enum Via {
 pub struct Arrival {
     /// What to record with the sample.
     pub stamp: ReceiveStamp,
-    /// When the answer arrived, to measure the age of the sample with.
+    /// When the answer arrived, or when the service that publishes the point found it, to measure the age of the
+    /// sample with.
     pub received: MonotonicTime,
     /// How it came.
     pub via: Via,
@@ -145,7 +149,8 @@ pub struct Arrival {
 /// number, so whoever watches for changes compares the quality as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReceiveStamp {
-    /// When the answer arrived at the node, in UTC. It is never the device's own time.
+    /// When the answer arrived at the node, or when the service that publishes the point found it, in UTC. It is never
+    /// the device's own time.
     pub time: SystemTime,
     /// Which start of the node took it in: the number that the start has in the node store. A later start
     /// has a higher one, also after the clock was set back. Only a store that was restored from a copy, or that
@@ -174,6 +179,9 @@ pub enum BadCause {
     /// The device answered without a value. The text is the driver's, and may hold the device's
     /// words.
     Unreadable(FieldText),
+    /// The service that publishes the point found that there is no good value. The text is its reason. No device was
+    /// asked for the point, and none answered.
+    PublisherSaysBad(FieldText),
 }
 
 #[cfg(test)]

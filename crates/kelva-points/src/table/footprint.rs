@@ -45,8 +45,11 @@ impl Entry {
             Ok(value) => of_value(value),
             Err(Refused { cause, last_good }) => {
                 let cause = match cause {
-                    BadCause::Unreadable(text) => of_text(text),
-                    _ => 0,
+                    BadCause::Unreadable(text) | BadCause::PublisherSaysBad(text) => of_text(text),
+                    BadCause::WrongKind { .. }
+                    | BadCause::NotFinite
+                    | BadCause::OutOfRange
+                    | BadCause::TextTooLong => 0,
                 };
                 cause + last_good.as_ref().map_or(0, |(value, _)| of_value(value))
             }

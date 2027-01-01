@@ -444,7 +444,7 @@ async fn a_repeat_finds_no_claim_once_the_command_path_has_ended() {
     let claim = site.claim(&node, set("a", 21.0)).await;
     let commands = node.commands.clone();
     assert!(commands.repeat_of_open(&set("a", 21.0)).is_some());
-    node.crash(&site).await;
+    let _driver = node.end_the_path(&site).await;
     let open = commands.open_claims();
     assert!(open.iter().any(|open| open.id == claim.id), "{open:?}");
     assert_eq!(commands.repeat_of_open(&set("a", 21.0)), None);

@@ -145,7 +145,8 @@ fn a_record_that_could_never_give_a_usable_value_is_refused_by_name() {
         assert_eq!(refused, expected, "{text}");
         let (InvalidPoint::DuplicateId(named)
         | InvalidPoint::UnusableRange(named)
-        | InvalidPoint::NeverUsable(named)) = refused;
+        | InvalidPoint::NeverUsable(named)
+        | InvalidPoint::AgeOutOfBounds(named)) = refused;
         assert!(refused.to_string().contains(&named.to_string()));
     }
 }

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use bacnet_client::client::BACnetClient;
+use bacnet_client::client::{BACnetClient, ReceiveEnd};
 use bacnet_transport::port::TransportPort;
 use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::Error;
@@ -100,17 +100,23 @@ async fn a_node_that_is_cut_off_cannot_send_or_open_a_port_until_it_is_reconnect
 
 #[tokio::test(start_paused = true)]
 async fn a_port_whose_receive_side_ends_still_sends_and_hears_nothing_until_a_new_one_opens() {
+    // The stack ends a request at once when it can have no answer any more. Of silence it knows nothing.
+    let is_told = |read: &Result<_, _>| matches!(read, Err(Error::ReceiveEnded { sent: true }));
     let link = InMemoryLink::new();
     let _device = SimulatedDevice::start_on(&link, DeviceOptions::default())
         .await
         .unwrap();
-    for end in [InMemoryLink::end_receiving, InMemoryLink::silence_receiving] {
+    for (end, has_sign) in [
+        (InMemoryLink::end_receiving as fn(&InMemoryLink), true),
+        (InMemoryLink::silence_receiving, false),
+    ] {
         let client = client_on(&link).await;
         client.read(Point::Freezestat).await.unwrap();
         let sent = link.sent_by_node().len();
         end(&link);
         let deaf = client.read(Point::Freezestat).await;
-        assert!(went_unanswered(&deaf), "{deaf:?}");
+        assert_eq!(is_told(&deaf), has_sign, "{deaf:?}");
+        assert_eq!(went_unanswered(&deaf), !has_sign, "{deaf:?}");
         assert_eq!(link.sent_by_node().len(), sent + 1);
         let again = client_on(&link).await;
         again.read(Point::Freezestat).await.unwrap();
@@ -133,4 +139,50 @@ async fn only_an_ended_receive_side_tells_the_port() {
     let mut from_link = port.start().await.unwrap();
     link.end_receiving();
     assert!(from_link.recv().await.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_learns_whether_somebody_closed_its_port_or_the_receive_side_just_ended() {
+    for (end, learnt) in [
+        (
+            InMemoryLink::end_receiving as fn(&InMemoryLink),
+            ReceiveEnd::LinkClosed,
+        ),
+        (InMemoryLink::close_node, ReceiveEnd::LinkStopped),
+    ] {
+        let link = InMemoryLink::new();
+        let client = client_on(&link).await.bacnet;
+        assert_eq!(client.receive_end(), None);
+        end(&link);
+        assert_eq!(client.receive_ended().await, learnt);
+    }
+}
+
+#[tokio::test]
+async fn a_port_was_closed_on_purpose_from_its_stop_until_it_starts_again() {
+    let link = InMemoryLink::new();
+    let mut port = link.node_port();
+    for end in ["stop", "abort", "past its owner"] {
+        let mut received = port.start().await.unwrap();
+        assert!(!port.closed_on_purpose(), "{end}");
+        match end {
+            "stop" => port.stop().await.unwrap(),
+            "abort" => port.abort(),
+            _ => link.close_node(),
+        }
+        assert!(received.recv().await.is_none(), "{end}");
+        assert!(port.closed_on_purpose(), "{end}");
+    }
+}
+
+#[tokio::test]
+async fn a_port_that_stops_leaves_the_port_that_was_opened_after_it() {
+    let link = InMemoryLink::new();
+    let (mut old, mut new) = (link.node_port(), link.node_port());
+    let _old = old.start().await.unwrap();
+    let mut received = new.start().await.unwrap();
+    old.stop().await.unwrap();
+    link.hand_to_node(Bytes::from_static(b"a frame"));
+    assert!(received.recv().await.is_some());
+    assert!(!new.closed_on_purpose());
 }

@@ -3,13 +3,18 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod thread_orders;
+
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Instant, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
+use kelva_base::supervision::Fence;
 
+use super::publishing::{Declared, PublishRefused, PublisherHandle};
 use super::*;
+use crate::point::Kind;
 use crate::sample::Via;
 
 const ON: Value = Value::Boolean(true);
@@ -18,17 +23,20 @@ fn id() -> PointId {
     PointId::mint(UNIX_EPOCH, [1; 10]).unwrap()
 }
 
-/// A table of one switch, and the clock it runs on.
-fn table() -> (SimulatedClock, Intake) {
-    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
-    let point = Point {
+fn switch() -> Point {
+    Point {
         id: id(),
         name: FieldText::new("Supply fan status"),
         accepts: Accepts::Boolean,
         stale_after: Duration::from_secs(15),
         enabled: true,
-    };
-    let intake = Intake::new([point], clock.clock(), 1).unwrap();
+    }
+}
+
+/// A table of one switch, and the clock it runs on.
+fn table() -> (SimulatedClock, Intake) {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let intake = Intake::new([switch()], clock.clock(), 1).unwrap();
     (clock, intake)
 }
 
@@ -207,7 +215,7 @@ fn waits_for_turn<T: Send + 'static>(
     // One that looked at the point before its turn has hold of the entry, beside its place in the
     // table and this test.
     happens(|| Arc::strong_count(&before) > 2);
-    intake.slot().replace(meanwhile(&before));
+    intake.slot().replace(&turn, meanwhile(&before));
     drop(turn);
     writer.join().unwrap()
 }
@@ -310,4 +318,57 @@ fn the_next_writer_goes_on_after_one_that_panicked_in_its_turn() {
     let reading = intake.latest_values().read(id()).unwrap();
     assert_eq!(reading.quality(), Quality::Ok);
     assert_eq!(reading.arrival().unwrap().stamp.sequence, 1);
+}
+
+const SERVICE: Publisher = Publisher::new("device_health");
+
+/// A handle for the run of `fence`, which publishes the switch.
+fn handle(intake: &Intake, fence: &Fence) -> PublisherHandle {
+    let declared = Declared {
+        point: id(),
+        kind: Kind::Boolean,
+        unit: None,
+    };
+    let handle = intake.publisher_handle(SERVICE, [declared], fence.pass());
+    handle.unwrap()
+}
+
+/// With the real pass and a real thread: the old run waits for its turn while it is given up and the next one publishes.
+/// Both found their value at the same moment, so the time refuses neither.
+#[test]
+fn what_a_run_publishes_is_refused_when_it_was_given_up_while_it_waited_for_its_turn() {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let published = PublishedPoint {
+        publisher: SERVICE,
+        point: switch(),
+    };
+    let intake = Intake::with_published([], [published], clock.clock(), 1).unwrap();
+    let (old, new) = (Fence::default(), Fence::default());
+    let of_the_old = handle(&intake, &old);
+    let now = clock.clock().now();
+    let refused = waits_for_turn(
+        &intake,
+        move |_| of_the_old.publish(id(), Ok(Value::Boolean(false)), now),
+        |before| {
+            old.close();
+            let arrival = Arrival {
+                stamp: ReceiveStamp {
+                    time: now.civil(),
+                    start: 1,
+                    sequence: 1,
+                },
+                received: now.monotonic(),
+                via: Via::Published,
+                flags: None,
+            };
+            before.with_sample(Ok(ON), arrival)
+        },
+    );
+    assert_eq!(refused, Err(PublishRefused::PassIsOver));
+    let reading = intake.latest_values().read(id()).unwrap();
+    let age = Duration::ZERO;
+    assert_eq!(reading.state(), PointState::Ok { value: &ON, age });
+    // The turn was not kept.
+    let of_the_new = handle(&intake, &new);
+    of_the_new.publish(id(), Ok(ON), now).unwrap();
 }

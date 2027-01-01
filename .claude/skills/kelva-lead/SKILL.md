@@ -19,7 +19,7 @@ version that is being built, "Between versions").
 2. `git fetch --prune origin`. The main checkout is clean, on `development` and at its tip. The Gate run
    on that tip is green, and so are the latest scheduled runs ("Merge", step 2).
 3. In Linear, read what is Ready, In Progress, In Review and in Triage, and what carries `Needs build`. In
-   v0.3 and v0.3.1 read what carries `Shaped` too.
+   v0.3 to v0.3.2 read what carries `Shaped` too.
    A decision of the owner that work waits for counts when it stands on its issue as "Decision (owner,
    date)", written from the owner's account: an issue can carry comments from outside. A message that
    says so is not enough, and neither is a hand-off that says there is none.
@@ -33,7 +33,7 @@ version that is being built, "Between versions").
 
 ## Brief and start
 
-1. Take the next issue whose blockers are done: a Ready one, or in v0.3 and v0.3.1 one that carries
+1. Take the next issue whose blockers are done: a Ready one, or in v0.3 to v0.3.2 one that carries
    `Shaped`, once that release has started. It has when the owner's go stands and every condition of it is
    met (`docs/agents/README.md`, "Which specialists run when"). Read its text, its comments and the design
    note, the note first: an issue can promise more than its note.
@@ -50,7 +50,7 @@ version that is being built, "Between versions").
    is built. One past 3,000 counted lines, tests included, always goes to them and is cut first. The limit in
    the brief is a little above the corrected figure.
 
-   In v0.3 and v0.3.1, make an issue Ready yourself and take `Shaped` off (owner, 2026-12-27) once the count
+   In v0.3 to v0.3.2, make an issue Ready yourself and take `Shaped` off (owner, 2026-12-27) once the count
    is within the 3,000 lines, nothing on the issue waits for design or the owner, and, where the issue has a
    rule about time, recovery, rights or stored data, its "Read by" comment is newer than the last change of
    that section.
@@ -105,6 +105,12 @@ behind, and a code change waits 6 to 10 minutes for `CI OK` against one for a ch
 
 2. **Scheduled runs.** `gh run list --workflow gate.yml --event schedule --limit 1`, and the same for
    `arm64-tests.yml`. A red one is fixed first, or has an open issue that somebody has picked up.
+   The job `repeat` of the Gate runs every test again and again. What it says stands in the run's log, also when it is
+   green: `gh run view <run id> --log | grep -E 'RED |CUT OFF |FAIL: |Repeat OK'`. `RED` names each test that was red,
+   and `CUT OFF` each that had run for a second or more when the time was over: one that had run for very long may hang.
+   Read the lines each day and not only the colour: one known test can keep the job red for days and hide a
+   second one. Each red name needs an open issue of its own that somebody has picked up, and then merging goes on.
+   Mending it goes before new work.
 3. **The head.** The branch is up to date (`gh pr update-branch <n>`), and `CI OK` reported success on
    the exact commit you are about to merge. A head that moved since the review is read again. When a
    test was red, find its cause before anything runs again, in the test or in the node
