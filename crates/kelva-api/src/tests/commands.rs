@@ -244,7 +244,7 @@ async fn the_text_of_a_person_comes_back_as_data_and_never_in_a_sentence() {
 async fn an_unknown_unit_or_level_is_no_body_of_a_command() {
     let (building, mut node) = Building::with_node().await;
     for (pointer, value, field) in [
-        ("/value/unit/code", "DEG_F", json!("value.unit.code")),
+        ("/value/unit/code", "NO_SUCH_UNIT", json!("value.unit.code")),
         ("/value/unit/scale", "relative", Json::Null),
         ("/value/kind", "enum", Json::Null),
         ("/level", "Operator", Json::Null),

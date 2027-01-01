@@ -21,7 +21,7 @@ use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::board::{AllTurns, Blame, Board, InLine, Round, Target, Verdict, Wants, Which};
-use super::connection::{Answer, Connection, Failed, OPENING, Why, own_text};
+use super::connection::{Answer, Connection, Failed, OPENING, Why, no_longer_receives, own_text};
 use super::settings::Limits;
 use crate::contract::{Cause, Failure, FailureKind, Operation};
 
@@ -98,6 +98,12 @@ impl<T: TransportPort + 'static> Network<T> {
             Link::Open(connection) => Some(Arc::clone(connection)),
             Link::Closed | Link::Ended => None,
         }
+    }
+
+    /// Whether the driver was stopped. Until then, whoever had a link and finds none in its next turn has lost it to
+    /// a failure: while one is closed for a new one, nobody has a turn.
+    pub(super) fn is_ended(&self) -> bool {
+        matches!(&*self.link(), Link::Ended)
     }
 
     fn link(&self) -> MutexGuard<'_, Link<T>> {
@@ -268,16 +274,30 @@ where
             reason = "how long the link has been open, on Tokio's clock"
         )]
         let opened = Instant::now();
-        let end = tokio::select! {
-            biased;
-            () = connection.went_deaf() => return String::from("the link no longer receives"),
-            end = collect(board, &connection, &mut plan, opened) => end,
-        };
-        quiet = match end {
+        let reads = collect(board, &connection, &mut plan, opened);
+        quiet = match until_it_fails(&connection, reads).await {
             Ok(quiet) => Some(quiet),
             Err(LinkFailed(text)) => return text,
         };
         network.close().await;
+    }
+}
+
+/// What `reads` over `connection` end with, or why the link failed.
+///
+/// A read under way sees the end of the link too, and its record says that the link failed.
+async fn until_it_fails<T: TransportPort + 'static, V>(
+    connection: &Connection<T>,
+    reads: impl Future<Output = Result<V, LinkFailed>>,
+) -> Result<V, LinkFailed> {
+    match connection.while_it_hears(reads).await {
+        Err(end) => Err(LinkFailed(no_longer_receives(end))),
+        Ok(Ok(done)) => Ok(done),
+        // When the link hears nothing any more, every request fails for that, and the reason says more.
+        Ok(Err(LinkFailed(text))) => {
+            let end = connection.client.receive_end();
+            Err(LinkFailed(end.map_or(text, no_longer_receives)))
+        }
     }
 }
 
@@ -560,15 +580,80 @@ async fn call<T: TransportPort + 'static>(
 
 #[cfg(test)]
 mod tests {
+    use std::future::poll_fn;
+    use std::task::Poll;
     use std::time::UNIX_EPOCH;
 
+    use bacnet_client::client::ReceiveEnd;
     use kelva_base::clock::SimulatedClock;
     use kelva_base::supervision::{Pulse, ROUND};
+    use kelva_bench_device::{InMemoryLink, NodePort};
 
     use super::super::board::tests::board;
+    use super::super::halves::Reader;
     use super::*;
+    use crate::contract::{CallError, PointAddress, PointSource};
 
     const SECOND: Duration = Duration::from_secs(1);
+
+    /// The stack says so too of a link that failed and was stopped a moment later. A network that took it for
+    /// its own doing would be silent for good.
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_is_stopped_while_the_driver_collects_is_a_failed_link() {
+        for is_asking in [false, true] {
+            let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+            let asked = PointSource {
+                point: PointId::mint(UNIX_EPOCH, [1; 10]).unwrap(),
+                device: board.settings.device,
+                address: PointAddress::present_value(0, 1),
+            };
+            let asked = is_asking.then_some(asked);
+            let _updates = board.watch(asked.into_iter().collect()).unwrap();
+            let network = Arc::new(Network::new(board));
+            let link = InMemoryLink::new();
+            let port = link.clone();
+            let connect = Arc::new(move || Ok(port.node_port()));
+            let running = tokio::spawn(run(Arc::clone(&network), connect));
+            sleep(SECOND).await;
+            assert_eq!(link.sent_by_node().len(), usize::from(is_asking));
+
+            network.connection().unwrap().close().await;
+            let failure = timeout(SECOND, running).await.unwrap().unwrap();
+            assert_eq!(failure, no_longer_receives(ReceiveEnd::Stopped));
+        }
+    }
+
+    /// On another thread the link may end after the reads were looked at. A read under way then records why it ended
+    /// only if it is looked at once more.
+    #[tokio::test]
+    async fn the_reads_are_looked_at_once_more_when_the_link_has_ended() {
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let link = InMemoryLink::new();
+        let limits = Arc::new(RequestLimits::new(1));
+        let connection = Connection::open(link.node_port(), &board.settings, limits);
+        let connection = connection.await.unwrap();
+        link.end_receiving();
+        let end = connection.client.receive_ended().await;
+        let mut looks = 0;
+        let reads = poll_fn(|_| {
+            looks += 1;
+            Poll::<Result<(), LinkFailed>>::Pending
+        });
+        let LinkFailed(text) = until_it_fails(&connection, reads).await.unwrap_err();
+        assert_eq!((looks, text), (2, no_longer_receives(end)));
+    }
+
+    #[tokio::test]
+    async fn a_call_that_has_asked_finds_a_failed_link_until_the_driver_is_stopped() {
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let network = Arc::new(Network::<NodePort>::new(board));
+        let reader = Reader::new(Arc::clone(&network));
+        let told = async |has_asked| reader.turn(Cause::Collection, has_asked).await.err();
+        assert_eq!(told(false).await, Some(CallError::NotRunning));
+        assert_eq!(told(true).await, Some(CallError::LinkFailed));
+        network.end();
+        assert_eq!(told(true).await, Some(CallError::NotRunning));
+    }
 
     /// An order hangs in its turn after some calls, so the network's own read behind it never gets one.
     #[tokio::test(start_paused = true)]

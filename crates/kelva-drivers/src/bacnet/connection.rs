@@ -1,11 +1,13 @@
 //! One open link to the network, and the calls over it that read the device.
 
+use std::future::ready;
 use std::io;
+use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use bacnet_client::client::{BACnetClient, ClientConfig, RequestSettings};
+use bacnet_client::client::{BACnetClient, ClientConfig, ReceiveEnd, RequestSettings};
 use bacnet_ops::limits::RequestLimits;
 use bacnet_ops::{Client, Device, OpsError, PropertyError, PropertyRef, Reading};
 use bacnet_transport::port::TransportPort;
@@ -13,7 +15,6 @@ use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::{Error, RemoteError};
 use bacnet_types::primitives::ObjectIdentifier;
 use kelva_base::clock::{Clock, Moment};
-use tokio::sync::Notify;
 use tokio::time::timeout;
 
 use super::board::{Board, Call, Mark, Place, Target};
@@ -66,8 +67,6 @@ pub(super) struct Connection<T: TransportPort + 'static> {
     identity: ObjectIdentifier,
     /// A question for a few properties at once took several requests, whatever the reason.
     takes_several: AtomicBool,
-    /// Notified when the link hears nothing any more.
-    ended: Arc<Notify>,
 }
 
 /// Notes whether one question took several requests. It does so when it is dropped, because a question that
@@ -158,7 +157,7 @@ impl<T: TransportPort + 'static> Connection<T> {
             ..ClientConfig::default()
         };
         let gate = Arc::new(Gate::default());
-        let (transport, ended) = Listening::new(transport, Arc::clone(&gate));
+        let transport = Listening::new(transport, Arc::clone(&gate));
         let client = BACnetClient::start(config, transport).await?;
         let identity = settings.identity;
         let instance = identity.instance_number();
@@ -171,7 +170,6 @@ impl<T: TransportPort + 'static> Connection<T> {
             gate,
             identity,
             takes_several: AtomicBool::new(false),
-            ended,
         })
     }
 
@@ -180,21 +178,18 @@ impl<T: TransportPort + 'static> Connection<T> {
         let _ = timeout(CLOSING, self.client.low_level().stop()).await;
     }
 
-    /// Waits until the link hears nothing any more, which it does not tell whoever sends.
-    pub(super) async fn went_deaf(&self) {
-        self.ended.notified().await;
-    }
-
     /// Why a call failed.
     ///
-    /// The stack keeps what a device announced of itself, and sends it nothing when the device says
-    /// that it can take nothing. Anyone on the network can announce that in its name. So that is
-    /// forgotten here, and the next request goes out.
+    /// The stack sends nothing to a device that announced that it can take nothing. Anyone on the network
+    /// can announce that in its name. While the stack has an entry for the device it does not believe it.
+    /// But it lets an entry go when the device has said nothing for ten minutes, also the one that was made
+    /// when the link was opened, and then the next announcement stands. So the device is entered again here,
+    /// and the next request goes out. This can go when the stack keeps an entry that it was given.
     pub(super) async fn why(&self, error: &OpsError) -> Why {
         if is_unsendable(error) {
             let address = self.device.address();
             let known = self.client.low_level();
-            // It fails for no address that was taken when the link was opened.
+            // It does not fail for want of room: the announcement has the entry of this address, and gives it up.
             let instance = self.identity.instance_number();
             let _ = known.add_device(instance, address.mac()).await;
         }
@@ -284,6 +279,47 @@ impl<T: TransportPort + 'static> Connection<T> {
         Ok(Dated { readings, asked })
     }
 
+    /// What `part` gives, or how the link ended when it hears nothing any more.
+    ///
+    /// The stack notes the end first and fails the requests after it, so that the driver can see the one before the
+    /// other, on another thread. So `part` is looked at once more then, and what it has brought by now counts.
+    pub(super) async fn while_it_hears<F: Future>(&self, part: F) -> Result<F::Output, ReceiveEnd> {
+        let mut part = pin!(part);
+        tokio::select! {
+            biased;
+            done = &mut part => Ok(done),
+            end = self.client.receive_ended() => tokio::select! {
+                biased;
+                done = part => Ok(done),
+                () = ready(()) => Err(end),
+            },
+        }
+    }
+
+    /// Runs `part` of `call`, and ends it when the link hears nothing any more.
+    ///
+    /// The stack fails what it has sent then. But what waits for the pace of the network, or for another request to
+    /// the device, goes on to wait, and would hear of it only after that. So every part that waits for the device is
+    /// run here.
+    ///
+    /// # Errors
+    ///
+    /// Those of `part`, and [`Error::ReceiveEnded`] when it was ended here. That says that a request had gone out,
+    /// because one may have: nobody knows it here.
+    pub(super) fn charge<'a, V: 'a>(
+        &'a self,
+        call: &'a Call<'_>,
+        part: impl Future<Output = Result<V, OpsError>> + 'a,
+    ) -> impl Future<Output = Result<V, OpsError>> + 'a {
+        // The stack's futures are large, and each layer that holds one has it twice. So it has a place of its own.
+        let part = Box::pin(part);
+        async move {
+            let cut_off = OpsError::Client(Error::ReceiveEnded { sent: true });
+            let done = self.while_it_hears(call.charge(part)).await;
+            done.unwrap_or(Err(cut_off))
+        }
+    }
+
     /// Reads one property in one request of its own. What the device says instead of the value is in the
     /// reading.
     ///
@@ -295,7 +331,7 @@ impl<T: TransportPort + 'static> Connection<T> {
         call: &Call<'_>,
         wanted: PropertyRef,
     ) -> Result<Reading, (Why, String)> {
-        let value = match call.charge(self.device.read(wanted)).await {
+        let value = match self.charge(call, self.device.read(wanted)).await {
             Ok(value) => Ok(value),
             Err(error) => match error.remote() {
                 Some(refused) => Err(PropertyError::Remote(refused)),
@@ -316,7 +352,7 @@ impl<T: TransportPort + 'static> Connection<T> {
         wanted: Vec<PropertyRef>,
     ) -> Result<Vec<Reading>, (Why, String)> {
         // What was read before the device fell silent is not kept: the next read is whole.
-        let error = match call.charge(self.device.read_many(wanted)).await {
+        let error = match self.charge(call, self.device.read_many(wanted)).await {
             Ok(read) => match read.stopped {
                 None => return Ok(read.readings),
                 Some(error) => error,
@@ -538,6 +574,23 @@ const fn is_unsendable(error: &OpsError) -> bool {
     )
 }
 
+/// What the failure of the network says when the receive side of its link has ended.
+///
+/// Whatever the reason is, it is a failure while the driver collects, because the driver has not closed the link
+/// then. That holds for an end that somebody asked for too: a link that fails and is stopped a moment later can
+/// read so.
+pub(super) fn no_longer_receives(end: ReceiveEnd) -> String {
+    let reason = match end {
+        ReceiveEnd::Stopped => "the client was stopped",
+        ReceiveEnd::NodeStopped => "the node of the client was stopped",
+        ReceiveEnd::LinkStopped => "its transport was closed on purpose",
+        ReceiveEnd::LinkClosed => "its transport stopped receiving by itself",
+        ReceiveEnd::TaskEnded => "the task that takes what it receives has ended",
+        _ => "the reason is not known here",
+    };
+    format!("the link no longer receives: {reason}")
+}
+
 /// An error's text on one line and of a bounded length.
 pub(super) fn own_text(error: &dyn std::fmt::Display) -> String {
     let text = error.to_string();
@@ -548,9 +601,50 @@ pub(super) fn own_text(error: &dyn std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bacnet_types::error::{Lifecycle, Refusal};
+    use std::future::poll_fn;
+    use std::mem;
+    use std::task::Poll;
+    use std::time::UNIX_EPOCH;
 
+    use bacnet_types::error::{Lifecycle, Refusal};
+    use kelva_base::clock::SimulatedClock;
+    use kelva_bench_device::InMemoryLink;
+
+    use super::super::board::tests::board;
     use super::*;
+    use crate::contract::{Cause, Operation};
+
+    /// On another thread the link may end, and a part come to its end, after the driver looked at the part. This one
+    /// has nothing at the first look and its answer at the second, and the link has ended before both.
+    #[tokio::test]
+    async fn an_answer_that_came_by_the_end_of_the_link_counts() {
+        let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+        let link = InMemoryLink::new();
+        let limits = Arc::new(RequestLimits::new(1));
+        let connection = Connection::open(link.node_port(), &board.settings, limits);
+        let connection = connection.await.unwrap();
+        link.end_receiving();
+        let end = connection.client.receive_ended().await;
+        let at_the_second_look = |answer: Option<u8>| {
+            let mut is_first = true;
+            poll_fn(move |_| match answer {
+                Some(answer) if !mem::replace(&mut is_first, false) => Poll::Ready(answer),
+                _ => Poll::Pending,
+            })
+        };
+        // So often, because a look in any order would pass now and then.
+        for answer in [Some(7), None].repeat(20) {
+            let read = connection.while_it_hears(at_the_second_look(answer));
+            assert_eq!(read.await, answer.ok_or(end));
+            let call = board.begin(None, Cause::Collection, Operation::Poll);
+            let part = async { Ok(at_the_second_look(answer).await) };
+            let charged = connection.charge(&call, part).await;
+            assert_eq!(
+                charged.map_err(|error| Why::of(&error)),
+                answer.ok_or(Why::Link)
+            );
+        }
+    }
 
     #[test]
     fn only_a_failure_of_this_side_counts_as_one_of_the_link() {
@@ -563,6 +657,22 @@ mod tests {
                 Why::Link,
             ),
             (
+                OpsError::Client(Error::ReceiveEnded { sent: true }),
+                Why::Link,
+            ),
+            (
+                OpsError::Client(Error::ReceiveEnded { sent: false }),
+                Why::Link,
+            ),
+            (
+                OpsError::Client(Error::RequestCutOff { sent: true }),
+                Why::Link,
+            ),
+            (
+                OpsError::Client(Error::RequestCutOff { sent: false }),
+                Why::Link,
+            ),
+            (
                 OpsError::Client(Error::InvalidConfig(Refusal::new("takes 0 octets"))),
                 Why::Unreadable,
             ),
@@ -572,6 +682,33 @@ mod tests {
             ),
         ] {
             assert_eq!(Why::of(&error), why, "{error:?}");
+        }
+    }
+
+    #[test]
+    fn a_link_that_hears_nothing_any_more_says_why() {
+        for (end, reason) in [
+            (ReceiveEnd::Stopped, "the client was stopped"),
+            (
+                ReceiveEnd::NodeStopped,
+                "the node of the client was stopped",
+            ),
+            (
+                ReceiveEnd::LinkStopped,
+                "its transport was closed on purpose",
+            ),
+            (
+                ReceiveEnd::LinkClosed,
+                "its transport stopped receiving by itself",
+            ),
+            (
+                ReceiveEnd::TaskEnded,
+                "the task that takes what it receives has ended",
+            ),
+        ] {
+            let text = format!("the link no longer receives: {reason}");
+            assert_eq!(no_longer_receives(end), text);
+            assert_eq!(own_text(&text), text, "it is not cut");
         }
     }
 

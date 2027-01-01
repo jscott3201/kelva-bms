@@ -66,3 +66,13 @@ fn a_link_at_another_address_than_loopback_hears_the_broadcasts_of_its_network()
         assert!(link_at(address, 47_809).is_broadcast_mac(&mac), "{address}");
     }
 }
+
+#[tokio::test]
+async fn a_link_that_was_stopped_says_so() {
+    let (link, _other_end) = LoopbackTransport::pair(vec![1], vec![2]);
+    let mut link = Quiet(link);
+    let _received = link.start().await.unwrap();
+    assert!(!link.closed_on_purpose());
+    link.stop().await.unwrap();
+    assert!(link.closed_on_purpose());
+}

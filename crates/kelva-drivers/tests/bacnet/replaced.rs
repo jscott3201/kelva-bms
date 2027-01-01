@@ -393,6 +393,29 @@ async fn another_device_that_comes_in_the_middle_of_an_inventory_is_found_by_its
     assert_eq!(outcomes, expected);
 }
 
+/// The configured device refuses its whole list, and another one is asked how long it is.
+#[tokio::test(start_paused = true)]
+async fn another_device_that_is_asked_for_the_number_of_objects_is_found_by_that() {
+    let (bench, device) = Bench::with_limits(Limits {
+        requests_per_second: 1,
+        ..seldom()
+    })
+    .await;
+    device.withhold_whole_list();
+    let inventory = Beside::Inventory.call(&bench, person());
+    let (met, _other) = tokio::join!(inventory, async {
+        // The facts, and a second later the list. The next question waits for the pace.
+        bench.pass(3 * SECOND / 2).await;
+        assert_eq!(bench.link.sent_by_node().len(), 2);
+        let other = bench.start_device(INSTANCE + 1).await;
+        bench.pass(SECOND).await;
+        other
+    });
+    assert_eq!(met, Err(CallError::WrongDevice));
+    let of_the_list = bench.exchanges().pop().unwrap();
+    assert_eq!(of_the_list.outcome, Outcome::WrongDevice);
+}
+
 #[tokio::test(start_paused = true)]
 async fn only_a_regular_read_ends_a_replacement_and_not_the_answer_to_another_call() {
     let (bench, device) = Bench::with_limits(seldom()).await;
