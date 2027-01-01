@@ -77,8 +77,9 @@ tell the lead so this file is corrected.
   archive with a JSON manifest for several files in one; Markdown for text; plain text for one value, such as
   `ENGINE_PIN`. A format fixed by a tool or a system that is not ours stays as it is, and TOML and YAML are only for
   those. Plain JSON: no comments, a key that is there twice is refused, `null` is a wrong type and never a field
-  left out, a mistake is named by line and key. Only the node file has `note` fields for a person's comments; the
-  site directory and what goes into it refuse them (`data-and-service-patterns.md`, "File formats").
+  left out, a mistake is named by its line, and by its key too unless it is one of syntax. Only the node file has
+  `note` fields for a person's comments; the site directory and what goes into it refuse them
+  (`data-and-service-patterns.md`, "File formats").
 - At open the crate's exact `CREATE` text is compared with the store's, and any difference is a
   typed refusal before anything is written.
 - From the tag of v0.5.3 to `v0.12` a pull request that changes a table which v0.5.3 has adds a line to

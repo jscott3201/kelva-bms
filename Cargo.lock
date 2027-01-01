@@ -868,6 +868,7 @@ dependencies = [
  "bacnet-server",
  "bacnet-transport",
  "bacnet-types",
+ "kelva-base",
  "nix",
  "proptest",
  "serde",
