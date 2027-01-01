@@ -100,7 +100,8 @@ def results_of(report: Path, limit: int = LIMIT) -> list[Result]:
     def refuse_doctype(*_: object) -> None:
         raise Unusable(Reason.DOCTYPE)
 
-    parser = expat.ParserCreate()
+    # nextest writes UTF-8. An encoding that the report declares would be looked up, and can raise anything.
+    parser = expat.ParserCreate("UTF-8")
     parser.StartElementHandler = begins
     parser.EndElementHandler = lambda _: inside.pop()
     parser.StartDoctypeDeclHandler = refuse_doctype
@@ -205,6 +206,9 @@ def failures() -> list[str]:
         expect("a_report_one_byte_over_the_bound", Reason.TOO_LARGE, size - 1)
         report.write_text(GOOD.replace("@stress-0", "").replace("@stress-12", ""), encoding="utf-8")
         expect("a_run_without_rounds", [result._replace(round=None) for result in IN_IT])
+        for encoding in ("UTF-80", "rot13", "utf-7"):
+            report.write_text(GOOD.replace("UTF-8", encoding), encoding="utf-8")
+            expect(f"a_report_that_declares_{encoding}", IN_IT)
         for case, (text, other, reason) in CASES.items():
             if GOOD.count(text) != 1:
                 found.append(f"FAIL: nextest_report {case}: its text is not in the good report once")
