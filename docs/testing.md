@@ -306,9 +306,13 @@ both can stand together. The `kelva-safety-tests` skill ("How") says when a chan
 | `FAIL: the time was over before one whole round` | None was red, and some tests never ended. Give it more time or fewer tests. |
 | `FAIL: … There is no result.` | The filter, the build, nextest or its report was at fault, or somebody stopped it. The line says which. When somebody stopped nextest alone or set the clock, each test that was red in a round before that is named first. |
 
-- **The end of the time cuts off the tests that run then.** They count as neither red nor green, and it says how many
-  there were. nextest's own lines above call them failed (`SIGTERM`). A test that ended in the last tenth of a second
-  counts as cut off too, because nextest's times are no more exact than that on a busy machine.
+- **The end of the time cuts off the tests that run then.** They count as neither red nor green, and each is named with
+  the seconds that it had run, the longest first. nextest's own lines above call them failed (`SIGTERM`). A test that
+  ended in the last tenth of a second counts as cut off too, because nextest's times are no more exact than that on a
+  busy machine.
+- **A test that hangs when the time is over does not make the run red:** look for it among those that were cut off. It is
+  red only when it began two minutes or more before the end, because that is the limit for one test. So a run of two
+  minutes or less never shows a hang as red.
 - **On a shared machine** put `taskset -c 0-3` in front (Linux): the tests and the load then keep to four cores.
 - **A kill leaves nothing of the run,** also when SIGKILL hits the command or its whole process group: the load sees it,
   stops nextest and ends. Three kills leave something, which then ends by itself. One during the build leaves the build.

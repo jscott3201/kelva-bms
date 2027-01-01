@@ -214,10 +214,10 @@ def verdict(
     ran: Counter[Test] = Counter()
     red: Counter[Test] = Counter()
     rounds: defaultdict[int | None, set[Test]] = defaultdict(set)
-    cut_off = 0
+    cut_off: list[Result] = []
     for result in results:
         if result.ended > stopped_at - UNSURE:
-            cut_off += 1
+            cut_off.append(result)
             continue
         test = (result.binary, result.test)
         ran[test] += 1
@@ -228,7 +228,10 @@ def verdict(
     unreached = len(tests - ran.keys())
     lines = [f"RED {times} of {ran[test]} runs: {' '.join(test)}" for test, times in red.most_common()]
     if cut_off:
-        lines.append(f"{counted(cut_off, 'test run')} cut off by the end of the time: neither red nor green.")
+        lines.append(f"{counted(len(cut_off), 'test run')} cut off by the end of the time: neither red nor green.")
+        # One that hangs is among them, so the longest comes first.
+        for one in sorted(cut_off, key=lambda one: -one.seconds):
+            lines.append(f"CUT OFF after {one.seconds:.0f} s: {one.binary} {one.test}")
     asked = f"{runs} asked for" if runs else "no count asked for"
     done = f"{counted(whole, 'whole round')} of {counted(len(tests), 'test')}, {asked}"
     if red:
@@ -321,7 +324,7 @@ def report_of(*rounds: Round) -> str:
     return "\n".join(['<?xml version="1.0" encoding="UTF-8"?>', "<testsuites>", *suites, "</testsuites>", ""])
 
 
-CUT_OFF = "1 test run cut off by the end of the time: neither red nor green."
+CUT_OFF = ["1 test run cut off by the end of the time: neither red nor green.", f"CUT OFF after 100 s: {B}"]
 TIME_OVER = "Repeat OK: 1 whole round of 2 tests, 200 asked for: the time was over first. None was red."
 NO_ROUND = "FAIL: the time was over before one whole round. None was red, and this says nothing about the"
 # The rounds of a run that was stopped 100 seconds after its tests began, how many were asked for, whether all is well,
@@ -377,25 +380,36 @@ VERDICTS = {
         [WHOLE, [(A, SHORT, None), (B, "100.001", ABORT)]],
         200,
         True,
-        [CUT_OFF, TIME_OVER],
+        [*CUT_OFF, TIME_OVER],
     ),
     "a_test_that_fails_on_the_end_of_what_it_started_is_not_red": (
         [WHOLE, [(B, "100.300", PANIC)]],
         200,
         True,
-        [CUT_OFF, TIME_OVER],
+        [*CUT_OFF, TIME_OVER],
     ),
     "one_that_nextest_puts_a_moment_before_the_stop_is_not_red": (
         [WHOLE, [(B, "99.999", ABORT)]],
         200,
         True,
-        [CUT_OFF, TIME_OVER],
+        [*CUT_OFF, TIME_OVER],
+    ),
+    "each_test_that_the_stop_ended_is_named_and_the_longest_first": (
+        [WHOLE, [(A, "100.001", ABORT), (B, "109.600", ABORT)]],
+        200,
+        True,
+        [
+            "2 test runs cut off by the end of the time: neither red nor green.",
+            f"CUT OFF after 110 s: {B}",
+            f"CUT OFF after 100 s: {A}",
+            TIME_OVER,
+        ],
     ),
     "a_test_that_passed_after_the_stop_does_not_make_a_round_whole": (
         [[(A, SHORT, None), (B, "100.001", None)]],
         200,
         False,
-        [CUT_OFF, f"{NO_ROUND} 1 test of 2 that it did not reach."],
+        [*CUT_OFF, f"{NO_ROUND} 1 test of 2 that it did not reach."],
     ),
     "the_time_was_over_before_any_test_ended": (
         [],
