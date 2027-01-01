@@ -79,7 +79,8 @@ The versions are plans, and a plan can change. The
 
 | What | Planned for |
 | --- | --- |
-| Search the network for devices, and read many of them | v0.3 |
+| Read many devices of a network | v0.3 |
+| Search the network for devices | v0.3.2 |
 | Sign-in, and an API that other computers can reach | v0.4 |
 | The first web pages, and a history of the readings | v0.4 |
 | Alarms | v0.5 |
