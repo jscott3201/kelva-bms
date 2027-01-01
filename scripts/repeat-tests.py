@@ -235,9 +235,11 @@ def verdict(
     lines = [f"RED {times} of {ran[test]} runs: {' '.join(test)}" for test, times in red.most_common()]
     if cut_off:
         lines.append(f"{counted(len(cut_off), 'test run')} cut off by the end of the time: neither red nor green.")
-        # One that hangs is among them, so the longest comes first.
-        for one in sorted(cut_off, key=lambda one: -one.seconds):
-            lines.append(f"CUT OFF after {one.seconds:.0f} s: {one.binary} {one.test}")
+        # One that hangs is among them, so the longest comes first. Fast tests have no name here, or they would bury it.
+        long = sorted((one for one in cut_off if one.seconds >= 1), key=lambda one: -one.seconds)
+        lines += [f"CUT OFF after {one.seconds:.0f} s: {one.binary} {one.test}" for one in long]
+        if len(long) < len(cut_off):
+            lines.append(f"CUT OFF after less than 1 s: {counted(len(cut_off) - len(long), 'test run')}.")
     asked = f"{runs} asked for" if runs else "no count asked for"
     done = f"{counted(whole, 'whole round')} of {counted(len(tests), 'test')}, {asked}"
     if red:
@@ -407,17 +409,6 @@ VERDICTS = {
         True,
         [*CUT_OFF, TIME_OVER],
     ),
-    "each_test_that_the_stop_ended_is_named_and_the_longest_first": (
-        [WHOLE, [(A, "100.001", ABORT), (B, "109.600", ABORT)]],
-        200,
-        True,
-        [
-            "2 test runs cut off by the end of the time: neither red nor green.",
-            f"CUT OFF after 110 s: {B}",
-            f"CUT OFF after 100 s: {A}",
-            TIME_OVER,
-        ],
-    ),
     "a_test_that_passed_after_the_stop_does_not_make_a_round_whole": (
         [[(A, SHORT, None), (B, "100.001", None)]],
         200,
@@ -495,6 +486,13 @@ def self_test() -> None:
         ("a_profile_without_a_report", {key: PROFILE[key] for key in PROFILE if key != "junit"}, False),
     ):
         expect(case, profile == PROFILE, same)
+
+    cut = [Result("lamp", f"runs_{seconds}", 0, 99.95, seconds, "test abort") for seconds in (0.999, 1, 0.2, 61)]
+    named = ["CUT OFF after 61 s: lamp runs_61", "CUT OFF after 1 s: lamp runs_1"]
+    want = ["4 test runs cut off by the end of the time: neither red nor green.", *named]
+    want.append("CUT OFF after less than 1 s: 2 test runs.")
+    got = verdict(cut, {("lamp", "runs_1")}, None, 100)[1][:4]
+    expect("a_test_that_is_cut_off_after_a_second_or_more_is_named_and_the_longest_first", got, want)
 
     with tempfile.TemporaryDirectory() as folder:
         tree = Path(folder).resolve()
