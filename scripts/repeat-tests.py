@@ -63,7 +63,11 @@ Test = tuple[str, str]
 
 
 class NoResult(Exception):
-    """Why this run says nothing about the tests."""
+    """Why this run says nothing about the tests, but for the lines that name what was red before that."""
+
+    def __init__(self, why: str, red: list[str] | None = None) -> None:
+        super().__init__(why)
+        self.red = red or []
 
 
 def cores() -> int:
@@ -167,7 +171,7 @@ def repeated(filterset: str, minutes: float, runs: int | None) -> tuple[bool, li
     )
     # A report of an earlier run is none of this one.
     REPORT.unlink(missing_ok=True)
-    began, ahead, stopped_at = time.monotonic(), wall_ahead(), math.inf
+    began, ahead, stopped_at, why = time.monotonic(), wall_ahead(), math.inf, ""
     until = began + minutes * 60
     # Without a count nextest has an end of its own behind the one that this gives it.
     rounds = f"--stress-count={runs}" if runs else f"--stress-duration={math.ceil(minutes * 60) + SPARE}s"
@@ -183,7 +187,7 @@ def repeated(filterset: str, minutes: float, runs: int | None) -> tuple[bool, li
             stopped_at = time.time()
             # nextest's times are those of the wall clock. When somebody sets it, they do not say what the stop ended.
             if abs(wall_ahead() - ahead) > UNSURE:
-                raise NoResult("the clock was set during the run")
+                why = "the clock was set during the run"
     finally:
         end(run)
         for one in busy_ones:
@@ -194,11 +198,15 @@ def repeated(filterset: str, minutes: float, runs: int | None) -> tuple[bool, li
     by_itself = stopped_at == math.inf
     if by_itself and run.returncode not in (PASSED, A_TEST_FAILED):
         raise NoResult(said(run.returncode))
-    good, lines, whole = verdict(results_of(REPORT), tests, runs, stopped_at)
+    results = results_of(REPORT)
+    good, lines, whole = verdict(results, tests, runs, stopped_at)
     if by_itself and (whole != runs or (good and run.returncode != PASSED)):
-        raise NoResult(
-            f"nextest ended by itself with status {run.returncode}, and its report has {counted(whole, 'whole round')}"
-        )
+        why = f"nextest ended by itself with status {run.returncode} after {counted(whole, 'round')}"
+    if why:
+        # A round begins when the one before has ended. So whatever stopped nextest ended tests of the last one alone.
+        last = max((result.round or 0 for result in results), default=0)
+        before = [result for result in results if (result.round or 0) < last]
+        raise NoResult(why, [line for line in verdict(before, tests, runs, math.inf)[1] if line.startswith("RED ")])
     return good, lines
 
 
@@ -274,7 +282,7 @@ def main() -> NoReturn:
     try:
         good, lines = repeated(options.filterset, options.minutes or MINUTES, runs)
     except (NoResult, Unusable) as why:
-        good, lines = False, [f"FAIL: {why}. There is no result."]
+        good, lines = False, [*getattr(why, "red", []), f"FAIL: {why}. There is no result."]
     print("\n".join(lines), flush=True)
     sys.exit(0 if good else 1)
 
@@ -535,8 +543,10 @@ def self_test() -> None:
             "import time\nreal, old = time.time, time.monotonic() + 2\n"
             "time.time = lambda: real() + 6 * (time.monotonic() > old)\n"
         )
-        clock_set = (1, f"FAIL: the clock was set during the run. {no}")
-        run("a_clock_that_is_set_forward", clock_set, "--minutes", "0.05", modules=str(tree), **stopped)
+        once = report_of([(A, SHORT, PANIC), (B, SHORT, None)], WHOLE, [(A, SHORT, None), abort])
+        named = f"RED 1 of 2 runs: {A}\n"
+        clock_set, plan = (1, f"{named}FAIL: the clock was set during the run. {no}"), stopped | {"report": once}
+        run("a_clock_that_is_set_forward", clock_set, "--minutes", "0.05", modules=str(tree), **plan)
         run("a_filter_that_matches_no_test", (1, f"the filter matches no test. {no}"), matches="mismatch")
         run("a_filter_that_nextest_cannot_read", (1, f"cannot read the filter. {no}"), list=94)
         run("a_build_that_fails", (1, f"the build failed. {no}"), list=101)
@@ -545,8 +555,11 @@ def self_test() -> None:
         run("another_fault_of_nextest", (1, f"nextest ended with status 104. {no}"), list=104)
         run("a_run_that_leaves_no_report", (1, "nextest is missing"), "--runs", "2")
         run("a_report_that_is_cut_off", (1, "nextest is cut off"), "--runs", "2", report=two[:-30])
-        # Somebody else stopped nextest: the report has a test that was ended, and no test failed by itself.
-        run("nextest_that_is_stopped_alone", (1, "FAIL: nextest ended by itself"), "--runs", "3", run=100, report=early)
+        # Somebody else stopped nextest: what was red in a round before is named, and never the test that this ended.
+        alone = "FAIL: nextest ended by itself with status 100"
+        run("nextest_that_is_stopped_alone", (1, f"{named}{alone}"), "--runs", "4", run=100, report=once)
+        first = report_of([abort])
+        run("nextest_that_is_stopped_at_once", (1, f"3 runs.\n{alone}"), "--runs", "3", run=100, report=first)
         run("a_red_run_without_a_red_test", (1, "ended by itself with status 100"), "--runs", "2", run=100, report=two)
         # Half a minute, so that a load that nobody ends is not there for long.
         soon = ("--minutes", "0.5")

@@ -304,7 +304,7 @@ both can stand together. The `kelva-safety-tests` skill ("How") says when a chan
 | `RED 4 of 11 runs: <test>`, one line for each, then `FAIL` | These tests failed by themselves. Find out why, as for a red test in the gate. |
 | `Repeat OK` | No test was red in the whole rounds that it counts. When the time was over first, that can be far fewer than were asked for. |
 | `FAIL: the time was over before one whole round` | None was red, and some tests never ended. Give it more time or fewer tests. |
-| `FAIL: … There is no result.` | The filter, the build, nextest or its report was at fault, or somebody stopped it. The line says which. |
+| `FAIL: … There is no result.` | The filter, the build, nextest or its report was at fault, or somebody stopped it. The line says which. When somebody stopped nextest alone or set the clock, each test that was red in a round before that is named first. |
 
 - **The end of the time cuts off the tests that run then.** They count as neither red nor green, and it says how many
   there were. nextest's own lines above call them failed (`SIGTERM`). A test that ended in the last tenth of a second
