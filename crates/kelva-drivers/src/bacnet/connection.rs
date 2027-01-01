@@ -178,14 +178,16 @@ impl<T: TransportPort + 'static> Connection<T> {
 
     /// Why a call failed.
     ///
-    /// The stack keeps what a device announced of itself, and sends it nothing when the device says
-    /// that it can take nothing. Anyone on the network can announce that in its name. So that is
-    /// forgotten here, and the next request goes out.
+    /// The stack sends nothing to a device that announced that it can take nothing. Anyone on the network
+    /// can announce that in its name. While the stack has an entry for the device it does not believe it.
+    /// But it lets an entry go when the device has said nothing for ten minutes, also the one that was made
+    /// when the link was opened, and then the next announcement stands. So the device is entered again here,
+    /// and the next request goes out. This can go when the stack keeps an entry that it was given.
     pub(super) async fn why(&self, error: &OpsError) -> Why {
         if is_unsendable(error) {
             let address = self.device.address();
             let known = self.client.low_level();
-            // It fails for no address that was taken when the link was opened.
+            // It does not fail for want of room: the announcement has the entry of this address, and gives it up.
             let instance = self.identity.instance_number();
             let _ = known.add_device(instance, address.mac()).await;
         }

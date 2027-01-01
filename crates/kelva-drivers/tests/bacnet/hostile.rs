@@ -1,19 +1,23 @@
 //! Answers that a faulty device gives, or one that means harm.
 
+use std::time::Duration;
+
 use bacnet_types::enums::{ErrorClass, ErrorCode, ObjectType, PropertyIdentifier};
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use kelva_bench_device::{Instead, Point, SimulatedDevice};
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
-    BacnetError, Covers, DeviceState, Outcome, PointAddress, PointSource, ProtocolError,
-    ReadProblem, Sample, Updates, Value, WatchRefused,
+    BacnetError, CallError, Covers, DeviceState, NotSent, Outcome, PointAddress, PointSource,
+    ProtocolError, ReadProblem, Sample, Updates, Value, WatchRefused, WriteAnswer,
 };
 
+use crate::orders::{collecting_with, finished, slots, write};
 use crate::support::{
     Bench, INSTANCE, POLL, READ, SECOND, i_am, person, point, samples, source, values,
 };
 
 const VALUE: PropertyIdentifier = PropertyIdentifier::PRESENT_VALUE;
+const MINUTE: Duration = Duration::from_secs(60);
 
 /// A network with the temperature as point 1 and the freezestat as point 2, already read once.
 async fn bench() -> (Bench, SimulatedDevice, Updates) {
@@ -280,4 +284,60 @@ async fn a_part_of_an_objects_name_is_no_point() {
     };
     let refused = bench.read.watch(vec![part]).unwrap_err();
     assert_eq!(refused, WatchRefused::InvalidAddress(point(1)));
+}
+
+/// The stack keeps one entry for each address, so the other device would take the place of the known one.
+#[tokio::test(start_paused = true)]
+async fn an_announcement_of_another_device_at_the_address_that_can_take_nothing_leaves_the_known_one_readable()
+ {
+    let (bench, _device, mut updates) = bench().await;
+    bench.pass(SECOND).await;
+    for octets in [0, 49] {
+        bench.link.hand_to_node(i_am(INSTANCE + 1, octets, None));
+        bench.settle().await;
+        let read = bench.read.read_now(&[point(1)], person()).await;
+        assert!(read.is_ok(), "{octets}: {read:?}");
+        next(&bench, &mut updates).await;
+        assert_eq!(bench.device().missed, 0, "{octets}");
+    }
+}
+
+/// The stack lets go of its entry for a device that has said nothing for ten minutes, and then it believes the
+/// announcement. What is asked first is refused, and the driver enters the device again for what comes next.
+#[tokio::test(start_paused = true)]
+async fn an_announcement_about_a_device_that_was_long_not_asked_costs_one_read_or_one_order_and_no_more()
+ {
+    let limits = Limits {
+        poll_interval: 20 * MINUTE,
+        longest_probe_wait: 20 * MINUTE,
+        ..Limits::default()
+    };
+    for instance in [INSTANCE, INSTANCE + 1] {
+        for is_order in [false, true] {
+            let (bench, device, _updates) = collecting_with(limits).await;
+            bench.pass(16 * MINUTE).await;
+            bench.link.hand_to_node(i_am(instance, 0, None));
+            bench.settle().await;
+            let sent = bench.link.sent_by_node().len();
+            if is_order {
+                let refused = finished(&bench, bench.write.apply(write(&bench, 21.0))).await;
+                assert_eq!(refused, Err(NotSent::Unread(CallError::Unreadable)));
+            } else {
+                let refused = bench.read.read_now(&[point(1)], person()).await;
+                assert_eq!(refused, Err(CallError::Unreadable));
+            }
+            assert_eq!(bench.link.sent_by_node().len(), sent, "{instance}");
+
+            if is_order {
+                let taken = finished(&bench, bench.write.apply(write(&bench, 21.0))).await;
+                assert_eq!(taken.unwrap().answer, WriteAnswer::Accepted);
+                assert_eq!(slots(&device).await.0, PropertyValue::Real(21.0));
+            } else {
+                let read = bench.read.read_now(&[point(1)], person()).await;
+                assert_eq!(read.unwrap().len(), 1);
+            }
+            assert_eq!(bench.device().state, DeviceState::Online);
+            assert_eq!(bench.read.health().restarts, 0);
+        }
+    }
 }
