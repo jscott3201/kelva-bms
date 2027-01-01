@@ -28,22 +28,22 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
+use std::sync::LazyLock;
 
 use kelva_base::digest::Digest;
 use kelva_base::id::{first_by_form, is_ulid_character};
 use serde_json::{Map, Value};
 
-use crate::canonical::{self, Refused, SomeRows};
+use crate::canonical::{self, SomeRows};
 use crate::document::DocumentRefused;
-use crate::record::shown;
 use crate::section::Section;
 
 /// The most parts that a section has: one for each two characters that an id can end in, and the part `_`.
 pub const MOST_PARTS: usize = 32 * 32 + 1;
 
-/// The bytes of the list of all [`MOST_PARTS`]. Each takes `"00":"",` and its digest. The comma that the last one does not
-/// have and the second character that `_` does not have are the two braces.
-const LONGEST_LIST: usize = MOST_PARTS * (r#""00":"","#.len() + 64);
+/// The digest of `{}`, which a section without a record has. No part has it, because one that is empty does not exist: with
+/// such a part beside the others, the same records would have two digests.
+static OF_NOTHING: LazyLock<Digest> = LazyLock::new(|| Digest::of(b"{}"));
 
 /// The name of a part: the last two characters of an id, or `_` for the records without one.
 ///
@@ -53,7 +53,7 @@ const LONGEST_LIST: usize = MOST_PARTS * (r#""00":"","#.len() + 64);
 pub struct PartName([u8; 2]);
 
 impl PartName {
-    /// `_`, the part of every record that has no id in its key. The character is in no id, so no other name begins with it.
+    /// `_`, the part of every record that has no id in its key. It is no character of a ULID, so no other name begins with it.
     pub const WITHOUT_ID: Self = Self(*b"__");
 
     /// The part that a record with this key belongs to. Any text has one, and always the same.
@@ -187,30 +187,22 @@ fn object(value: &Value) -> Result<&Map<String, Value>, DocumentRefused> {
 pub struct PartList(BTreeMap<PartName, Digest>);
 
 impl PartList {
-    /// Reads the text of a list, which can be anything: what is stored can be altered by hand.
+    /// The list with these parts, in any order. They come from a store, where somebody can have altered them by hand.
+    ///
+    /// It stops at the first row that it refuses, and so at the latest after [`MOST_PARTS`] and one more: there are no more
+    /// names, and the next row has one of them again.
     ///
     /// # Errors
     ///
-    /// [`ListRefused`], for every text that [`text`](Self::text) never gives. One that is longer than the list of
-    /// [`MOST_PARTS`] is not looked at, so the work and the memory have a bound.
-    pub fn read(text: &str) -> Result<Self, ListRefused> {
-        if text.len() > LONGEST_LIST {
-            return Err(ListRefused::TooLong);
+    /// [`PartRefused`], with the first part that is there twice or that has the digest of nothing.
+    pub fn of_rows(
+        rows: impl IntoIterator<Item = (PartName, Digest)>,
+    ) -> Result<Self, PartRefused> {
+        let mut list = Self::default();
+        for (part, digest) in rows {
+            add(&mut list.0, part, digest)?;
         }
-        let list = canonical::read(text).map_err(ListRefused::Form)?;
-        let list = list.as_object().ok_or(ListRefused::NotAnObject)?;
-        let parts = list.iter().map(|(name, digest)| {
-            let part = name.parse::<PartName>();
-            let part = part.map_err(|_| ListRefused::Name { name: shown(name) })?;
-            let digest = digest.as_str().and_then(|digest| digest.parse().ok());
-            Ok((part, digest.ok_or(ListRefused::Digest { part })?))
-        });
-        let list = Self(parts.collect::<Result<_, _>>()?);
-        if list.text() == text {
-            Ok(list)
-        } else {
-            Err(ListRefused::NotCanonical)
-        }
+        Ok(list)
     }
 
     /// The digest of each part.
@@ -233,22 +225,33 @@ impl PartList {
     }
 }
 
-impl From<BTreeMap<PartName, Digest>> for PartList {
-    fn from(digests: BTreeMap<PartName, Digest>) -> Self {
-        Self(digests)
-    }
-}
-
 /// Which parts of which sections a revision changed or emptied.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChangedParts(BTreeMap<Section, BTreeMap<PartName, Option<Digest>>>);
 
 impl ChangedParts {
-    /// The canonical text, and `{}` when the revision changed none. A section without a changed part is left out.
+    /// What a revision changed that has these rows, in any order: the section, the part, and its new digest or `None` when
+    /// the revision emptied it. They come from a store too. It stops at the first row that it refuses.
+    ///
+    /// # Errors
+    ///
+    /// [`ChangeRefused`], with the first part that is there twice in its section, or that has the digest of nothing and is
+    /// not emptied.
+    pub fn of_rows(
+        rows: impl IntoIterator<Item = (Section, PartName, Option<Digest>)>,
+    ) -> Result<Self, ChangeRefused> {
+        let mut changed = Self::default();
+        for (section, part, digest) in rows {
+            let parts = changed.0.entry(section).or_default();
+            add(parts, part, digest).map_err(|part| ChangeRefused { section, part })?;
+        }
+        Ok(changed)
+    }
+
+    /// The canonical text, and `{}` when the revision changed none.
     #[must_use]
     pub fn text(&self) -> String {
-        let sections = self.0.iter().filter(|(_, parts)| !parts.is_empty());
-        let mut sections: Vec<_> = sections.collect();
+        let mut sections: Vec<_> = self.0.iter().collect();
         sections.sort_unstable_by_key(|(section, _)| section.name());
         written(sections.into_iter().map(|(section, parts)| {
             let digest = |digest: &Option<Digest>| match digest {
@@ -267,10 +270,18 @@ impl ChangedParts {
     }
 }
 
-/// From the parts of each section, with the new digest of each part that was changed and `None` for one that was emptied.
-impl From<BTreeMap<Section, BTreeMap<PartName, Option<Digest>>>> for ChangedParts {
-    fn from(parts: BTreeMap<Section, BTreeMap<PartName, Option<Digest>>>) -> Self {
-        Self(parts)
+/// Puts a part with this digest to the others of its section. `None` is that of one that was emptied.
+fn add<D: Copy + Into<Option<Digest>>>(
+    parts: &mut BTreeMap<PartName, D>,
+    part: PartName,
+    digest: D,
+) -> Result<(), PartRefused> {
+    if digest.into() == Some(*OF_NOTHING) {
+        return Err(PartRefused::OfNothing { part });
+    }
+    match parts.insert(part, digest) {
+        None => Ok(()),
+        Some(_) => Err(PartRefused::Twice { part }),
     }
 }
 
@@ -281,44 +292,49 @@ fn written(members: impl Iterator<Item = (impl fmt::Display, String)>) -> String
     format!("{{{}}}", members.collect::<Vec<_>>().join(","))
 }
 
-/// Why a text is not the list of the parts of a section.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ListRefused {
-    /// It is longer than the list of [`MOST_PARTS`].
-    TooLong,
-    /// It is no document. This is also the reason when a name is there twice.
-    Form(Refused),
-    /// It is a document, and no object.
-    NotAnObject,
-    /// Something stands under a name that no part has.
-    Name {
-        /// The name, cut after 64 characters, with those that cannot be seen spelled out.
-        name: String,
-    },
-    /// What stands under the name of this part is not 64 hexadecimal digits in lower case.
-    Digest {
+/// Why a part cannot be one of a section, beside the others that were given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartRefused {
+    /// It is there twice.
+    Twice {
         /// The part.
         part: PartName,
     },
-    /// It says what a list can say, in another way than the canonical one.
-    NotCanonical,
+    /// Its digest is that of `{}`, and a part that is empty does not exist.
+    OfNothing {
+        /// The part.
+        part: PartName,
+    },
 }
 
-impl fmt::Display for ListRefused {
+impl fmt::Display for PartRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the list of the parts of a section ")?;
         match self {
-            Self::TooLong => write!(f, "is longer than one of {MOST_PARTS} parts"),
-            Self::Form(refused) => write!(f, "cannot be read: {refused}"),
-            Self::NotAnObject => f.write_str("is no object"),
-            Self::Name { name } => write!(f, "has the name \"{name}\": {NotAPartName}"),
-            Self::Digest { part } => write!(f, "has no digest under the name of the part {part}"),
-            Self::NotCanonical => f.write_str("is not in its canonical form"),
+            Self::Twice { part } => write!(f, "the part {part} is there twice"),
+            Self::OfNothing { part } => write!(f, "the part {part} has the digest of nothing"),
         }
     }
 }
 
-impl Error for ListRefused {}
+impl Error for PartRefused {}
+
+/// Why a revision cannot have changed this part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChangeRefused {
+    /// The section that the part is one of.
+    pub section: Section,
+    /// The part, and why.
+    pub part: PartRefused,
+}
+
+impl fmt::Display for ChangeRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { section, part } = self;
+        write!(f, "in the section {}, {part}", section.name())
+    }
+}
+
+impl Error for ChangeRefused {}
 
 #[cfg(test)]
 mod tests;

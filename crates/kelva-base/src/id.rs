@@ -69,6 +69,9 @@ use ulid::Ulid;
 pub const ID_LEN: usize = PREFIX_LEN + 1 + ulid::LEN;
 
 /// The length of every prefix, in bytes, without the `_`.
+///
+/// What is stored can depend on it and on the length of a ULID, through [`first_by_form`]: the names of the parts of a
+/// section do.
 const PREFIX_LEN: usize = 2;
 
 /// A kind of entity as a type, so that [`Id<K>`](Id) can name it.

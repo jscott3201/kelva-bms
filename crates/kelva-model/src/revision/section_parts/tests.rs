@@ -9,10 +9,10 @@ use proptest::sample::{Index, select};
 use serde_json::json;
 
 use super::*;
-use crate::canonical::{MAX_VALUES, Reason};
+use crate::canonical::{MAX_VALUES, Reason, Refused};
 
 /// The digest of `{}`.
-const OF_NOTHING: &str = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+const NOTHING: &str = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
 
 /// The digests of the parts below.
 const ROLES: &str = "f2a28d6f403a367bc61a58955d87084a949f25faa0092a7af48e027436344f69";
@@ -153,7 +153,18 @@ fn the_digests_are_those_of_exactly_these_texts() {
     assert_eq!(list.text(), text);
     let digest = "85e038fd5a0d77f68dcfc9b2482b0ee2811b60c41b73b85ba2d08c1eb1ea0c57";
     assert_eq!(list.digest().to_string(), digest);
-    assert_eq!(PartList::read(&text), Ok(list));
+}
+
+/// Two kinds of record can be found by the same key, as a rule and something about it are by names.
+#[test]
+fn two_kinds_of_record_with_one_key_are_both_in_its_part() {
+    let key = id("eq", "3k");
+    let both = json!({ "point": { &key: { "name": "Fan" } }, "owner": { &key: { "of": 1 } } });
+    let text =
+        format!(r#"{{"owner":{{"{key}":{{"of":1}}}},"point":{{"{key}":{{"name":"Fan"}}}}}}"#);
+    let digest = "7fd8bc97509cdcb0b89a50d9ca160f7cb9594d5d00be74bbb1be96c8d50edd28";
+    let part = ("3k".to_owned(), text, digest.to_owned());
+    assert_eq!(shown_of(&cut(&both)), [part]);
 }
 
 #[test]
@@ -161,8 +172,7 @@ fn a_section_can_have_no_part_or_one_or_only_that_of_the_records_without_an_id()
     let nothing = cut(&json!({}));
     assert!(nothing.parts().is_empty());
     assert_eq!(nothing.list().text(), "{}");
-    assert_eq!(nothing.list().digest().to_string(), OF_NOTHING);
-    assert_eq!(PartList::read("{}"), Ok(nothing.list()));
+    assert_eq!(nothing.list().digest().to_string(), NOTHING);
 
     // Two records of two kinds, with ids that end alike.
     let [point, device] = [id("pt", "3k"), id("dv", "3k")];
@@ -183,28 +193,48 @@ fn a_section_can_have_no_part_or_one_or_only_that_of_the_records_without_an_id()
 #[test]
 fn what_a_revision_changed_says_the_new_digest_of_a_part_or_that_it_is_empty_now() {
     let digest = |text: &str| Some(text.parse().unwrap());
-    let changed = ChangedParts::from(BTreeMap::from([
-        (
-            Section::Drivers,
-            BTreeMap::from([(name("7q"), None), (name("3k"), digest(FAN))]),
-        ),
-        (
-            Section::Access,
-            BTreeMap::from([(name("_"), digest(ROLES)), (name("9z"), None)]),
-        ),
-        // A section that did not change.
-        (Section::Command, BTreeMap::new()),
-    ]));
+    let mut rows = vec![
+        (Section::Drivers, name("7q"), None),
+        (Section::Access, name("_"), digest(ROLES)),
+        (Section::Drivers, name("3k"), digest(FAN)),
+        (Section::Access, name("9z"), None),
+    ];
     let text =
         format!(r#"{{"access":{{"9z":null,"_":"{ROLES}"}},"drivers":{{"3k":"{FAN}","7q":null}}}}"#);
-    assert_eq!(changed.text(), text);
     let digest = "2d83809ce0dc4cb6119336cdaf56e4e21962b5ca8a90fd5128af947f632eab94";
-    assert_eq!(changed.digest().to_string(), digest);
+    for _ in 0..rows.len() {
+        rows.rotate_left(1);
+        let changed = ChangedParts::of_rows(rows.clone()).unwrap();
+        assert_eq!(changed.text(), text);
+        assert_eq!(changed.digest().to_string(), digest);
+    }
+    let nothing = ChangedParts::of_rows([]).unwrap();
+    assert_eq!(nothing.text(), "{}");
+    assert_eq!(nothing.digest().to_string(), NOTHING);
+}
 
-    let nothing = BTreeMap::from([(Section::Command, BTreeMap::new())]);
-    for nothing in [ChangedParts::default(), nothing.into()] {
-        assert_eq!(nothing.text(), "{}");
-        assert_eq!(nothing.digest().to_string(), OF_NOTHING);
+/// A part that the revision emptied has no digest, and never that of `{}`.
+#[test]
+fn a_revision_changed_each_part_once_and_none_into_nothing() {
+    let [fan, nothing] = [FAN, NOTHING].map(|text| text.parse().unwrap());
+    let [part, other] = ["3k", "_"].map(name);
+    let [here, there] = [Section::Drivers, Section::Access];
+    // One name in two sections is two parts.
+    let good = [(there, part, Some(fan)), (here, part, None)];
+    assert!(ChangedParts::of_rows(good).is_ok());
+    let twice = PartRefused::Twice { part };
+    let of_nothing = PartRefused::OfNothing { part: other };
+    for (row, refused) in [
+        ((here, part, Some(fan)), twice),
+        ((here, part, None), twice),
+        ((here, other, Some(nothing)), of_nothing),
+    ] {
+        let refused = ChangeRefused {
+            section: here,
+            part: refused,
+        };
+        let rows = good.into_iter().chain([row]);
+        assert_eq!(ChangedParts::of_rows(rows), Err(refused), "{row:?}");
     }
 }
 
@@ -245,109 +275,57 @@ fn what_is_not_made_of_rows_or_has_no_canonical_form_is_not_cut() {
 }
 
 #[test]
-fn a_list_that_somebody_altered_is_refused_with_what_is_wrong() {
-    let form = |text: &str| ListRefused::Form(canonical::read(text).unwrap_err());
-    let upper = FAN.to_uppercase();
-    let twice = format!(r#"{{"3k":"{FAN}","3k":"{FAN}"}}"#);
-    let deep = format!("{{\"3k\":{}", "[".repeat(50_000));
-    let many: Vec<_> = (0..=MOST_PARTS).map(|n| format!("\"{n:04}\":0")).collect();
-    for (text, reason) in [
-        ("", Reason::NotJson),
-        (&twice[..40], Reason::NotJson),
-        (&twice, Reason::KeyTwice),
-        ("null", Reason::Null),
-        (r#"{"3k":null}"#, Reason::Null),
-        (&deep, Reason::TooDeep),
-    ] {
-        assert_eq!(PartList::read(text), Err(form(text)), "{text:.60}");
-        assert!(matches!(form(text), ListRefused::Form(it) if it.reason == reason));
-    }
-    let named = |name: &str| ListRefused::Name { name: name.into() };
-    let part = name("3k");
-    for (text, refused) in [
-        ("[]".to_owned(), ListRefused::NotAnObject),
-        (format!("\"{FAN}\""), ListRefused::NotAnObject),
-        (format!(r#"{{"":"{FAN}"}}"#), named("")),
-        (format!(r#"{{"__":"{FAN}"}}"#), named("__")),
-        (format!(r#"{{"3K":"{FAN}"}}"#), named("3K")),
-        (format!(r#"{{"3l":"{FAN}"}}"#), named("3l")),
-        (format!(r#"{{"3k":"{FAN}","3k1":"{FAN}"}}"#), named("3k1")),
-        (format!("{{\"3\u{200b}\":\"{FAN}\"}}"), named("3\\u{200b}")),
+fn a_list_has_each_part_once_and_none_of_nothing() {
+    let [fan, roles, nothing] = [FAN, ROLES, NOTHING].map(|text| text.parse().unwrap());
+    let [part, other] = ["3k", "_"].map(name);
+    let good = [(other, roles), (part, fan)];
+    let list = PartList::of_rows(good).unwrap();
+    assert_eq!(list.text(), format!(r#"{{"3k":"{FAN}","_":"{ROLES}"}}"#));
+    assert_eq!(PartList::of_rows([]), Ok(PartList::default()));
+    for (rows, refused) in [
+        (vec![good[1], good[0], good[1]], PartRefused::Twice { part }),
+        // Also with another digest, of which one would be lost.
+        (vec![good[1], (part, roles)], PartRefused::Twice { part }),
+        (vec![(part, nothing)], PartRefused::OfNothing { part }),
         (
-            format!(r#"{{"{}":1}}"#, "x".repeat(70_000)),
-            named(&"x".repeat(64)),
-        ),
-        (format!("{{{}}}", many.join(",")), named("0000")),
-        (r#"{"3k":""}"#.to_owned(), ListRefused::Digest { part }),
-        (r#"{"3k":1}"#.to_owned(), ListRefused::Digest { part }),
-        (
-            format!(r#"{{"3k":["{FAN}"]}}"#),
-            ListRefused::Digest { part },
-        ),
-        (
-            format!(r#"{{"3k":"{upper}"}}"#),
-            ListRefused::Digest { part },
-        ),
-        (
-            format!(r#"{{"3k":"{}"}}"#, &FAN[1..]),
-            ListRefused::Digest { part },
-        ),
-        (
-            format!(r#"{{"3k":"{FAN}0"}}"#),
-            ListRefused::Digest { part },
-        ),
-        (format!(r#"{{"3k": "{FAN}"}}"#), ListRefused::NotCanonical),
-        (format!("{{\"3k\":\"{FAN}\"}}\n"), ListRefused::NotCanonical),
-        (
-            format!(r#"{{"\u0033k":"{FAN}"}}"#),
-            ListRefused::NotCanonical,
-        ),
-        (
-            format!(r#"{{"_":"{FAN}","3k":"{FAN}"}}"#),
-            ListRefused::NotCanonical,
+            vec![good[1], (other, nothing)],
+            PartRefused::OfNothing { part: other },
         ),
     ] {
-        assert_eq!(PartList::read(&text), Err(refused), "{text:.200}");
+        assert_eq!(PartList::of_rows(rows), Err(refused));
     }
 }
 
+/// However many rows there are, the one after the last name is the last that is looked at.
 #[test]
-fn the_list_of_every_part_is_read_and_a_longer_text_is_not() {
+fn a_list_takes_every_part_there_is_and_not_one_row_more() {
     let digest: Digest = FAN.parse().unwrap();
-    let all: BTreeMap<_, _> = names().into_iter().map(|name| (name, digest)).collect();
-    let all = PartList::from(all);
-    let text = all.text();
-    assert_eq!(text.len(), LONGEST_LIST);
-    assert_eq!(
-        canonical::write(&canonical::read(&text).unwrap()),
-        Ok(text.clone())
-    );
+    let rows = || names().into_iter().cycle().map(|name| (name, digest));
+    let all = PartList::of_rows(rows().take(MOST_PARTS)).unwrap();
     assert_eq!(all.digests().len(), 1025);
-    assert_eq!(PartList::read(&text), Ok(all));
-    let one_more = text.replacen('{', &format!("{{\"00\":\"{FAN}\","), 1);
-    for longer in [format!("{text} "), one_more, " ".repeat(10_000_000)] {
-        assert_eq!(PartList::read(&longer), Err(ListRefused::TooLong));
-    }
+    let text = all.text();
+    let read = canonical::read(&text).unwrap();
+    assert_eq!(canonical::write(&read), Ok(text));
+    let backwards: Vec<_> = rows().take(MOST_PARTS).collect();
+    assert_eq!(PartList::of_rows(backwards.into_iter().rev()), Ok(all));
+
+    let mut asked = 0;
+    let refused = PartList::of_rows(rows().inspect(|_| asked += 1));
+    assert_eq!(refused, Err(PartRefused::Twice { part: name("00") }));
+    assert_eq!(asked, 1026);
 }
 
 #[test]
-fn a_refusal_says_what_is_wrong_with_the_list() {
+fn a_refusal_says_which_part_it_is_and_what_is_wrong_with_it() {
     let part = name("3k");
-    let refused = |text| PartList::read(text).unwrap_err();
-    for (refused, said) in [
-        (ListRefused::TooLong, "longer than one of 1025 parts"),
-        (refused("{"), "cannot be read: the document is no JSON"),
-        (refused("[]"), "is no object"),
-        (
-            refused(r#"{"3l":1}"#),
-            "has the name \"3l\": the name of a part",
-        ),
-        (ListRefused::Digest { part }, "the name of the part 3k"),
-        (ListRefused::NotCanonical, "not in its canonical form"),
-    ] {
-        let refused = refused.to_string();
-        assert!(refused.contains(said), "{refused}");
-    }
+    let twice = PartRefused::Twice { part };
+    assert_eq!(twice.to_string(), "the part 3k is there twice");
+    let refused = ChangeRefused {
+        section: Section::Drivers,
+        part: PartRefused::OfNothing { part },
+    };
+    let said = "in the section drivers, the part 3k has the digest of nothing";
+    assert_eq!(refused.to_string(), said);
 }
 
 /// The rows of a section, by the name of their record and by their key.
@@ -415,7 +393,11 @@ proptest! {
         let parts = cut(&document(&rows));
         let other = cut(&document(shuffled.iter().map(|(row, number)| (row, number))));
         prop_assert_eq!(&parts, &other);
-        prop_assert_eq!(parts.list().digest(), other.list().digest());
+        let list = parts.list();
+        prop_assert_eq!(list.digest(), other.list().digest());
+        // No part of a section that was cut is one that a list refuses.
+        let digests = list.digests().iter().rev().map(|(name, digest)| (*name, *digest));
+        prop_assert_eq!(PartList::of_rows(digests), Ok(list.clone()));
         let mut found = Rows::new();
         for (name, part) in parts.parts() {
             let document = canonical::read(part.text()).unwrap();
