@@ -2,7 +2,7 @@
 
 use kelva_bench_plant::{Openings, Params, Plant, STEP_MS, Start, State, StepInput};
 
-use crate::made_up::{WATER, assert_near, params, run, start, steady_day};
+use crate::made_up::{WATER, assert_near, params, run, start, steady_day, zone};
 use crate::readable::assert_finite;
 
 /// Every valve fully open, so that each coil is asked for all it has.
@@ -101,6 +101,32 @@ fn boxes_that_closed(params: Params) -> Plant {
         ..start()
     };
     Plant::new(params, steady_day(-5.0, 1.0), start).unwrap()
+}
+
+/// Only here does the size of the leak show by itself: one box is open by as much as the leak, a billionth, and the
+/// others are closed.
+///
+/// The five let 400 L/s through on average when they are open, so the leak of each is 400 / 10^9 = 4 x 10^-7 L/s. The
+/// first box has 200 / 10^9 = 2 x 10^-7 L/s on top, which makes 6 x 10^-7. Without the 10^-7 that all have in common:
+///
+/// (6 x 19 + 4 x (21 + 20 + 23 + 25)) / (6 + 4 x 4) = (114 + 356) / 22 = 470 / 22 = 21.3636
+///
+/// A leak ten times larger would give (42 x 19 + 40 x 89) / 202 = 21.574, one ten times smaller
+/// (2.4 x 19 + 0.4 x 89) / 4 = 20.3, and none at all 19.
+#[test]
+fn a_leak_is_a_billionth_of_the_mean_airflow_of_an_open_box() {
+    let mut params = params();
+    params.zones = [200.0, 300.0, 400.0, 500.0, 600.0].map(|airflow| zone(1e9, 0.1, airflow, 1.0));
+    let start = Start {
+        positions: Openings {
+            box_dampers: [1e-9, 0.0, 0.0, 0.0, 0.0],
+            ..Openings::CLOSED
+        },
+        zone_temperatures: [19.0, 21.0, 20.0, 23.0, 25.0],
+        ..start()
+    };
+    let plant = Plant::new(params, steady_day(-5.0, 1.0), start).unwrap();
+    assert_near(plant.state().return_air, 21.3636);
 }
 
 fn plain_mean(state: &State) -> f64 {

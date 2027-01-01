@@ -40,10 +40,13 @@ pub fn values(state: &State) -> Vec<f64> {
     values
 }
 
+/// Looks at every number of the state in its `Debug` text and not in the list above, so a value that a later change
+/// makes readable is looked at without being added anywhere.
 #[track_caller]
 pub fn assert_finite(state: &State) {
-    let values = values(state);
-    assert!(values.iter().all(|it| it.is_finite()), "{state:?}");
+    let text = format!("{state:?}");
+    let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+    assert!(!words.any(|word| word == "NaN" || word == "inf"), "{text}");
 }
 
 /// FNV-1a with 64 bits over the values as little-endian bytes.

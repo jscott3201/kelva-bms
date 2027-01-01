@@ -12,8 +12,10 @@ publish.workspace = true
 # No dependency: one that brings in `std` would bring its maths functions back (`src/lib.rs`).
 
 [lib]
-# Built without `std` in every build. A build for unit tests would load it, so the tests are all in `tests/`.
+# Built without `std` in every build. A build for unit tests or benchmarks would load it, so it has neither, and the
+# tests are all in `tests/`.
 test = false
+bench = false
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

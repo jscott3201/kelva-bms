@@ -40,12 +40,13 @@
 //! # The same bytes in every run
 //!
 //! The same start, commands and time give the same bytes, on x86-64 and on Arm, however the calls are spaced. So the
-//! plant adds, subtracts, multiplies and divides, and nothing else. The crate has no `std` and no dependency: a
-//! function of the system's maths library, a square root or a read of a clock does not compile in it. A build for
-//! unit tests loads `std` and would let them in, so the crate has none, and every test is in `tests/`.
+//! plant adds, subtracts, multiplies and divides, and nothing else. The crate is `no_std` without a dependency, so a
+//! maths function, a square root or a read of a clock does not compile in it. A build for unit tests or benchmarks
+//! loads `std` and would let them in, so the crate has neither, and every test is in `tests/`.
 //!
-//! The compiler does not refuse `min`, `max` and `clamp`, and Rust leaves the sign of a zero open there. Here a limit
-//! is a comparison.
+//! `min`, `max`, `clamp` and the `algebraic_` operations do compile and are not used: a limit is a comparison, and a
+//! test holds both. Rust leaves the sign of a zero open in the first three. In the others the compiler may fuse a
+//! multiplication with an addition, or change their order, so another build could give other bytes.
 //!
 //! # What it leaves out
 //!

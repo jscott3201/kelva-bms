@@ -5,7 +5,7 @@ use kelva_bench_plant::{
     SetupError, Start, StepInput, Water,
 };
 
-use crate::made_up::{WATER, params, run, start, steady_day};
+use crate::made_up::{WATER, params, run, start, steady_day, water};
 
 /// A number that the plant is given, by the name that a refusal has for it, with the least and the most that it may be.
 type Number<'a> = (&'static str, Option<usize>, &'a mut f64, (f64, f64));
@@ -331,27 +331,64 @@ fn after_a_refused_command_the_plant_stands_at_the_last_step_that_was_done() {
     }
 }
 
+/// Each form of a message, from a plant that refused.
 #[test]
 fn a_refusal_says_what_was_wrong() {
-    let params = Params {
-        fan_s: 21.0,
-        ..params()
-    };
-    let refused = Plant::new(params, steady_day(0.0, 1.0), start()).unwrap_err();
-    assert_eq!(
-        refused.to_string(),
-        "the time constant of the fan is 21 s, and may be 20 s at most"
-    );
+    let made = |params, day, start| refused(params, day, start).unwrap().to_string();
+    let (good, day) = (params(), steady_day(0.0, 1.0));
+    let (mut valves, mut slow_fan, mut no_gains) = (good, good, day);
+    valves.valve_s = -1.0;
+    slow_fan.fan_s = 21.0;
+    no_gains.gains[7] = f64::NAN;
+    let (mut fan, mut next_day) = (start(), start());
+    fan.fan = 2.0;
+    next_day.time_of_day_ms = DAY_MS;
 
-    let mut plant = Plant::new(Params::default(), steady_day(0.0, 1.0), start()).unwrap();
-    let commands = Openings {
-        box_dampers: [0.0, 0.0, 0.0, 1.5, 0.0],
-        ..Openings::CLOSED
+    let mut plant = Plant::new(good, day, start()).unwrap();
+    let mut moved = |until_ms, box_damper, chilled| {
+        let mut commands = Openings::CLOSED;
+        commands.box_dampers[3] = box_damper;
+        let input = StepInput::new(true, commands, water(54.5, chilled));
+        plant
+            .advance_to(until_ms, |_| input)
+            .map_err(|refused| refused.to_string())
     };
-    let refused = plant
-        .advance_to(STEP_MS, |_| StepInput::new(true, commands, WATER))
-        .unwrap_err();
-    let expected =
-        "a command of inner step 0 is refused: box damper 3 is 1.5, and may be from 0 to 1";
-    assert_eq!(refused.to_string(), expected);
+    moved(20_000, 1.0, 4.5).unwrap();
+
+    for (says, expected) in [
+        (
+            made(valves, day, start()),
+            "a parameter of the plant breaks a balance: lag of the valves is -1, and may be from 0 to 1000000000",
+        ),
+        (
+            made(slow_fan, day, start()),
+            "the time constant of the fan is 21 s, and may be 20 s at most",
+        ),
+        (
+            made(good, no_gains, start()),
+            "a table of the day cannot be used: gains at hour 7 is NaN, and may be from -1000000000 to 1000000000",
+        ),
+        (
+            made(good, day, fan),
+            "the plant cannot start: state of the fan is 2, and may be from 0 to 1",
+        ),
+        (
+            made(good, day, next_day),
+            "the plant cannot start 86400000 ms after midnight: a day has 86400000 ms",
+        ),
+        (
+            moved(5_000, 1.0, 4.5).unwrap_err(),
+            "the plant stands at 20000 ms and cannot go back to 5000 ms",
+        ),
+        (
+            moved(30_000, 1.5, 4.5).unwrap_err(),
+            "a command of inner step 2 is refused: box damper 3 is 1.5, and may be from 0 to 1",
+        ),
+        (
+            moved(30_000, 1.0, -300.0).unwrap_err(),
+            "the water of inner step 2 is refused: chilled water is -300, and may be from -273.15 to 1000",
+        ),
+    ] {
+        assert_eq!(says, expected);
+    }
 }

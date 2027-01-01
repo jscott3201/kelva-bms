@@ -1,7 +1,7 @@
 //! No heat comes from nowhere and none is lost: the ledger of a day, kept from what can be read.
 
 use kelva_bench_plant::{
-    DAY_MS, Day, Moment, Openings, Params, Plant, STEP_MS, STEP_S, State, StepInput,
+    DAY_MS, Day, Limit, Moment, Openings, Params, Plant, STEP_MS, STEP_S, State, StepInput,
 };
 
 use crate::made_up::{WATER, params, run, start, zone};
@@ -62,6 +62,8 @@ struct Ledger {
     kept: f64,
     /// What the air takes outdoors: for each part of outdoor air that comes in, as much return air goes out.
     taken: f64,
+    /// In how many steps one of the seven coils gave or took all the heat that it can.
+    at_capacity: u32,
 }
 
 impl Ledger {
@@ -71,6 +73,9 @@ impl Ledger {
         self.heating += before.heating.heat * STEP_S;
         self.cooling += before.cooling.heat * STEP_S;
         self.fan += before.fan_heat * STEP_S;
+        let reheat = before.zones.iter().map(|zone| &zone.reheat);
+        let mut coils = reheat.chain([&before.heating, &before.cooling]);
+        self.at_capacity += u32::from(coils.any(|coil| coil.limit == Limit::Capacity));
         let exchanged = params.air_heat * before.airflow * before.positions.outdoor_damper;
         self.taken += exchanged * (before.return_air - before.outdoor_air) * STEP_S;
         for ((zone, later), of) in before.zones.iter().zip(&after.zones).zip(&params.zones) {
@@ -112,14 +117,26 @@ fn ledger_of(coldest: f64) -> Ledger {
 
 #[test]
 fn over_a_day_the_heat_that_comes_in_is_kept_by_the_zones_or_taken_by_the_air() {
-    for (coldest, name) in [(-12.0, "winter"), (6.0, "between"), (22.0, "summer")] {
+    let days = [
+        ("deep winter", -40.0),
+        ("winter", -12.0),
+        ("between", 6.0),
+        ("summer", 22.0),
+        ("heat wave", 38.0),
+    ];
+    let ledgers = days.map(|(name, coldest)| {
         let ledger = ledger_of(coldest);
         let left_over = ledger.left_over();
         println!("{name}: {left_over:e} left over of {ledger:?}");
         assert!(left_over < 0.001, "{name}: {left_over} of {ledger:?}");
-    }
-    // The days are not idle: each kind of coil works on one of them.
-    let (winter, summer) = (ledger_of(-12.0), ledger_of(22.0));
+        ledger
+    });
+    // The days are not idle: each kind of coil works on one of them, and for more than two hours of the coldest and of
+    // the hottest day a coil is at its capacity.
+    let [deep_winter, winter, _, summer, heat_wave] = ledgers;
     assert!(winter.heating > 5e4 && winter.reheat > 5e4, "{winter:?}");
     assert!(summer.cooling < -5e4, "{summer:?}");
+    for of_a_day in [deep_winter, heat_wave] {
+        assert!(of_a_day.at_capacity > 720, "{of_a_day:?}");
+    }
 }

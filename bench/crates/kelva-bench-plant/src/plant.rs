@@ -135,6 +135,8 @@ impl Plant {
     /// Moves the plant to `until_ms`, in whole milliseconds from its start: does each inner step that has ended by
     /// then. The rest of the time waits for the next call. The same time again does nothing.
     ///
+    /// One call computes every step up to its time, and has no upper bound of its own. So the caller bounds the time.
+    ///
     /// `input` is asked once for each step, at its beginning, and may keep what it needs for the next. The loops of a
     /// controller go there, and not between two calls: then the steps that they see do not depend on how the calls
     /// are spaced.

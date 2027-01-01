@@ -289,8 +289,10 @@ anything was wrong, with a line for each mistake on standard error. The report o
 `kelva-bench-plant` is the air handler and the five VAV boxes of the gate's simulated building, as physics on simulated time. Its
 page ([`lib.rs`](../bench/crates/kelva-bench-plant/src/lib.rs)) has what can be read and the order of a step.
 
-- **Plain operations.** The crate has no `std` and no dependency, so a maths function or a read of a clock does not compile. A
-  build for unit tests loads `std` and would let them in: every test is in `tests/plant/`, and `[lib]` has `test = false`.
+- **Plain operations.** The crate is `no_std` without a dependency, so a maths function, a square root or a read of a clock does
+  not compile. A build for unit tests or benchmarks loads `std` and would let them in: every test is in `tests/plant/`, and `[lib]`
+  has `test = false` and `bench = false`. `min`, `max`, `clamp` and the `algebraic_` operations do compile and are not used:
+  `tests/plant/no_std.rs` looks for them in the code.
 - **The kept digest.** `tests/plant/digest.rs` folds every value after each step of one run and compares the result with a number
   that stands there. The gate of a pull request checks it on x86-64 and the daily run on ARM64. The run has parameters, tables and
   commands of its own, so a default that is tuned does not move it. Nor does a value that becomes readable: it is not added to the
