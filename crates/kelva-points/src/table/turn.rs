@@ -10,16 +10,27 @@ use super::locks::{Mutex, MutexGuard, Pass, PoisonError};
 use super::publishing::{NoHandle, Publisher};
 
 /// Where the writers wait for their turn.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Turns(Mutex<Turn>);
 
 /// What a writer has in its turn, which it keeps through its whole change.
-#[derive(Debug, Default)]
+///
+/// Nothing but [`Turns`] makes one, so a writer that shows a turn has waited for it. That is why it has no `Default`.
+#[derive(Debug)]
 pub(super) struct Turn {
     /// The sequence number given last.
     sequence: u64,
     /// The pass of each publisher's last handle, good or over.
     passes: BTreeMap<Publisher, Pass>,
+}
+
+impl Default for Turns {
+    fn default() -> Self {
+        Self(Mutex::new(Turn {
+            sequence: 0,
+            passes: BTreeMap::new(),
+        }))
+    }
 }
 
 impl Turns {
