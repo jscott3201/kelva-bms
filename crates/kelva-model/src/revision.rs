@@ -50,6 +50,7 @@
 
 pub(crate) mod last_change;
 mod row;
+pub mod section_parts;
 
 use std::collections::BTreeMap;
 use std::error::Error;

@@ -36,7 +36,7 @@ or its equipment. Leave real passwords, keys and site data out of the report.
 | Version | Fixes |
 | --- | --- |
 | `development` branch | Yes, every fix lands here first. It is for building and testing Kelva, not for a building |
-| Latest version | Yes, in the next version. No version before v0.5.2 gets patches |
+| Latest version | Yes, in the next version. No version before v0.5.3 gets patches |
 | Older versions | No. Until 1.0, update to the latest |
 
 ## What matters most

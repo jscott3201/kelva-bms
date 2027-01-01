@@ -1,6 +1,8 @@
 ---
 title: Write the configuration file
 description: Describe the network, the points, the fault rule and the command levels of one node, and check the file.
+sidebar:
+  order: 1
 ---
 
 One file tells a node which device it reads, what it watches, and what it may command. It is a
@@ -62,7 +64,7 @@ and check again, because some checks wait for others to pass.
 
 When the file `has no mistake, but a start with it would be refused`, the store cannot be used, or the file does not
 fit what the store has. The check then gives the cause and the advice that the log of the start would have. [When the node does not
-start](/configure/run-and-stop-the-node/#when-the-node-does-not-start) explains them.
+start](/configure/when-the-node-does-not-start/) explains them.
 
 ### See what a start would change
 
@@ -75,7 +77,7 @@ what the start would do with the site:
 | `A start would change nothing of the site` | The site in the store is already as the file has it, and a start publishes nothing. |
 | `There is no store` | The first start makes the store and publishes the site. If its folder is missing, the line says so: make the folder first. If the path is a link to a disk that is missing, bring back the disk. |
 | `The store` … `has no site yet` | The first start with this version of the node publishes the site. But if this version has already run with the store, the store was emptied: do not start the node, and see [what to do](#when-the-store-is-empty-or-gone-and-its-log-is-not). |
-| `Not of the file: the site keeps its time zone` | The start would not use the `time_zone` of the file. [When the site keeps its time zone](/configure/run-and-stop-the-node/#when-the-site-keeps-its-time-zone) says why. |
+| `Not of the file: the site keeps its time zone` | The start would not use the `time_zone` of the file. [When the site keeps its time zone](/configure/keep-the-clock-and-the-time-zone-right/#when-the-site-keeps-its-time-zone) says why. |
 | `This check has not looked into the store` | The line gives the reason. Another user owns the store, its owner may not write to it, another program keeps it busy, or a program was killed while it changed the store. Nobody knows then what a start would change, or whether the store would refuse it. |
 | `The store` … `is empty, but the log beside it has` … `bytes`, or `is not there, but` | **Do not start the node.** Somebody has emptied, moved or deleted the file of the store, and its `-wal` file has what was stored last, or all of it. A start would begin with an empty store and lose what is in the `-wal` file. [What to do](#when-the-store-is-empty-or-gone-and-its-log-is-not) is below. |
 | `Nobody can say now whether a start is refused` | The node cannot use the time zone of the site, and the store did not say in time who has set it. Close every other program that has the store open, and check again before you restart the node. |
@@ -88,7 +90,7 @@ A start can still fail for a reason that the check does not see:
 
 - **Damage elsewhere in the store,** such as in the journal or in the records of the commands. The check does not read them,
   so it can end with 0 when the store is damaged. [When the store cannot be
-  used](/configure/run-and-stop-the-node/#when-the-store-cannot-be-used) says what to do then.
+  used](/configure/when-the-node-does-not-start/#when-the-store-cannot-be-used) says what to do then.
 - **The machine,** such as a full disk or a port that another program has.
 
 ### Undo a change
@@ -115,8 +117,9 @@ The check does not open the store then, and leaves both files as they are.
    If the store is **gone**, the node writes nothing back.
 4. If somebody has moved the store and the `-wal` file is still there, put back the file that was taken from beside this
    very `-wal` file. Then run the check again.
-5. Otherwise [look at what is still on the equipment](/configure/run-and-stop-the-node/#when-the-store-cannot-be-used), and
-   release it on the device. Only then give the node a new `path`.
+5. Otherwise
+   [look at what is still on the equipment](/configure/when-the-node-does-not-start/#release-the-values-before-you-give-the-node-a-new-path),
+   and release it on the device. Only then give the node a new `path`.
 
 **Never put an older copy of the store beside this `-wal` file.** The node would mix the two, and nothing would tell you.
 
@@ -263,7 +266,7 @@ which copy that is.
 
 Governments change these rules at short notice. After you update the time zone data of the operating system,
 restart the node, because it chooses only at a start. The log then says which copy and which release it uses,
-and [why](/configure/run-and-stop-the-node/#why-the-node-uses-that-time-zone-data).
+and [why](/configure/keep-the-clock-and-the-time-zone-right/#why-the-node-uses-that-time-zone-data).
 
 ### `[network]`
 
@@ -336,7 +339,7 @@ A file written for Kelva v0.1 has the key of an older program, and the check ref
 the check prints into `program_key`, and check the file again.
 
 Each new answer of the rule becomes one entry of the
-[journal](/configure/run-and-stop-the-node/#what-the-store-keeps-of-each-start-and-stop). The check refuses a
+[journal](/configure/what-the-node-keeps/#what-the-store-keeps-of-each-start-and-stop). The check refuses a
 rule whose longest possible entry would not fit there. No rule of the library is that large.
 
 ### `[[rule.inputs]]`
@@ -379,7 +382,7 @@ equipment. A device uses 6 itself, and a write that names no priority lands at 1
 
 With port 0, as in `127.0.0.1:0`, the operating system gives the API a free port at each start. That is useful when
 another program starts the node, such as a test, or when several nodes run on one machine. No two of them get the same
-port. The program reads the address from the line [`the API listens`](/configure/run-and-stop-the-node/#read-the-log)
+port. The program reads the address from the line [`the API listens`](/configure/read-the-log/)
 in the log.
 
 Write a port of your choice for a node that people use. With port 0 its address changes at each start.
