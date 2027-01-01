@@ -32,10 +32,19 @@ fn each_word_that_the_code_may_not_have_is_found_in_a_line_that_has_it() {
         ("one.algebraic_add(other)", "algebraic_add"),
         ("#[path = \"../../elsewhere/gain.rs\"]", "path"),
         ("include!(\"../../elsewhere/gain.rs\");", "include"),
-        ("const TABLE: &str = include_str!(\"../day.txt\");", "include_str"),
+        (
+            "const TABLE: &str = include_str!(\"../day.txt\");",
+            "include_str",
+        ),
         ("#[cfg(debug_assertions)]", "cfg"),
-        ("let gain = if cfg!(debug_assertions) { 1.0 } else { 2.0 };", "cfg"),
-        ("#[cfg_attr(debug_assertions, path = \"gain.rs\")]", "cfg_attr"),
+        (
+            "let gain = if cfg!(debug_assertions) { 1.0 } else { 2.0 };",
+            "cfg",
+        ),
+        (
+            "#[cfg_attr(debug_assertions, path = \"gain.rs\")]",
+            "cfg_attr",
+        ),
         ("cfg_select! {", "cfg_select"),
         ("debug_assert!(gain > 0.0);", "debug_assert"),
         ("debug_assert_eq!(steps, asked());", "debug_assert_eq"),
@@ -43,7 +52,11 @@ fn each_word_that_the_code_may_not_have_is_found_in_a_line_that_has_it() {
         assert_eq!(refused_word(line), Some(word), "{line}");
     }
     // What the crate needs passes, and a word that only ends like a refused one does.
-    for line in ["#![no_std]", "#[derive(Clone, Copy, Debug)]", "minutes + maximum"] {
+    for line in [
+        "#![no_std]",
+        "#[derive(Clone, Copy, Debug)]",
+        "minutes + maximum",
+    ] {
         assert_eq!(refused_word(line), None, "{line}");
     }
 }
