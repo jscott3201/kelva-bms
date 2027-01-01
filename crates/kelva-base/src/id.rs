@@ -50,6 +50,7 @@
 //!   engine version. The program it belongs to does have an id, `pg_`.
 //! - A **history series** is named by its point's id and an epoch number.
 
+mod form;
 mod register;
 mod ulid;
 
@@ -60,6 +61,7 @@ use std::marker::PhantomData;
 use std::str::FromStr;
 use std::time::SystemTime;
 
+pub use form::{first_by_form, is_ulid_character};
 pub use register::*;
 use ulid::Ulid;
 
@@ -67,6 +69,9 @@ use ulid::Ulid;
 pub const ID_LEN: usize = PREFIX_LEN + 1 + ulid::LEN;
 
 /// The length of every prefix, in bytes, without the `_`.
+///
+/// What is stored can depend on it and on the length of a ULID, through [`first_by_form`]: the names of the parts of a
+/// section do.
 const PREFIX_LEN: usize = 2;
 
 /// A kind of entity as a type, so that [`Id<K>`](Id) can name it.
