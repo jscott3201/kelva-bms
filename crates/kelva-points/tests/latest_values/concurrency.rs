@@ -286,6 +286,9 @@ fn a_published_point_that_is_disabled_beside_its_service_stays_disabled() {
     });
 }
 
+/// A run whose pass is looked at in one turn and whose value is put there in another one would put it over that of the next
+/// run. How often this test meets that depends on the machine, so the old run publishes on three threads.
+/// `src/table/tests/thread_orders.rs` has the same in orders that do not depend on it, on a table that stands in for this.
 #[test]
 fn a_run_that_is_given_up_while_it_publishes_puts_nothing_over_the_value_of_the_next_one() {
     const ROUNDS: u32 = 3_000;
@@ -300,12 +303,14 @@ fn a_run_that_is_given_up_while_it_publishes_puts_nothing_over_the_value_of_the_
     let mut wrong = 0;
     for round in 0..ROUNDS {
         let old = Run::of(&table);
-        let start = Barrier::new(2);
+        let start = Barrier::new(4);
         thread::scope(|scope| {
-            scope.spawn(|| {
-                start.wait();
-                let _ = (0..SAMPLES).find(|_| publish(&old, 1.0).is_err());
-            });
+            for _ in 0..3 {
+                scope.spawn(|| {
+                    start.wait();
+                    let _ = (0..SAMPLES).find(|_| publish(&old, 1.0).is_err());
+                });
+            }
             start.wait();
             // It is closed at another place in its work each time.
             (0..round % 100).for_each(|_| hint::spin_loop());

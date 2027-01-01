@@ -73,7 +73,8 @@ const LEFT_ALONE: usize = 24;
 /// Stands in for the handle of the table.
 pub struct Intake(Arc<Table>);
 
-/// Stands in for the table. Its time refuses nothing.
+/// Stands in for the table. Its time refuses nothing. No other writer stands beside the service here, so this does not show
+/// that the others take their turns at the same lock.
 #[derive(Debug)]
 struct Table {
     turns: Turns,
