@@ -39,3 +39,14 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 leak-timeout = { period = "500ms", result = "fail" }
 # Repeat each failure's output at the end of the log, where a reader of the job looks first.
 failure-output = "immediate-final"
+
+# The gate's part `repeat` runs chosen tests again and again under load (scripts/repeat-tests.py). A test is judged as
+# in `ci`. The log has one line for a round and the output of each failure, and the script reads the report.
+[profile.repeat]
+inherits = "ci"
+status-level = "fail"
+failure-output = "immediate"
+
+[profile.repeat.junit]
+path = "junit.xml"
+store-failure-output = false

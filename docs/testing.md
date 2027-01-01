@@ -20,6 +20,7 @@ repeat them. What a change must test is in the `kelva-safety-tests` skill
 | --- | --- | --- |
 | `default` | you, while working | Stops at the first failure; names a test that runs past 30 seconds. |
 | `ci` | the gate | Runs everything and reports every failure; no retries; a test still running after two minutes is stopped and fails; a test that leaves a process or handle behind fails; failures are repeated at the end of the log. |
+| `repeat` | the gate's part `repeat` | Judges a test as `ci` does. Shows only the failures, and writes a report that the part reads ("Tests again and again under load" below). |
 
 No profile retries a failed test. A test that passes on a second try is a defect to fix, not to
 hide: timing, ordering or a shared resource is wrong.
@@ -284,6 +285,36 @@ anything was wrong, with a line for each mistake on standard error. The report o
 - **Every day.** The gate's part `loads` runs each load for a minute with a fixed seed ("CI" below). It is not in a whole
   run of the gate, because it takes four minutes.
 
+## Tests again and again under load
+
+A test that is red by chance, once in fifty runs, is green in most runs of the gate. It shows itself in many runs, and
+sooner on a machine that has more to do than it can:
+
+```bash
+bash .agents/gate.sh repeat 'package(kelva-node) and test(/^node::tests::publishing::/)'
+```
+
+This builds what the gate's test part builds. Then it runs the tests that the filter names in rounds, each test once in a
+round, three at once for each core and beside one and a half busy processes for each core. It ends after 200 rounds or
+10 minutes, whichever comes first. `--minutes <n>` gives another time and then no count, `--runs <n>` another count, and
+both can stand together. The `kelva-safety-tests` skill ("How") says when a change needs it.
+
+| It ends with | What it means |
+| --- | --- |
+| `RED 4 of 11 runs: <test>`, one line for each, then `FAIL` | These tests failed by themselves. Find out why, as for a red test in the gate. |
+| `Repeat OK` | No test was red in the whole rounds that it counts. When the time was over first, that can be far fewer than were asked for. |
+| `FAIL: the time was over before one whole round` | None was red, and some tests never ended. Give it more time or fewer tests. |
+| `FAIL: … There is no result.` | The filter, the build, nextest or its report was at fault, or somebody stopped it. The line says which. |
+
+- **The end of the time cuts off the tests that run then.** They count as neither red nor green, and it says how many
+  there were. nextest's own lines above call them failed (`SIGTERM`). A test that ended in the last tenth of a second
+  counts as cut off too, because nextest's times are no more exact than that on a busy machine.
+- **On a shared machine** put `taskset -c 0-3` in front (Linux): the tests and the load then keep to four cores.
+- **Nothing of the load stays,** also when the command is killed. Only a build that was going ends by itself.
+- **One at a time in a checkout:** nextest writes the report of every run to the same place.
+- **What a green run does not show:** anything about doctests, which nextest does not run, or about a slow disk.
+- **Every day** the job `repeat` does this for every test ("CI" below).
+
 ## Planted faults in command code
 
 A line that a test reaches is not yet a line whose result a test checks. For the code that decides whether a
@@ -521,6 +552,11 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
 - **Loads job.** The daily run and a run by hand also check the design loads ("Design loads" above), in a job that no
   other event starts. It puts the three reports in the run's summary, also when a load failed. `CI OK` does not wait for
   it, but a load that fails makes the run red. It keeps no Rust cache.
+- **Repeat job.** The daily run and a run by hand also run every test again and again for 20 minutes ("Tests again and
+  again under load" above), in a job that no other event starts. `CI OK` does not wait for it, but a red test makes the
+  run red, and the run's summary names each. Each name needs an open issue that somebody has picked up, and then merging
+  goes on. Read the names each day and not only the colour: one known test can keep the job red for days and hide a
+  second one. It builds from nothing and keeps no Rust cache.
 - **ARM64 run.** [`arm64-tests.yml`](../.github/workflows/arm64-tests.yml) runs the gate's test part
   and then its part `clocks` ("Clock reads" above) on 64-bit ARM Linux once a day on `development`, because the
   node ships there and the gate's own runners are x86_64. The second runs when a test failed too, and either
