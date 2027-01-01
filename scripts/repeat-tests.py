@@ -287,6 +287,14 @@ def main() -> NoReturn:
     sys.exit(0 if good else 1)
 
 
+# All that the profile `repeat` may say beside what it takes from `ci`. Anything more, such as a filter or a limit of its
+# own, would judge a test in another way than the gate does, and without the report there is no result.
+PROFILE = {
+    "inherits": "ci",
+    "status-level": "fail",
+    "failure-output": "immediate",
+    "junit": {"path": "junit.xml", "store-failure-output": False},
+}
 # A test is named as `<binary> <name>`. Each of a round is one line: the test, how long it ran and its fault.
 A, B = "lamp tests::a", "lamp::walk b"
 SHORT = "0.002"
@@ -448,11 +456,15 @@ def self_test() -> None:
         profiles = tomllib.load(file)["profile"]
     expect("the_gate_retries_no_test", profiles["ci"]["retries"], 0)
     expect("the_gate_runs_on_after_a_failure", profiles["ci"]["fail-fast"], False)
-    expect("a_repeated_test_is_judged_as_in_the_gate", profiles["repeat"]["inherits"], "ci")
     tables = [table for profile in profiles.values() for table in (profile, *profile.get("overrides", []))]
     expect("no_profile_retries_a_test", [table["retries"] for table in tables if table.get("retries")], [])
-    limits = {"fail-fast", "slow-timeout", "leak-timeout"}
-    expect("a_repeated_test_has_the_limits_of_the_gate", limits & profiles["repeat"].keys(), set())
+    for case, profile, same in (
+        ("a_repeated_test_is_judged_as_in_the_gate", profiles["repeat"], True),
+        ("a_profile_with_a_filter_of_its_own", PROFILE | {"default-filter": "test(a)"}, False),
+        ("a_profile_with_a_longer_limit_for_a_test", PROFILE | {"overrides": [{"slow-timeout": "1h"}]}, False),
+        ("a_profile_without_a_report", {key: PROFILE[key] for key in PROFILE if key != "junit"}, False),
+    ):
+        expect(case, profile == PROFILE, same)
 
     with tempfile.TemporaryDirectory() as folder:
         tree = Path(folder).resolve()
