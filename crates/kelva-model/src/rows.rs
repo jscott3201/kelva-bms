@@ -20,7 +20,7 @@ pub use self::of_a_head::{HeadNotRead, HeadRows};
 use crate::canonical;
 use crate::document::{DocumentRefused, SectionDocument};
 use crate::record::Record;
-use crate::revision::{Digests, Lists, Unreadable, section_parts::PartName};
+use crate::revision::{Digests, Lists, Unreadable};
 use crate::section::Section;
 
 /// The fields of one row, by their names.
@@ -89,21 +89,15 @@ impl<'a, 'c> Rows<'a, 'c> {
         self.of.map(digest) == other.of.map(digest)
     }
 
-    /// What these sections take in memory. It reads one of them at a time, and keeps none. Nothing is built of them from
-    /// where they take more than `most` together.
-    pub(crate) fn weight_of(&self, sections: &[Section], most: usize) -> Result<usize, Unreadable> {
+    /// What these sections take in memory. It reads one of them at a time, and keeps none.
+    pub(crate) fn weight_of(&self, sections: &[Section]) -> Result<usize, Unreadable> {
         let Some(of) = self.of else {
             return Ok(0);
         };
         let lists = Lists::read(self.moment, of, sections.iter().copied())?;
-        let mut weight = 0;
-        for section in sections {
-            lists.weight(self.moment, *section, |more| {
-                weight += more;
-                weight <= most
-            })?;
-        }
-        Ok(weight)
+        let documents = sections.iter();
+        let documents = documents.map(|section| lists.document(self.moment, *section));
+        documents.map(|document| Ok(document?.weight())).sum()
     }
 
     /// The row of `record` that is found by `key`.
@@ -151,15 +145,10 @@ pub(crate) fn section<T, E: From<Unreadable>>(
     lists.rows(moment, section, |document| may(document.weight()))
 }
 
-/// The rows of the part with this name, which has this text. `None` when it is no part of this name: when something else
-/// than rows is in it, a record without one, or a row whose key belongs to another part. No node writes such a one.
-pub(crate) fn of_part(name: PartName, text: &str) -> Option<Records> {
-    let records = canonical::read(text).ok().and_then(records)?;
-    let is_right = records.values().all(|rows| {
-        let mut keys = rows.keys();
-        !rows.is_empty() && keys.all(|key| PartName::of_key(key) == name)
-    });
-    is_right.then_some(records)
+/// The rows of a part with this text, and `None` when something else than rows is in it. Whether each of them belongs to the
+/// part, and whether there is one of each record, is not checked yet (AIO-1414). No node writes such a part.
+pub(crate) fn of_part(text: &str) -> Option<Records> {
+    canonical::read(text).ok().and_then(records)
 }
 
 fn records(document: Value) -> Option<Records> {

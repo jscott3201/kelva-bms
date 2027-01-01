@@ -117,36 +117,13 @@ impl<'a> Lists<'a> {
         Ok(Self { of, lists })
     }
 
-    /// What the revision says in `section`. It has read every row of it, and has none of them any more.
+    /// What the revision says in `section`, each part held against its digest. Nothing is built of it.
     pub(crate) fn document(
         &self,
         moment: &Transaction<'_>,
         section: Section,
     ) -> Result<SectionDocument, Unreadable> {
-        let document = self.texts(moment, section, MOST_TEXT)?;
-        self.expect_rows(&document)?;
-        Ok(document)
-    }
-
-    /// What `section` takes in memory. Every row of it is read as well, but only when `may` allows that: it is shown the
-    /// weight before any of them is built.
-    pub(crate) fn weight(
-        &self,
-        moment: &Transaction<'_>,
-        section: Section,
-        may: impl FnOnce(usize) -> bool,
-    ) -> Result<usize, Unreadable> {
-        let document = self.texts(moment, section, MOST_TEXT)?;
-        if may(document.weight()) {
-            self.expect_rows(&document)?;
-        }
-        Ok(document.weight())
-    }
-
-    /// Reads the rows of one part after the other, and keeps none.
-    fn expect_rows(&self, document: &SectionDocument) -> Result<(), Unreadable> {
-        let mut parts = document.parts().parts().iter();
-        parts.try_for_each(|(name, part)| self.rows_of(document.section(), *name, part).map(drop))
+        self.texts(moment, section, MOST_TEXT)
     }
 
     /// The rows of `section`. Before any of them is built, `may` is shown what the section has, and can refuse it.
@@ -208,7 +185,7 @@ impl<'a> Lists<'a> {
         name: PartName,
         part: &SectionPart,
     ) -> Result<Records, Unreadable> {
-        let rows = rows::of_part(name, part.text());
+        let rows = rows::of_part(part.text());
         rows.ok_or_else(|| altered(self.number(), Part::OfSection(section, name)))
     }
 

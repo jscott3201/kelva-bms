@@ -192,13 +192,6 @@ fn refused(refusal: NotPublished) -> Result<Digests, ChangeError<NotPublished>> 
     Err(ChangeError::NotStored(refusal))
 }
 
-impl Base {
-    /// The head, whatever it takes in memory.
-    pub(crate) fn read(moment: &Transaction<'_>) -> Result<Self, Unreadable> {
-        Self::read_within(moment, usize::MAX, |by| panic!("{by} bytes too many"))
-    }
-}
-
 fn head_of(writer: &mut Writer) -> Result<Option<Revision>, Unreadable> {
     writer.read(head)
 }

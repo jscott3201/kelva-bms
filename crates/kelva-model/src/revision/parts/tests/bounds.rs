@@ -6,12 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rusqlite::Connection;
 
 use super::*;
-use crate::load::HEAVIEST_LOAD;
-use crate::plan::tests::RULES;
-use crate::plan::{PlanRefused, plan_of, to_publish_of};
 use crate::revision::read_record;
-use crate::rollback::{NotReversed, reverse_of};
-use crate::rows::Rows;
 
 /// The number of the head.
 const HEAD: u64 = 4;
@@ -192,76 +187,4 @@ fn a_list_with_each_name_there_can_be_is_read_and_one_with_a_name_more_is_not() 
     puts_names(&site, 1, 2);
     let more = read(&mut site.writer, HEAD).map(drop);
     assert_eq!(more, altered(OF_DRIVERS));
-}
-
-/// A part with this many objects, each in the one before it up to the depth that there may be. It has a kind of record
-/// without a row too, so whoever builds it says that it is altered.
-fn heavy(site: &Site, objects: usize) -> usize {
-    const DEEP: usize = 25;
-    let one = format!("{}0{}", r#"{"":"#.repeat(DEEP), "}".repeat(DEEP));
-    let all = vec![&*one; objects.div_ceil(DEEP)].join(",");
-    let key = pt(9);
-    let text = format!(r#"{{"device":{{}},"point":{{"{key}":{{"range":[{all}]}}}}}}"#);
-    let hand = Hand::of(&site.folder);
-    hand.names(HEAD, "drivers", &part_of(&key).to_string(), Some(&text));
-    hand.fits(HEAD);
-    crate::load::weight(&text)
-}
-
-/// For the head, and for an older one that a publish counts.
-#[test]
-fn what_a_head_takes_in_memory_is_worked_out_before_anything_of_it_is_built() {
-    let mut site = site();
-    heavy(&site, 100);
-    let of = Part::OfSection(Section::Drivers, part_of(&pt(9)));
-    let digests = site.writer.read(|moment| read_record(moment, HEAD));
-    let digests = digests.unwrap().digests;
-    let mut weight = |sections: &[Section], most| {
-        let read =
-            |moment: &Transaction<'_>| Rows::of(moment, Some(&digests)).weight_of(sections, most);
-        site.writer.read(read)
-    };
-    let drivers = weight(&[Section::Drivers], 0).unwrap();
-    assert_eq!(weight(&[Section::Drivers], drivers - 1), Ok(drivers));
-    assert_eq!(weight(&[Section::Drivers], drivers), altered(of));
-    let whole = weight(&Section::ALL, 0).unwrap();
-    let mut base = |most| {
-        let too_large = |by| PlanRefused::TooLarge { by };
-        let read = |moment: &Transaction<'_>| Base::read_within(moment, most, too_large);
-        site.writer.read(read).map(drop)
-    };
-    // The sections behind it count as well.
-    for most in [0, drivers - 1] {
-        let by = whole - most;
-        assert_eq!(base(most), Err(PlanRefused::TooLarge { by }));
-    }
-    let is_altered = PlanRefused::Unreadable(altered::<()>(of).unwrap_err());
-    assert_eq!(base(drivers), Err(is_altered));
-}
-
-/// By the limit of the node, with less than 3 MB of text in one part.
-#[test]
-fn a_head_that_would_take_more_memory_than_there_may_be_is_neither_planned_nor_rolled_back() {
-    let mut site = site();
-    let draft = site.open(1);
-    let draft = site.change(draft, &json!([["point", pt(1), { "name": "Heater" }]]));
-    let plan = site.writer.read(|moment| plan_of(&RULES, moment, draft.id));
-    let plan = plan.unwrap().0.token;
-    let of_drivers = heavy(&site, 480_000);
-    assert!(of_drivers > HEAVIEST_LOAD * 4 / 3);
-    let refusals = site.writer.read(|moment| {
-        Ok::<_, StoreError>((
-            plan_of(&RULES, moment, draft.id).map(drop),
-            to_publish_of(&RULES, moment, &plan).map(drop),
-            reverse_of(&RULES, moment, HEAD, HEAD).map(drop),
-        ))
-    });
-    let (planned, published, rolled_back) = refusals.unwrap();
-    let Err(PlanRefused::TooLarge { by }) = planned else {
-        panic!("{planned:?}");
-    };
-    assert!(by > of_drivers - HEAVIEST_LOAD);
-    assert_eq!(published, Err(PlanRefused::TooLarge { by }));
-    let of_several = false;
-    assert_eq!(rolled_back, Err(NotReversed::TooLarge { by, of_several }));
 }

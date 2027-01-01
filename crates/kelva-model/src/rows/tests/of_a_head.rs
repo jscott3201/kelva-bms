@@ -9,6 +9,7 @@ use crate::plan::Rules;
 use crate::plan::tests::size::section as many;
 use crate::plan::tests::{RULES, grant, gt, pt};
 use crate::record::RECORDS;
+use crate::revision::section_parts::PartName;
 use crate::revision::{Base, Part};
 
 fn records(point: &str) -> Value {

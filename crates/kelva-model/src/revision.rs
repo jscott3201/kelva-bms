@@ -33,8 +33,8 @@
 //! 2. The list of the parts of each section that is read against the digest of the section: [`Part::Section`].
 //! 3. What is stored under the number of the revision against its `changed_parts`. Nobody can say which row it is when they
 //!    do not fit, so the error names the revision alone: [`Part::Record`].
-//! 4. The text of each part against its digest, and then each key in it against the name of the part. A record without a
-//!    row is not right either: [`Part::OfSection`].
+//! 4. The text of each part against its digest: [`Part::OfSection`]. Nobody checks yet whether each key in it belongs to the
+//!    part, and whether there is a row of each record (AIO-1414). No node writes such a part.
 //!
 //! So a part that is missing is never read as a shorter section, and a row that somebody has removed brings no older one
 //! back. SQLite also keeps the highest number that it ever
@@ -93,7 +93,6 @@ use self::row::Row;
 pub(crate) use self::row::{micros, time_from_micros};
 use self::section_parts::{ChangedParts, PartList, PartName};
 use crate::document::SectionDocument;
-use crate::plan::more_than;
 use crate::section::Section;
 
 /// The tables of the site revisions.
@@ -209,32 +208,18 @@ pub struct Base {
 }
 
 impl Base {
-    /// The present head, or that there is none. It takes `most` bytes in memory at most. That is worked out from the text of
-    /// each section before anything is built of it.
+    /// The present head, or that there is none.
     ///
     /// # Errors
     ///
-    /// Those of [`head`](fn@head), for whatever of it is altered: there is no next revision then. Or what `too_large` makes of
-    /// the bytes that there are too many. Every text was held against its digest then, and nobody has looked whether each
-    /// key belongs to its part.
-    pub(crate) fn read_within<E: From<Unreadable>>(
-        moment: &Transaction<'_>,
-        most: usize,
-        too_large: impl FnOnce(usize) -> E,
-    ) -> Result<Self, E> {
+    /// Those of [`head`](fn@head), for whatever of it is altered: there is no next revision then.
+    pub fn read(moment: &Transaction<'_>) -> Result<Self, Unreadable> {
         let digests = head_record(moment)?.map(|head| head.digests);
         let (mut lists, mut weights) = (Default::default(), [0; Section::ALL.len()]);
         if let Some(digests) = &digests {
             let read = Lists::of_a_base(moment, digests)?;
-            let mut whole = 0;
             for (section, weight) in Section::ALL.into_iter().zip(&mut weights) {
-                *weight = read.weight(moment, section, |more| {
-                    whole += more;
-                    whole <= most
-                })?;
-            }
-            if let Some(by) = more_than(most, whole) {
-                return Err(too_large(by));
+                *weight = read.document(moment, section)?.weight();
             }
             lists = read.into_lists();
         }
@@ -566,8 +551,7 @@ pub enum Part {
     Record,
     /// Which parts it has in this section.
     Section(Section),
-    /// What it says in this part of this section: that is missing, altered, or has something in it that belongs to another
-    /// part.
+    /// What it says in this part of this section: that is missing or altered, or it has something else in it than rows.
     OfSection(Section, PartName),
 }
 

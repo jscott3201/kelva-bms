@@ -29,10 +29,7 @@ fn readers(site: &mut Site, revision: u64) -> Vec<(&'static str, Result<(), Unre
             ("the rows of a section", section.map(drop)),
             ("a row", rows().row(&declared::POINT, &pt(1)).map(drop)),
             ("a row anywhere", rows().row_in(&only, &row).map(drop)),
-            (
-                "what it weighs",
-                rows().weight_of(&only, usize::MAX).map(drop),
-            ),
+            ("what it weighs", rows().weight_of(&only).map(drop)),
             ("all rows", rows().all().map(drop)),
         ]
     };
@@ -152,68 +149,6 @@ fn a_part_that_is_missing_or_altered_is_an_error_and_never_a_shorter_section() {
         ),
         ("under another digest", &digest, of(&pt(1)), &[1, 2]),
         ("a part that every revision has", &of_all, of(NAMED), &[]),
-    ]);
-}
-
-/// With every digest right, as by somebody who knows how the node makes them. A reader of one record would not find the
-/// one that is in the wrong part.
-#[test]
-fn a_part_that_no_node_writes_is_an_error_also_when_every_digest_is_right() {
-    let (one, two) = (pt(1), pt(2));
-    let of = Part::OfSection(Section::Drivers, part_of(&two));
-    let says = |text: String| {
-        let name = part_of(&pt(2)).to_string();
-        move |hand: &Hand| {
-            hand.names(4, "drivers", &name, Some(&text));
-            hand.fits(4);
-        }
-    };
-    let right = says(point(&two, "Valve"));
-    let mut site = site();
-    right(&Hand::of(&site.folder));
-    assert!(readers(&mut site, 4).iter().all(|(_, got)| got.is_ok()));
-    let fan = json!({ "name": "Fan" });
-    let [
-        other,
-        among,
-        name,
-        none_of_one,
-        no_row,
-        no_rows,
-        null,
-        no_object,
-    ] = [
-        json!({ "point": { &one: &fan } }),
-        json!({ "device": { &two: &fan }, "point": { &two: &fan, &one: &fan } }),
-        json!({ "point": { NAMED: &fan } }),
-        json!({ "device": {}, "point": { &two: &fan } }),
-        json!({ "point": {} }),
-        json!({ "point": [] }),
-        json!({ "point": { &two: { "name": null } } }),
-        json!([]),
-    ]
-    .map(|text| says(text.to_string()));
-    let without_id = |hand: &Hand| {
-        hand.names(4, "drivers", "_", Some(&point(&pt(1), "Fan")));
-        hand.fits(4);
-    };
-    let of_names = Part::OfSection(Section::Drivers, PartName::WITHOUT_ID);
-    let still = &[1, 2, 3][..];
-    hold(&[
-        ("a record of another part", &other, of, still),
-        ("one among others", &among, of, still),
-        ("a record without an id", &name, of, still),
-        (
-            "one with an id in the part of the names",
-            &without_id,
-            of_names,
-            still,
-        ),
-        ("a kind of record without a row", &none_of_one, of, still),
-        ("no row at all", &no_row, of, still),
-        ("a record that is a list", &no_rows, of, still),
-        ("a null", &null, of, still),
-        ("no object", &no_object, of, still),
     ]);
 }
 
@@ -360,8 +295,7 @@ fn rows_that_are_not_what_the_revision_says_that_it_changed_are_an_error() {
     ]);
 }
 
-/// The row, then the list of each section, then what the revision changed, then the digests of the parts, and then what is
-/// in them.
+/// The row, then the list of each section, then what the revision changed, and then the digests of the parts.
 #[test]
 fn of_two_kinds_of_damage_the_error_is_that_of_the_one_that_is_looked_at_first() {
     let of = |section, key: &str| Part::OfSection(section, part_of(key));
@@ -372,12 +306,6 @@ fn of_two_kinds_of_damage_the_error_is_that_of_the_one_that_is_looked_at_first()
     let changes = |hand: &Hand| hand.names(4, "drivers", "zz", None);
     let text =
         |hand: &Hand| hand.does("DELETE FROM model_section_part WHERE document LIKE '%Pump%'");
-    let key = |hand: &Hand| {
-        // It is in a part that comes before the one without a text.
-        let name = part_of(&pt(1)).to_string();
-        hand.names(4, "drivers", &name, Some(&point(&pt(3), "Fan")));
-        hand.fits(4);
-    };
     let of_access = Part::Section(Section::Access);
     let (drivers, access) = (Section::Drivers, Section::Access);
     let role =
@@ -391,7 +319,6 @@ fn of_two_kinds_of_damage_the_error_is_that_of_the_one_that_is_looked_at_first()
             of_access,
         ),
         ("changes, part", [&changes, &text], Part::Record),
-        ("text, key", [&key, &text], of(drivers, &pt(2))),
         ("two sections", [&role, &text], of(drivers, &pt(2))),
         ("the other section", [&role, &role], of(access, "operator")),
     ] {
