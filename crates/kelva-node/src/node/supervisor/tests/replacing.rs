@@ -124,14 +124,37 @@ pub async fn the_rule_goes_on(monitor: &Monitor, building: &Building) {
     assert!(!does_not_run, "{answer:?}");
 }
 
-/// Commands the fan every ten seconds, for fifteen seconds each time.
+/// Commands the fan every ten seconds, for fifteen seconds each time. The store can be too busy for a claim. Then the node is
+/// right to refuse it and to say: ask again with the same key. This does so a second later, as a client does. Such a refusal
+/// has one of two codes. Whatever else says the same, a defect of the node for one, fails the test.
 pub async fn renew(api: Api, building: &Building) {
-    loop {
-        let is_on = json!({"kind": "boolean", "boolean": true});
-        let ends = json!({"after_ms": 15_000});
+    /// A claim has five seconds left when it is renewed. After those the same request makes a new claim, and renews none. So
+    /// a renewal that is refused this often, a second apart, is lost.
+    const TOO_OFTEN: u32 = 4;
+    let body = json!({
+        "value": {"kind": "boolean", "boolean": true}, "level": "operator", "by": "Ada", "reason": "Filter change",
+        "ends": {"after_ms": 15_000},
+    });
+    let mut before = Json::Null;
+    for renewal in 0_u32.. {
+        let key = format!("renewal-{renewal}");
         let under_way = building.commands.lock().await;
-        let (status, claim) = api.command_that_ends(fan(), is_on, ends).await;
-        assert_eq!(status, 200, "{claim}");
+        let mut refused = 0;
+        let claim = loop {
+            let answer = api.command_with_key(&key, fan(), &body).await;
+            let (status, answer) = answer.unwrap();
+            let code = &answer["code"];
+            let is_busy = code == "storage_failed" || code == "storage_not_known";
+            if !is_busy || answer["ask_again_with"] != "same_key" {
+                assert_eq!(status, 200, "{answer}");
+                break answer;
+            }
+            refused += 1;
+            assert!(refused < TOO_OFTEN, "the renewal is lost: {answer}");
+            sleep(SECOND).await;
+        };
+        assert_ne!(claim["id"], before, "a new key got an earlier claim");
+        before = claim["id"].clone();
         assert_eq!(building.slot(FAN).await, Some(ON));
         drop(under_way);
         sleep(10 * SECOND).await;
@@ -181,6 +204,19 @@ async fn a_loader_that_panics_is_replaced_three_times_and_parked_after_that_whil
     assert!(!building.exits.has_one());
     is_in_order(&running.node.stop().await);
     assert_eq!(building.slot(FAN).await, None);
+    let claims = building.ledger();
+    let is_renewed = claims.iter().any(|claim| claim == "over - - replaced");
+    assert!(is_renewed, "{claims:?}");
+    // None ran out before the next one was made.
+    let taken: Vec<_> = claims
+        .iter()
+        .filter(|claim| *claim != "refused - - -")
+        .collect();
+    let mut but_the_last = taken.iter().rev().skip(1);
+    assert!(
+        but_the_last.all(|claim| *claim == "over - - replaced"),
+        "{claims:?}"
+    );
     // The clock goes on so fast that some of the starts have an entry of their own.
     let mut causes = causes(&building);
     causes.retain(|cause| !["started", "back_off_over"].map(Json::from).contains(cause));
@@ -314,20 +350,30 @@ async fn a_state_writer_that_fails_is_replaced_and_the_next_one_stores_at_the_st
 }
 
 /// It has no generation, so it goes to the store now and then to ask for one, and somebody has the lock. Each comes back when it
-/// was given up, and the next one hangs there as well: five times in less than ten minutes. Without that a single one parks it.
+/// was given up, and the next one hangs there as well: five times in less than ten minutes. The restarts after that count for
+/// nothing, and the one after the panic before them counts. So two more make three, and the failure after those parks it.
 #[tokio::test(start_paused = true)]
 async fn a_state_writer_that_hangs_at_the_store_again_and_again_is_not_parked_and_one_that_hangs_elsewhere_is()
  {
     const PART: Part = Part::StateWriter;
     let (building, running, looker) = a_node().await;
     let now = || building.clock.clock().now().monotonic();
+    // Its clock goes on only until the next start is due. So it makes no difference how long the start waits for the store.
     let runs_again = || {
         let mut looks = 0;
-        while looker.service(PART).0 != ChildState::Running {
-            assert!(looks < 100_000, "it is never started");
+        while looker.service(PART).0 == ChildState::BackingOff {
+            assert!(looks <= 600, "its longest wait is a minute");
             looks += 1;
             assert!(looker.look_after(SECOND / 10, &building.clock, &building.exits));
         }
+        wait_until("it runs again", || {
+            looker.look_now();
+            looker.service(PART).0 == ChildState::Running
+        });
+    };
+    let has_ended = || {
+        looker.look_now();
+        looker.service(PART).1 == 0
     };
     let other = rusqlite::Connection::open(building.store()).unwrap();
     let no_more =
@@ -349,17 +395,26 @@ async fn a_state_writer_that_hangs_at_the_store_again_and_again_is_not_parked_an
         looker.gives_up(PART, &building);
         assert_eq!(looker.service(PART), (ChildState::BackingOff, 1), "{hang}");
         other.execute_batch("ROLLBACK").unwrap();
-        wait_until("it has ended", || {
-            looker.look_now();
-            looker.service(PART).1 == 0
-        });
+        wait_until("it has ended", has_ended);
         runs_again();
     }
+    for then in [
+        ChildState::BackingOff,
+        ChildState::BackingOff,
+        ChildState::Parked,
+    ] {
+        let hangs = looker.put_in(PART, Fault::Block);
+        wait_until("it hangs", || hangs.is_taken());
+        looker.gives_up(PART, &building);
+        assert_eq!(looker.service(PART), (then, 1));
+        drop(hangs);
+        wait_until("it has ended", has_ended);
+        if then == ChildState::BackingOff {
+            runs_again();
+        }
+    }
+    // Else the restart after the panic would not have counted any more.
     assert!(now().checked_duration_since(began).unwrap() < 600 * SECOND);
-    looker.change(PART, |spec| {
-        spec.restart_limit.as_mut().unwrap().restarts = 0
-    });
-    drop(looker.hangs(PART, &building, ChildState::Parked).await);
     is_in_order(&running.node.stop().await);
     let parked = changes(&building)
         .into_iter()
