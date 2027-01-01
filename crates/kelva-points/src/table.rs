@@ -133,6 +133,8 @@
 //! - A [`Reading`] never changes. Whoever is about to command equipment reads again.
 
 pub(crate) mod footprint;
+mod locks;
+mod turn;
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -147,6 +149,8 @@ use kelva_base::id::PointId;
 use crate::point::{Accepts, Point};
 use crate::sample::{Arrival, BadCause, Observation, ReceiveStamp, Value};
 use crate::text::FieldText;
+
+use self::turn::{Turn, Turns};
 
 /// The one way into the table. Every value of every point goes through here, whatever its source.
 ///
@@ -163,9 +167,7 @@ pub struct LatestValues(Arc<Table>);
 struct Table {
     clock: Clock,
     start: u64,
-    /// The sequence number given last. A writer holds it through its whole change; a reader never
-    /// takes it.
-    sequence: Mutex<u64>,
+    turns: Turns,
     /// The points do not change after the table is made, so finding one takes no lock.
     slots: BTreeMap<PointId, Slot>,
 }
@@ -282,7 +284,7 @@ impl Intake {
         Ok(Self(Arc::new(Table {
             clock,
             start,
-            sequence: Mutex::new(0),
+            turns: Turns::default(),
             slots,
         })))
     }
@@ -309,7 +311,7 @@ impl Intake {
     /// from after now changes nothing, also when it is refused because the point is disabled.
     pub fn take(&self, point: PointId, observation: Observation) -> Result<(), NotTaken> {
         let slot = self.0.slot(point)?;
-        let mut sequence = self.0.writing();
+        let mut turn = self.0.writing();
         let entry = slot.latest();
         let received = observation.arrived.monotonic();
         let in_time = self.0.in_time(entry.as_of, point, received);
@@ -337,12 +339,11 @@ impl Intake {
                     .last_good()
                     .map(|(value, received)| (value.clone(), received)),
             });
-        *sequence += 1;
         let arrival = Arrival {
             stamp: ReceiveStamp {
                 time: observation.arrived.civil(),
                 start: self.0.start,
-                sequence: *sequence,
+                sequence: turn.next_number(),
             },
             received,
             via: observation.via,
@@ -472,10 +473,8 @@ impl Table {
     }
 
     /// Waits for this writer's turn.
-    fn writing(&self) -> MutexGuard<'_, u64> {
-        // A writer that panicked swapped nothing in, so every entry is whole. At worst it used up a
-        // sequence number.
-        self.sequence.lock().unwrap_or_else(PoisonError::into_inner)
+    fn writing(&self) -> MutexGuard<'_, Turn> {
+        self.turns.wait()
     }
 
     /// Whether something found at `at` may follow an entry whose bound for it is `bound`: the entry's
