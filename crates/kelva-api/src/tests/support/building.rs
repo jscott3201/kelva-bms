@@ -22,6 +22,7 @@ use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{ClaimId, DeviceId, NetworkId, PointId};
 use kelva_base::store::Store;
+use kelva_base::store::faults::Closing;
 use kelva_base::supervision::{Fence, Heartbeat};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, Point as Simulated, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits as DriverLimits, NetworkSettings, start_on};
@@ -249,6 +250,7 @@ impl Building {
             path: path.abort_handle(),
             is_hanging,
             driver: Some(task),
+            store: store.closing(),
         }
     }
 
@@ -366,6 +368,7 @@ pub struct Node {
     path: AbortHandle,
     is_hanging: Arc<AtomicBool>,
     driver: Option<DriverTask>,
+    store: Closing,
 }
 
 impl Node {
@@ -423,13 +426,18 @@ impl Node {
         tokio::spawn(async move { drop(answer.await) })
     }
 
-    /// Takes the power from the node.
+    /// Takes the power from the node, and waits until nothing of it has the store open any more. A test that has a handle of
+    /// its own on the node lets go of it before.
     pub async fn crash(mut self) {
         self.path.abort();
         if let Some(driver) = self.driver.take() {
             driver.stop().await;
         }
-        // What the disk is at ends by itself.
+        // What brings news to the streams goes on without an API until somebody ends it.
+        self.api.kill_the_desk();
+        let store = self.store.clone();
+        drop(self);
+        store.wait().await;
         sleep(STEP).await;
     }
 

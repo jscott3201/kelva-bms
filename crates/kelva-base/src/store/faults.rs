@@ -4,13 +4,23 @@
 //! do by itself on a busy machine.
 //!
 //! A core part has none in its changes: nothing here holds up a [`Writer`](super::Writer) that changes something.
+//!
+//! A test that takes the power from a node waits with [`Closing`] until that node has let go of its store.
 
 use std::cell::Cell;
 use std::fmt;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::thread;
 use std::time::Duration;
 
-use super::Store;
+use tokio::task::yield_now;
+
+use super::wait::Wait;
+use super::{Shared, Store};
+
+/// How long a store may take to close. It is more than the three seconds after which one that closes lets a checkpoint go on
+/// by itself.
+const CLOSES_WITHIN: Duration = Duration::from_secs(10);
 
 /// A place in each change of a [service](super::ServiceWriter), one in its start and one in its look for the files, on the
 /// thread of that service, and one in every reading.
@@ -87,5 +97,53 @@ impl Store {
 
     pub(super) fn faults(&self) -> Arc<Faults> {
         Arc::clone(&self.0.faults)
+    }
+    /// What tells when this store is closed. Take it before the node is dropped that has the store.
+    #[must_use]
+    pub fn closing(&self) -> Closing {
+        Closing {
+            store: Arc::downgrade(&self.0),
+            is_open: Arc::downgrade(&self.0.is_open),
+        }
+    }
+}
+
+/// Tells when a store is closed: when every writer, the store's own connection and the thread of the
+/// [checkpoint](super::Checkpoints) have let go of it. Nothing of the node that had it can change a file of the store after
+/// that, and the next node opens one of its own. This does not keep it open.
+///
+/// A connection that [only reads](super::open_to_read) is not counted. It changes no file, also not when it closes.
+#[derive(Clone, Debug)]
+pub struct Closing {
+    store: Weak<Shared>,
+    is_open: Weak<()>,
+}
+
+impl Closing {
+    /// Waits until the store is closed, for ten seconds of real time at most.
+    ///
+    /// The other tasks of the runtime go on meanwhile, because one that was cut off lets go of what it has only when its
+    /// runtime comes to it. A paused clock of Tokio stands still.
+    ///
+    /// # Panics
+    ///
+    /// When the store is still open then. Something of the node goes on, or the test itself has a handle of the store.
+    pub async fn wait(&self) {
+        self.wait_for(CLOSES_WITHIN).await;
+    }
+
+    pub(super) async fn wait_for(&self, limit: Duration) {
+        let wait = Wait::of(limit);
+        while self.is_open.strong_count() > 0 {
+            let holders = self.store.strong_count();
+            assert!(
+                !wait.left().is_zero(),
+                "the store is still open after {limit:?}, and {holders} handles or writers have it. With none of them it \
+                 is the store's own connection or the thread of the checkpoint."
+            );
+            // A thread of the node needs the time, and a task of it the runtime.
+            thread::sleep(Duration::from_millis(1));
+            yield_now().await;
+        }
     }
 }

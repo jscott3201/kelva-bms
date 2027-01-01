@@ -17,10 +17,14 @@ const FAN: Simulated = Simulated::SupplyFanCommand;
 const SETPOINT: Simulated = Simulated::SupplyAirTemperatureSetpoint;
 
 impl Running {
-    /// Takes the power from the node.
+    /// Takes the power from the node, and waits until nothing of it has the store open any more. A test that has a handle of
+    /// its own on a part of this node lets go of it before.
     pub async fn crash(self) {
+        // A node that has stopped has none, and no power can be taken from it.
+        let store = self.node.parts.store.as_ref().unwrap().closing();
         drop(self.node);
-        // What the disk is at ends by itself.
+        store.wait().await;
+        // Every task that was cut off is gone after this, and so nothing of the node sends.
         sleep(SECOND).await;
     }
 

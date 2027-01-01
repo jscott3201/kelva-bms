@@ -200,6 +200,7 @@ async fn a_rule_goes_on_with_a_new_address_or_name_and_starts_fresh_when_a_point
         assert_eq!(ask(&building, SAID), said(ran_for), "{what}");
         let became = ["other_instance", "restored 5"][usize::from(is_the_same)];
         assert_eq!(ask(&building, BECAME), [became, became], "{what}");
+        drop(store);
         node.crash().await;
     }
 }
@@ -291,6 +292,7 @@ async fn what_an_untrusted_clock_says_at_the_start_rules_no_state_out() {
     })
     .await;
     assert_eq!(ask(&building, SAID), said);
+    drop(looker);
     node.crash().await;
 }
 
