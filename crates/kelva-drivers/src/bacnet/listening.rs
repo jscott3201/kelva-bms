@@ -1,5 +1,4 @@
-//! The link under the stack's client, with a sign of when it hears nothing any more, and a gate for what
-//! goes out.
+//! The link under the stack's client, with a gate for what goes out.
 
 use std::net::SocketAddrV4;
 use std::sync::Arc;
@@ -13,51 +12,24 @@ use bacnet_transport::port::{
 use bacnet_types::data_link::DataLink;
 use bacnet_types::error::Error;
 use bacnet_types::sc_port::ScPortStatus;
-use tokio::sync::{Notify, mpsc, watch};
-use tokio::task::AbortHandle;
+use tokio::sync::{mpsc, watch};
 
 use super::gate::{Frame, Gate};
 
-/// Frames that wait between the transport and the client, as many as the transports queue.
-const QUEUE_FRAMES: usize = 256;
-
-/// A transport that tells when its receive side has ended.
+/// A transport whose way out is behind the [`Gate`], so that nothing goes out that could change a device
+/// unless an order has opened it.
 ///
-/// The stack's UDP port stops to receive when a read from its socket fails, and goes on to send. The
-/// client says nothing of it: every request from then on looks like one that a device left
-/// unanswered. The one sign is the end of the channel that carries the received frames, so the frames
-/// pass through here.
-///
-/// What the client sends passes the [`Gate`], so that nothing goes out that could change a device unless an
-/// order has opened it. Nothing else is changed: every other method answers for the transport itself.
+/// Nothing else is changed: every other method answers for the transport itself. One that the stack adds
+/// with an answer of its own has to be passed on here too, and no compiler error tells of one that is not.
 pub(super) struct Listening<T> {
     transport: T,
     gate: Arc<Gate>,
-    ended: Arc<Notify>,
-    relay: Option<AbortHandle>,
 }
 
 impl<T> Listening<T> {
-    /// Wraps `transport`, which has not started. The second value is notified once when nothing
-    /// more can come through: the transport ended its side, or the client dropped its own.
-    pub(super) fn new(transport: T, gate: Arc<Gate>) -> (Self, Arc<Notify>) {
-        let ended = Arc::new(Notify::new());
-        let listening = Self {
-            transport,
-            gate,
-            ended: Arc::clone(&ended),
-            relay: None,
-        };
-        (listening, ended)
-    }
-}
-
-/// Tells of the end, however the task that holds it ends.
-struct End(Arc<Notify>);
-
-impl Drop for End {
-    fn drop(&mut self) {
-        self.0.notify_one();
+    /// Wraps `transport`, which has not started.
+    pub(super) const fn new(transport: T, gate: Arc<Gate>) -> Self {
+        Self { transport, gate }
     }
 }
 
@@ -70,43 +42,21 @@ impl<T: TransportPort> Listening<T> {
     }
 }
 
-/// Passes frames on until either side ends.
-async fn relay(
-    mut from_transport: mpsc::Receiver<ReceivedNpdu>,
-    to_client: mpsc::Sender<ReceivedNpdu>,
-    _end: End,
-) {
-    loop {
-        let frame = tokio::select! {
-            biased;
-            () = to_client.closed() => return,
-            frame = from_transport.recv() => frame,
-        };
-        let Some(frame) = frame else { return };
-        if to_client.send(frame).await.is_err() {
-            return;
-        }
-    }
-}
-
 impl<T: TransportPort> TransportPort for Listening<T> {
     async fn start(&mut self) -> Result<mpsc::Receiver<ReceivedNpdu>, Error> {
-        let from_transport = self.transport.start().await?;
-        let (to_client, from_link) = mpsc::channel(QUEUE_FRAMES);
-        let end = End(Arc::clone(&self.ended));
-        let task = tokio::spawn(relay(from_transport, to_client, end));
-        self.relay = Some(task.abort_handle());
-        Ok(from_link)
+        self.transport.start().await
     }
 
     async fn stop(&self) -> Result<(), Error> {
-        self.relay.iter().for_each(AbortHandle::abort);
         self.transport.stop().await
     }
 
     fn abort(&self) {
-        self.relay.iter().for_each(AbortHandle::abort);
         self.transport.abort();
+    }
+
+    fn closed_on_purpose(&self) -> bool {
+        self.transport.closed_on_purpose()
     }
 
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {

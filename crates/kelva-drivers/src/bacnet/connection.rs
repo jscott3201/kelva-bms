@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use bacnet_client::client::{BACnetClient, ClientConfig, RequestSettings};
+use bacnet_client::client::{BACnetClient, ClientConfig, ReceiveEnd, RequestSettings};
 use bacnet_ops::limits::RequestLimits;
 use bacnet_ops::{Client, Device, OpsError, PropertyError, PropertyRef, Reading};
 use bacnet_transport::port::TransportPort;
@@ -13,7 +13,6 @@ use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::error::{Error, RemoteError};
 use bacnet_types::primitives::ObjectIdentifier;
 use kelva_base::clock::{Clock, Moment};
-use tokio::sync::Notify;
 use tokio::time::timeout;
 
 use super::board::{Board, Call, Mark, Place, Target};
@@ -66,8 +65,6 @@ pub(super) struct Connection<T: TransportPort + 'static> {
     identity: ObjectIdentifier,
     /// A question for a few properties at once took several requests, whatever the reason.
     takes_several: AtomicBool,
-    /// Notified when the link hears nothing any more.
-    ended: Arc<Notify>,
 }
 
 /// Notes whether one question took several requests. It does so when it is dropped, because a question that
@@ -158,7 +155,7 @@ impl<T: TransportPort + 'static> Connection<T> {
             ..ClientConfig::default()
         };
         let gate = Arc::new(Gate::default());
-        let (transport, ended) = Listening::new(transport, Arc::clone(&gate));
+        let transport = Listening::new(transport, Arc::clone(&gate));
         let client = BACnetClient::start(config, transport).await?;
         let identity = settings.identity;
         let instance = identity.instance_number();
@@ -171,18 +168,12 @@ impl<T: TransportPort + 'static> Connection<T> {
             gate,
             identity,
             takes_several: AtomicBool::new(false),
-            ended,
         })
     }
 
     pub(super) async fn close(&self) {
         // A link that does not close in time, or not cleanly, is dropped all the same.
         let _ = timeout(CLOSING, self.client.low_level().stop()).await;
-    }
-
-    /// Waits until the link hears nothing any more, which it does not tell whoever sends.
-    pub(super) async fn went_deaf(&self) {
-        self.ended.notified().await;
     }
 
     /// Why a call failed.
@@ -538,6 +529,23 @@ const fn is_unsendable(error: &OpsError) -> bool {
     )
 }
 
+/// What the failure of the network says when the receive side of its link has ended.
+///
+/// Whatever the reason is, it is a failure while the driver collects, because the driver has not closed the link
+/// then. That holds for an end that somebody asked for too: a link that fails and is stopped a moment later can
+/// read so.
+pub(super) fn no_longer_receives(end: ReceiveEnd) -> String {
+    let reason = match end {
+        ReceiveEnd::Stopped => "the client was stopped",
+        ReceiveEnd::NodeStopped => "the node of the client was stopped",
+        ReceiveEnd::LinkStopped => "its transport was closed on purpose",
+        ReceiveEnd::LinkClosed => "its transport stopped receiving by itself",
+        ReceiveEnd::TaskEnded => "the task that takes what it receives has ended",
+        _ => "the reason is not known here",
+    };
+    format!("the link no longer receives: {reason}")
+}
+
 /// An error's text on one line and of a bounded length.
 pub(super) fn own_text(error: &dyn std::fmt::Display) -> String {
     let text = error.to_string();
@@ -563,6 +571,22 @@ mod tests {
                 Why::Link,
             ),
             (
+                OpsError::Client(Error::ReceiveEnded { sent: true }),
+                Why::Link,
+            ),
+            (
+                OpsError::Client(Error::ReceiveEnded { sent: false }),
+                Why::Link,
+            ),
+            (
+                OpsError::Client(Error::RequestCutOff { sent: true }),
+                Why::Link,
+            ),
+            (
+                OpsError::Client(Error::RequestCutOff { sent: false }),
+                Why::Link,
+            ),
+            (
                 OpsError::Client(Error::InvalidConfig(Refusal::new("takes 0 octets"))),
                 Why::Unreadable,
             ),
@@ -572,6 +596,33 @@ mod tests {
             ),
         ] {
             assert_eq!(Why::of(&error), why, "{error:?}");
+        }
+    }
+
+    #[test]
+    fn a_link_that_hears_nothing_any_more_says_why() {
+        for (end, reason) in [
+            (ReceiveEnd::Stopped, "the client was stopped"),
+            (
+                ReceiveEnd::NodeStopped,
+                "the node of the client was stopped",
+            ),
+            (
+                ReceiveEnd::LinkStopped,
+                "its transport was closed on purpose",
+            ),
+            (
+                ReceiveEnd::LinkClosed,
+                "its transport stopped receiving by itself",
+            ),
+            (
+                ReceiveEnd::TaskEnded,
+                "the task that takes what it receives has ended",
+            ),
+        ] {
+            let text = format!("the link no longer receives: {reason}");
+            assert_eq!(no_longer_receives(end), text);
+            assert_eq!(own_text(&text), text, "it is not cut");
         }
     }
 

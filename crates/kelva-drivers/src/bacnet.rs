@@ -100,7 +100,11 @@
 //!
 //! When the link fails or the driver has a defect, the task ends, every point is down, and the task
 //! starts again after a wait that doubles from one second to a minute. The watched points and their
-//! streams stay. A link that hears nothing any more has failed, also when it can still send.
+//! streams stay. A link that hears nothing any more has failed, also when it can still send. The stack says
+//! that at once, and why, and the text of the failure names the reason. Whatever it is, it is a failure while
+//! the driver reads, because the driver closes a link only when it has ended its reads. What waits for an
+//! answer then fails too, and that is no miss of the device. A write that had gone out may have been carried
+//! out.
 //!
 //! A link may be deaf without a sign of it. So while the device is silent, the driver also closes the
 //! link after a probe and opens it again, at most once in each [`Limits::longest_probe_wait`]. That is
@@ -135,11 +139,10 @@
 //! # Why it polls in a loop of its own
 //!
 //! The stack has a watch hub that batches, subscribes and backs off by itself. The hub sends its own
-//! requests, and nothing tells the caller of each one and what came of it, so neither a cause nor an
-//! exchange record could be given for them. This driver therefore reads with the device handle, and
-//! writes one record for each call of it ([`Covers::Call`]), with the number of requests that the
-//! call made. It returns to the hub in v0.3, once the stack reports every request, those of the hub
-//! too.
+//! requests. The stack can report each of them, and what it was for, but the driver does not take those
+//! reports yet, so neither a cause nor an exchange record could be given for them. This driver therefore
+//! reads with the device handle, and writes one record for each call of it ([`Covers::Call`]), with the
+//! number of requests that the call made. It returns to the hub in v0.3.
 //!
 //! [`Covers::Call`]: crate::contract::Covers::Call
 //!
