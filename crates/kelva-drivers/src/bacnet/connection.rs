@@ -1,6 +1,8 @@
 //! One open link to the network, and the calls over it that read the device.
 
+use std::future::ready;
 use std::io;
+use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -277,6 +279,37 @@ impl<T: TransportPort + 'static> Connection<T> {
         Ok(Dated { readings, asked })
     }
 
+    /// Runs `part` of `call`, and ends it when the link hears nothing any more.
+    ///
+    /// The stack fails what it has sent then. But what waits for the pace of the network, or for another request to
+    /// the device, goes on to wait, and would hear of it only after that. And the stack notes the end first and fails
+    /// the requests after it, so that the driver can see the one before the other. So every part that waits for
+    /// the device is run here. What it had brought when the link ended counts.
+    ///
+    /// # Errors
+    ///
+    /// Those of `part`, and [`Error::ReceiveEnded`] when it was ended here. That says that a request had gone out,
+    /// because one may have: nobody knows it here.
+    pub(super) fn charge<'a, V: 'a>(
+        &'a self,
+        call: &'a Call<'_>,
+        part: impl Future<Output = Result<V, OpsError>> + 'a,
+    ) -> impl Future<Output = Result<V, OpsError>> + 'a {
+        // The stack's futures are large, and each layer that holds one has it twice. So it has a place of its own.
+        let part = Box::pin(part);
+        async move {
+            let mut part = pin!(call.charge(part));
+            tokio::select! {
+                biased;
+                done = &mut part => done,
+                _ = self.client.receive_ended() => {
+                    let cut_off = Error::ReceiveEnded { sent: true };
+                    by_now(part).await.unwrap_or(Err(OpsError::Client(cut_off)))
+                }
+            }
+        }
+    }
+
     /// Reads one property in one request of its own. What the device says instead of the value is in the
     /// reading.
     ///
@@ -288,7 +321,7 @@ impl<T: TransportPort + 'static> Connection<T> {
         call: &Call<'_>,
         wanted: PropertyRef,
     ) -> Result<Reading, (Why, String)> {
-        let value = match call.charge(self.device.read(wanted)).await {
+        let value = match self.charge(call, self.device.read(wanted)).await {
             Ok(value) => Ok(value),
             Err(error) => match error.remote() {
                 Some(refused) => Err(PropertyError::Remote(refused)),
@@ -309,7 +342,7 @@ impl<T: TransportPort + 'static> Connection<T> {
         wanted: Vec<PropertyRef>,
     ) -> Result<Vec<Reading>, (Why, String)> {
         // What was read before the device fell silent is not kept: the next read is whole.
-        let error = match call.charge(self.device.read_many(wanted)).await {
+        let error = match self.charge(call, self.device.read_many(wanted)).await {
             Ok(read) => match read.stopped {
                 None => return Ok(read.readings),
                 Some(error) => error,
@@ -407,6 +440,15 @@ impl<T: TransportPort + 'static> Connection<T> {
             ended,
             samples,
         })
+    }
+}
+
+/// What `part` gives if it can end now. It is not waited for.
+pub(super) async fn by_now<F: Future>(part: F) -> Option<F::Output> {
+    tokio::select! {
+        biased;
+        done = part => Some(done),
+        () = ready(()) => None,
     }
 }
 

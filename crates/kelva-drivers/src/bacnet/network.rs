@@ -8,7 +8,7 @@ use std::any::Any;
 use std::future::pending;
 use std::mem;
 use std::ops::ControlFlow;
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -21,7 +21,9 @@ use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::board::{AllTurns, Blame, Board, InLine, Round, Target, Verdict, Wants, Which};
-use super::connection::{Answer, Connection, Failed, OPENING, Why, no_longer_receives, own_text};
+use super::connection::{
+    Answer, Connection, Failed, OPENING, Why, by_now, no_longer_receives, own_text,
+};
 use super::settings::Limits;
 use crate::contract::{Cause, Failure, FailureKind, Operation};
 
@@ -268,11 +270,16 @@ where
             reason = "how long the link has been open, on Tokio's clock"
         )]
         let opened = Instant::now();
-        let end = tokio::select! {
-            biased;
-            // First, so that a call under way ends by itself and its record says that the link failed.
-            end = collect(board, &connection, &mut plan, opened) => end,
-            end = connection.client.receive_ended() => return no_longer_receives(end),
+        let end = {
+            let mut reads = pin!(collect(board, &connection, &mut plan, opened));
+            tokio::select! {
+                biased;
+                end = &mut reads => end,
+                end = connection.client.receive_ended() => {
+                    // A call under way sees the end too, and its record says that the link failed.
+                    by_now(reads).await.unwrap_or_else(|| Err(LinkFailed(no_longer_receives(end))))
+                }
+            }
         };
         quiet = match end {
             Ok(quiet) => Some(quiet),

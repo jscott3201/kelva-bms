@@ -487,7 +487,7 @@ impl<T: TransportPort + 'static> Reader<T> {
         let asked_for = batch;
         let batch = objects[..batch].iter().copied();
         let call = board.begin(Some(board.settings.device), cause, Operation::Inventory);
-        let read = call.charge(device.point_records(batch, &options));
+        let read = connection.charge(&call, device.point_records(batch, &options));
         let until = self.one_call(deadline);
         let read = match in_time(until, read).await {
             Ok(read) => read,

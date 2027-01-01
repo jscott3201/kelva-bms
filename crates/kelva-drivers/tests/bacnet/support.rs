@@ -173,6 +173,8 @@ pub struct Closing {
     pub takes: Mutex<Duration>,
     /// How often it began.
     pub begun: AtomicU32,
+    /// While it is set, the stack's client panics when it asks the port whether somebody closed it.
+    pub panics_when_asked: AtomicBool,
 }
 
 /// A driver on an in-memory link, with the parts a test steers.
@@ -185,8 +187,7 @@ pub struct Bench {
     pub task: DriverTask,
     /// Where a look sees whether the task of the network goes on.
     pub pulse: Pulse,
-    /// While it is set, the driver panics when it sends, and the stack's client when it asks the port why
-    /// nothing more comes in.
+    /// While it is set, the driver panics when it sends.
     pub defect: Arc<AtomicBool>,
     /// Set once the driver has closed its port and waited for it.
     pub closed: Arc<AtomicBool>,
@@ -422,7 +423,8 @@ impl TransportPort for Trapped {
     }
 
     fn closed_on_purpose(&self) -> bool {
-        self.check();
+        let panics = self.closing.panics_when_asked.load(Ordering::Relaxed);
+        assert!(!panics, "a defect of the port");
         self.port.closed_on_purpose()
     }
 
