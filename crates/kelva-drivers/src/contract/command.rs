@@ -292,7 +292,8 @@ pub enum WriteAnswer {
     Accepted,
     /// It refused.
     Refused(ProtocolError),
-    /// It said nothing, or nothing that can be read. The request may have been carried out.
+    /// It said nothing, or nothing that can be read, or the link ended before the driver took in what it said. The
+    /// request may have been carried out.
     Nothing,
 }
 
