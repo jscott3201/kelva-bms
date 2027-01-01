@@ -29,6 +29,7 @@
 //! - Nothing above the bounds: [`MAX_BYTES`], [`MAX_DEPTH`] and [`MAX_VALUES`].
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
@@ -77,6 +78,25 @@ pub(crate) fn write_row(
 ) -> Result<String, Refused> {
     let mut writer = Writer::up_to(most);
     match writer.object(fields, MAX_DEPTH.saturating_sub(depth)) {
+        Ok(()) => Ok(writer.text),
+        Err(reason) => Err(Refused { reason, at: None }),
+    }
+}
+
+/// Some rows of a document, by the name of their record and then by what each is found by. They stay where they are.
+pub(crate) type SomeRows<'a> = BTreeMap<&'a str, BTreeMap<&'a str, &'a Value>>;
+
+/// The canonical text of the document that has these rows and no other: what [`write()`] gives for it, with the same bounds
+/// and without a copy of a row.
+pub(crate) fn write_rows(records: SomeRows<'_>) -> Result<String, Refused> {
+    let mut writer = Writer::up_to(MAX_BYTES);
+    // The document itself is a value, and so is each record.
+    writer.values = 1;
+    let record = |writer: &mut Writer, rows: BTreeMap<&str, &Value>, depth| {
+        writer.values = one_more(writer.values)?;
+        writer.members(rows.into_iter().collect(), depth, Writer::value)
+    };
+    match writer.members(records.into_iter().collect(), 0, record) {
         Ok(()) => Ok(writer.text),
         Err(reason) => Err(Refused { reason, at: None }),
     }
@@ -158,17 +178,28 @@ impl Writer {
 
     /// Writes an object with these members, which stands in `depth` lists and objects.
     fn object(&mut self, members: &Map<String, Value>, depth: usize) -> Result<(), Reason> {
-        let depth = deeper(depth)?;
-        // The map has them in this order only while no crate of the build turns on a feature of
+        // The map has them in the right order only while no crate of the build turns on a feature of
         // serde_json that keeps the order of insertion.
-        let mut members: Vec<_> = members.iter().collect();
+        let members = members.iter().map(|(key, value)| (key.as_str(), value));
+        self.members(members.collect(), depth, Self::value)
+    }
+
+    /// Like [`object`](Self::object), with members in any order and no key twice. `write` writes what one of them has, and is
+    /// told in how many lists and objects that stands.
+    fn members<T>(
+        &mut self,
+        mut members: Vec<(&str, T)>,
+        depth: usize,
+        write: impl Fn(&mut Self, T, usize) -> Result<(), Reason>,
+    ) -> Result<(), Reason> {
+        let depth = deeper(depth)?;
         members.sort_by(|(one, _), (other, _)| one.encode_utf16().cmp(other.encode_utf16()));
         self.text.push('{');
         for (at, (key, value)) in members.into_iter().enumerate() {
             self.comma(at);
             self.string(key)?;
             self.text.push(':');
-            self.value(value, depth)?;
+            write(self, value, depth)?;
         }
         self.text.push('}');
         self.has_room(0)

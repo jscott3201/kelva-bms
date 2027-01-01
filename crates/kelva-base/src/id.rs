@@ -50,6 +50,7 @@
 //!   engine version. The program it belongs to does have an id, `pg_`.
 //! - A **history series** is named by its point's id and an epoch number.
 
+mod form;
 mod register;
 mod ulid;
 
@@ -60,6 +61,7 @@ use std::marker::PhantomData;
 use std::str::FromStr;
 use std::time::SystemTime;
 
+pub use form::{first_by_form, is_ulid_character};
 pub use register::*;
 use ulid::Ulid;
 
