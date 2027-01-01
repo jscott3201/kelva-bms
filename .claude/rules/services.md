@@ -92,14 +92,14 @@ tests that make it panic, stall and hold the store lock while the core keeps ren
 
 | Release | What | Note |
 | --- | --- | --- |
-| v0.7.1 and v0.9 | Suppression and its eight causes; mirrored alarms that the BMS notifies; floods and chatter | `alarm-handling.md` |
+| v0.5.3 (alarms that the controllers raise), v0.7.1 and v0.9 | Suppression and its eight causes; mirrored alarms that the BMS notifies; floods and chatter | `alarm-handling.md` |
 | v0.8 Schedules | BACnet date patterns at full fidelity, followers, state maps and field copies | `schedules-calendars.md` |
-| v0.5.2 Install, then v0.8.1 and v0.16 | Comfort calls | `occupant-services.md` |
-| v0.9 Notify | Routes, channels, quiet hours, rotas and receipts; security notices; the monthly summary | `notifications-escalation.md` |
-| v0.9 Notify | Work items and their company | `alarm-handling.md` |
+| v0.5.3 Install, then v0.8.2 and v0.16 | Comfort calls | `occupant-services.md` |
+| v0.9 Notify | Routes, channels, quiet hours, rotas and receipts; security notices (v0.9.1); the monthly summary | `notifications-escalation.md` |
+| v0.9.1 Work | Work items and their company | `alarm-handling.md` |
 | v0.10 Sequences | History as replay frames: `kelva-history` implements the port that `kelva-runtime` defines | `histories.md` |
 | v0.2, v0.6 and v0.10 | The hooks for demand response; its state points read normal and level 0 until v0.15 | `demand-response.md` |
-| v0.11 Agents | Two set times, the end of day brief, and when the assistant may interrupt; never in an alarm's way | `assistant-and-operator.md` |
+| v0.11.3 Assistant | Two set times, the end of day brief, and when the assistant may interrupt; never in an alarm's way | `assistant-and-operator.md` |
 | v0.11.1 | The energy ledger, peak demand and the high-use check | `metering-energy-emissions.md` |
 | v0.14 Savings | Baselines and savings studies | `energy-baselines.md` |
 | v0.15 Peak | Demand monitoring, the demand state, a load cut that staff start, the limiter, the baseline and the event report | `demand-response.md` |
