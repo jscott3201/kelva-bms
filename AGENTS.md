@@ -76,7 +76,8 @@ consumes them at a pinned commit and never copies their code.
   crates.io version. Never a branch.
 - **rusty-bacnet:** one commit on its `dev` branch, never the branch itself, until its next stable
   release, which Kelva then takes (owner, 2026-12-19). Every BACnet crate names the same commit in
-  the root `Cargo.toml`. `scripts/check-pins.sh` enforces that and refuses a crates.io version, so
+  the root `Cargo.toml`, and so does `STACK_COMMIT` in `crates/kelva-drivers/src/bacnet.rs`, which a site
+  revision takes it from. `scripts/check-pins.sh` enforces both and refuses a crates.io version, so
   the change to the release changes the script too. Before you move the pin, check that the new
   commit's own CI is green: no check here does.
 - A pin advances only under an issue that says so. Advancing the library or the engine is a
@@ -138,7 +139,8 @@ reads the whole page again after every fifth merge at the latest and brings it u
 nothing is red. The lead squash-merges into `development`, one pull request at a time, once `CI OK` is
 green on a branch that is up to date with `development`; a specialist never merges. Before it merges,
 the lead reads the latest scheduled runs of the Gate and the ARM64 tests on `development`: a red one
-is fixed first, or has an open issue that somebody has picked up. Releases go from `development` to
+is fixed first, or has an open issue that somebody has picked up. The daily loop names each test that
+was red. Each name needs such an issue of its own. Releases go from `development` to
 `main` by the steps in [`docs/release.md`](docs/release.md) and are tagged `vX.Y.Z`, the version in
 the root `Cargo.toml`; the release pull request and the one that brings `main` back are merged with a
 merge commit, never squashed. One kind of release does not go through `main`: a patch of v0.5.3, supported
@@ -158,8 +160,9 @@ user guide, and run the scripts that choose the lanes, name the Rust caches, dec
 a commit's guide may be published, and the ARM64 run's check of the commit it tests. Do not restate its commands in another document: point at the script. Its
 parts (`hygiene`, `rust`, `web`, `rust` split as `lint` and `test`, and `clocks`, which `lint` ends with) can be
 run alone while you work.
-Three more are left out of a whole run: `coverage` measures what the tests reach and checks nothing, `loads`
-checks the simulated devices of the bench's design loads, and `pages` builds the user guide for GitHub Pages.
+Four more are left out of a whole run: `coverage` measures what the tests reach and checks nothing, `loads`
+checks the simulated devices of the bench's design loads, `pages` builds the user guide for GitHub Pages, and
+`repeat` runs chosen tests again and again under load.
 Change a gate command in the script; the workflow only chooses which part a job runs, and `scripts/ci-lanes.sh`
 which lanes a change needs. A failing gate is fixed at its cause, never by weakening the gate.
 

@@ -61,7 +61,9 @@ number or milestone. The brief may name the branch.
   tests half as large again as they look. Write the figures into the draft of your report, and stop when they
   are over the size limit of the brief.
 - Write the tests with the code, against `kelva-safety-tests`. While working, build and test only
-  your crate (`cargo nextest run -p <crate>`; `npm test` in `web/`).
+  your crate (`cargo nextest run -p <crate>`; `npm test` in `web/`). Before the report, run the
+  tests that `kelva-safety-tests` names in "How" again and again under load (`docs/testing.md`, "Tests again and
+  again under load"), and put the last lines of that run into the report.
 - Every public item has rustdoc: what it is, units, invariants, when it fails. No `unsafe`
   (one exception: `AGENTS.md`, rule 3), no `todo!`, no `unwrap` outside tests.
 - Keep the diff to the issue. A fix you notice elsewhere goes in the report as a proposed issue.

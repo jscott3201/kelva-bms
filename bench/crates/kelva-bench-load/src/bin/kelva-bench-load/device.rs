@@ -174,7 +174,8 @@ impl<T: TransportPort + 'static> Device<T> {
             }
         };
         made.map_err(|error| format!("cannot change {object}: {error}"))?;
-        // The stack drops the pulses of an accumulator that a client took out of service, and gives no error.
+        // At a point that a client took out of service the stack keeps a value for later and drops the pulses of an
+        // accumulator, and gives no error for either.
         let database = self.server.database().read().await;
         let read =
             |it: &dyn BACnetObject| it.read_property(PropertyIdentifier::PRESENT_VALUE, None);

@@ -2,7 +2,8 @@
 # The engine pin follows the library pin. ENGINE_PIN holds one 40-hex commit, the manifests hold one
 # library commit, and the library's own ENGINE_PIN file at that commit must name the same engine:
 # every rule's stamp, content id and snapshot holds for one engine version. The BACnet stack's crates
-# are one set too: every manifest entry names the same commit of it.
+# are one set too: every manifest entry names the same commit of it, and so does the constant that a
+# site revision takes it from, because the stack does not say its own commit.
 #
 #   bash scripts/check-pins.sh               every check; needs cargo (gate lint)
 #   bash scripts/check-pins.sh --manifests   the checks that only read this tree (gate hygiene)
@@ -51,6 +52,8 @@ import tomllib
 ENGINE = "https://github.com/jscott3201/open-control-engine"
 LIBRARY = "https://github.com/jscott3201/open-control-library"
 BACNET = "https://github.com/jscott3201/rusty-bacnet"
+# Where the driver states the commit of the BACnet stack for the site revisions.
+STATED = "crates/kelva-drivers/src/bacnet.rs"
 
 
 def repository(package, *places):
@@ -127,6 +130,27 @@ def manifests(pin):
     return found, {url: sorted(named) for url, named in commits.items()}
 
 
+def misstated(commit):
+    """What is wrong with the constant that states the BACnet stack's commit, or None.
+
+    The name may stand in the file once, and only in that line. So a comment with the right commit cannot hide a
+    constant, a static or a re-export that names another. This reads text and not Rust: it does not see a name that
+    a `*` import brings in.
+    """
+    try:
+        with open(STATED, encoding="utf-8") as file:
+            source = file.read()
+    except (OSError, UnicodeDecodeError):
+        source = ""
+    values = re.findall(r'^pub const STACK_COMMIT: &str = "([0-9a-f]{40})";$', source, re.M)
+    if len(values) != 1 or len(re.findall(r"\bSTACK_COMMIT\b", source)) != 1:
+        return ("must state the BACnet stack's commit once, on a line of its own: "
+                'pub const STACK_COMMIT: &str = "<40-hex commit>";')
+    if values[0] != commit:
+        return f"states {values[0]} as the BACnet stack's commit, and the manifests name {commit}"
+    return None
+
+
 def resolved(pins):
     """The findings in the packages cargo resolved, and the library's checkout directories."""
     try:
@@ -167,6 +191,9 @@ if len(library) != 1:
 if len(bacnet) > 1:
     sys.exit(f"FAIL: the manifests must name one BACnet stack commit, and name {len(bacnet)}: "
              + ", ".join(bacnet))
+wrong = misstated(bacnet[0]) if bacnet else None
+if wrong:
+    sys.exit(f"FAIL: {STATED} {wrong}")
 if mode == "resolved":
     pins = {ENGINE: pin, LIBRARY: library[0], BACNET: bacnet[0] if bacnet else "no commit"}
     found, checkouts = resolved(pins)
@@ -262,7 +289,7 @@ leave() { # leave <scratch folder>
 
 # Each case is a scratch repository with a stub cargo, so no case needs a toolchain or the network.
 self_test() {
-  local tmp failed=0 pin other commit engine library bacnet on_other no_pin empty_pin output
+  local tmp failed=0 pin other commit engine library bacnet on_other no_pin empty_pin output once
   tmp=$(mktemp -d)
   # Expanded now: tmp is local to this function.
   # shellcheck disable=SC2064
@@ -298,6 +325,12 @@ STUB
   echo "$pin" > "$tmp/library/ENGINE_PIN"
   commit=$(library_commit on-the-engine-pin)
 
+  # stated <commit>...: the driver's source states each of these as the commit of the BACnet stack.
+  stated() {
+    mkdir -p crates/kelva-drivers/src
+    printf 'pub const STACK_COMMIT: &str = "%s";\n' "$@" > crates/kelva-drivers/src/bacnet.rs
+  }
+
   # A tree every check accepts. A case then breaks one thing in it.
   tree() {
     rm -rf "$tmp/tree" && mkdir -p "$tmp/tree/crates/a" && cd "$tmp/tree"
@@ -320,6 +353,7 @@ oce-api.workspace = true
 open-control-library = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }
 TOML
+    stated "$other"
     resolve "git+$engine?rev=$pin#$pin" "git+$library?rev=$commit#$commit"
   }
   # resolve <engine source> <library source, or null for a path> [library folder] [another package]
@@ -508,6 +542,42 @@ TOML
 bacnet-types = { path = "../bacnet/crates/bacnet-types" }
 TOML
   want "patch.$bacnet is not a git dependency" a_patched_bacnet_stack --manifests
+  # The driver's source states that commit, for the site revisions. Without the stack it states nothing.
+  rm crates/kelva-drivers/src/bacnet.rs
+  want accepted no_bacnet_stack_and_no_stated_commit --manifests
+  # bacnet_stated <commit>...: a crate of the stack, and what the source states.
+  bacnet_stated() {
+    crate <<< "bacnet-client = { git = \"$bacnet\", rev = \"$other\" }"
+    stated "$@"
+  }
+  bacnet_stated "$pin"
+  want "states $pin as the BACnet stack's commit, and the manifests name $other" \
+    another_stated_bacnet_commit --manifests
+  bacnet_stated "$pin"
+  want "states $pin as the BACnet stack's commit" another_stated_bacnet_commit_in_the_lint_part
+  once="must state the BACnet stack's commit once, on a line of its own"
+  bacnet_stated "$other" "$other"
+  want "$once" a_bacnet_commit_stated_twice --manifests
+  bacnet_stated "${other:0:12}"
+  want "$once" a_short_stated_bacnet_commit --manifests
+  bacnet_stated "$other"
+  : > crates/kelva-drivers/src/bacnet.rs
+  want "$once" a_bacnet_commit_that_is_not_stated --manifests
+  bacnet_stated "$other"
+  rm crates/kelva-drivers/src/bacnet.rs
+  want "$once" a_bacnet_driver_that_is_missing --manifests
+  # bacnet_hidden <line>: the right constant stands in a comment, and the compiler takes this line.
+  bacnet_hidden() {
+    bacnet_stated "$other"
+    printf '/*\n%s\n*/\n%s\n' "$(cat crates/kelva-drivers/src/bacnet.rs)" "$1" > hidden
+    mv hidden crates/kelva-drivers/src/bacnet.rs
+  }
+  bacnet_hidden "pub static STACK_COMMIT: &str = \"$pin\";"
+  want "$once" a_bacnet_commit_in_a_comment_beside_another_in_a_static --manifests
+  bacnet_hidden 'pub use settings::STACK_COMMIT;'
+  want "$once" a_bacnet_commit_in_a_comment_beside_one_from_elsewhere --manifests
+  bacnet_hidden "pub const  STACK_COMMIT: &str = \"$pin\";"
+  want "$once" a_bacnet_commit_in_a_comment_beside_another_spelling --manifests
   # bacnet_resolved <source>: the same entry, and where cargo resolved the crate from.
   bacnet_resolved() {
     crate <<< "bacnet-client = { git = \"$bacnet\", rev = \"$other\" }"
@@ -530,7 +600,7 @@ TOML
   cd "$(dirname "$self")"
   local path
   for path in ENGINE_PIN Cargo.toml Cargo.lock crates/kelva-runtime/Cargo.toml .cargo/config.toml \
-    scripts/check-pins.sh .agents/gate.sh; do
+    crates/kelva-drivers/src/bacnet.rs scripts/check-pins.sh .agents/gate.sh; do
     if [[ $(bash ci-lanes.sh --paths <<< "$path") != *rust=true* ]]; then
       echo "FAIL: check-pins: a change to $path skips the lane that compares the pins" >&2
       failed=1

@@ -173,15 +173,15 @@ impl SimulatedDevice {
 
     /// Makes the sensor behind an input read `value`.
     ///
-    /// A client may take an input out of service and write a value of its own. When it puts the
-    /// input back, the point reads its sensor again, within a tenth of a second.
+    /// A client may take an input out of service and write a value of its own. The sensor can be set
+    /// meanwhile too. The point shows the client's value until the client puts it back, and then what
+    /// the sensor reads, at once.
     ///
     /// # Errors
     ///
     /// - [`DeviceError::FollowsCommand`] for the fan status: see [`Self::hold_fan_status_off`].
     /// - [`DeviceError::Bacnet`] for a commandable point, which [`Self::write_slot`] writes, and
-    ///   for a value the point cannot hold: another type, NaN or an infinity. Also while a client
-    ///   has the point out of service: the sensor keeps what it read before.
+    ///   for a value the point cannot hold: another type, NaN or an infinity.
     pub async fn set_value(&self, point: Point, value: PropertyValue) -> Result<(), DeviceError> {
         if point == Point::SupplyFanStatus {
             return Err(DeviceError::FollowsCommand);
