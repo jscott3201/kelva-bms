@@ -16,8 +16,9 @@ Haystack lane). If a rule here disagrees with the note, the note wins, within th
   controller's loops act on sensor readings. It never serves a value its balances did not compute,
   never reads node state, and never holds a threshold from a fault rule.
 - Same seed and inputs, same bytes: no wall clock, no unseeded randomness, on x86-64 and Arm alike.
-  The plant uses addition, subtraction, multiplication, division and square root only. The
-  determinism test compares with a digest kept in the repository.
+  The plant uses addition, subtraction, multiplication and division only. Its crate is `no_std` without a
+  dependency, so the compiler refuses the rest, but for `min`, `max` and `clamp`: a limit there is a
+  comparison. The determinism test compares with a digest kept in the repository.
 - A fault comes from a fault script that names faults and simulated times, never a rule or an expected
   result. On the gate plant it is applied through the override inputs, a sensor's too. A reading
   that drops out is missing in the plant as well; only a wholly silent device is the
