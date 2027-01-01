@@ -215,7 +215,7 @@ fn waits_for_turn<T: Send + 'static>(
     // One that looked at the point before its turn has hold of the entry, beside its place in the
     // table and this test.
     happens(|| Arc::strong_count(&before) > 2);
-    intake.slot().replace(meanwhile(&before));
+    intake.slot().replace(&turn, meanwhile(&before));
     drop(turn);
     writer.join().unwrap()
 }

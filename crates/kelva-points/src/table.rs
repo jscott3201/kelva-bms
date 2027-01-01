@@ -204,8 +204,8 @@ impl Slot {
         Arc::clone(&self.lock())
     }
 
-    /// Only a writer whose turn it is calls this.
-    fn replace(&self, entry: Entry) {
+    /// Puts `entry` in the place of the one before it. A writer shows that it has its turn, and has it until this is done.
+    fn replace(&self, _: &Turn, entry: Entry) {
         let entry = Arc::new(entry);
         let before = mem::replace(&mut *self.lock(), entry);
         // The lock is free again before the old entry is.
@@ -361,7 +361,7 @@ impl Intake {
             if in_time != Err(WrongTime::AfterNow)
                 && let Some(answered) = entry.answered(received)
             {
-                slot.replace(answered);
+                slot.replace(&turn, answered);
             }
             return Err(refused);
         }
@@ -372,7 +372,7 @@ impl Intake {
             via: observation.via,
             flags: observation.flags,
         };
-        slot.replace(entry.with_sample(value, arrival));
+        slot.replace(&turn, entry.with_sample(value, arrival));
         Ok(())
     }
 
@@ -395,19 +395,20 @@ impl Intake {
     /// then.
     pub fn mark_down(&self, point: PointId, reason: FieldText, at: Moment) -> Result<(), NotTaken> {
         let slot = self.0.field_slot(point)?;
-        let _writing = self.0.writing();
+        let turn = self.0.writing();
         let entry = slot.latest();
         let found = at.monotonic();
         let in_time = self.0.in_time(entry.heard, found);
         in_time.map_err(|wrong| wrong.not_taken(point))?;
-        slot.replace(Entry {
+        let marked = Entry {
             point: Arc::clone(&entry.point),
             // A mark from before the enabling leaves the bound of a sample where it is.
             as_of: entry.as_of.max(found),
             heard: found,
             down: Some(DownMark { reason, at }),
             last: entry.last.clone(),
-        });
+        };
+        slot.replace(&turn, marked);
         Ok(())
     }
 
@@ -422,7 +423,7 @@ impl Intake {
     /// [`UnknownPoint`] when the table has no such point.
     pub fn set_enabled(&self, point: PointId, enabled: bool) -> Result<(), UnknownPoint> {
         let slot = self.0.slot(point)?;
-        let _writing = self.0.writing();
+        let turn = self.0.writing();
         let entry = slot.latest();
         if entry.point.enabled != enabled {
             let point = Point {
@@ -435,14 +436,15 @@ impl Intake {
             } else {
                 entry.as_of
             };
-            slot.replace(Entry {
+            let changed = Entry {
                 point: Arc::new(point),
                 as_of,
                 // Neither the enabling nor the disabling is news of the device.
                 heard: entry.heard,
                 down: entry.down.clone(),
                 last: None,
-            });
+            };
+            slot.replace(&turn, changed);
         }
         Ok(())
     }
@@ -757,10 +759,11 @@ pub enum PointState<'a> {
         /// The last good value. `None` when there was none.
         last: Option<LastValue<'a>>,
     },
-    /// The last sample failed a check, and its value is gone. Ends with the next sample that passes,
-    /// or with stale when none comes.
+    /// The last sample has no good value: the one that came failed a check and is gone, or the device gave
+    /// none, or the service that publishes the point says that there is none. Ends with the next sample
+    /// that passes, or with stale when none comes.
     Bad {
-        /// Why the value was refused.
+        /// Why there is no good value.
         cause: &'a BadCause,
         /// The last good value, from before the bad sample. `None` when there was none.
         last: Option<LastValue<'a>>,

@@ -73,8 +73,8 @@ use std::time::Duration;
 
 use kelva_base::clock::Moment;
 use kelva_base::id::PointId;
-use kelva_base::supervision::Pass;
 
+use super::locks::Pass;
 use super::{Intake, NotTaken, Table, UnknownPoint, WrongTime};
 use crate::point::{Kind, Point, PointUnit};
 use crate::sample::{Arrival, BadCause, Value, Via};
@@ -98,12 +98,6 @@ impl Publisher {
     #[must_use]
     pub const fn new(name: &'static str) -> Self {
         Self(name)
-    }
-
-    /// Its name.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        self.0
     }
 }
 
@@ -151,6 +145,9 @@ pub struct PublisherHandle {
 
 impl Intake {
     /// Makes the handle with which one run of the service `publisher` writes `points`, for as long as `pass` is good.
+    ///
+    /// It makes one for no point at all too. Such a handle has nothing to write, and still takes the place of the publisher
+    /// until its pass is closed.
     ///
     /// # Errors
     ///
@@ -237,7 +234,7 @@ impl PublisherHandle {
             via: Via::Published,
             flags: None,
         };
-        slot.replace(entry.with_sample(value, arrival));
+        slot.replace(&turn, entry.with_sample(value, arrival));
         Ok(taken)
     }
 }
