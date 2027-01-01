@@ -31,16 +31,16 @@ oce-cadence = { git = "https://github.com/jscott3201/open-control-engine", rev =
 
 # The BACnet stack, at one commit of its development branch until its next stable release. The crates
 # are one set: scripts/check-pins.sh holds them to one commit.
-bacnet-client = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
-bacnet-device-core = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
-bacnet-encoding = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
-bacnet-npdu = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
-bacnet-objects = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
-bacnet-ops = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
-bacnet-server = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
-bacnet-services = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
-bacnet-transport = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
-bacnet-types = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f7b6df913b67ad191147909f02f1705f9cc3c8cc" }
+bacnet-client = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f0c4b43f240f03d6cdceb0195a1e10891877ca37" }
+bacnet-device-core = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f0c4b43f240f03d6cdceb0195a1e10891877ca37" }
+bacnet-encoding = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f0c4b43f240f03d6cdceb0195a1e10891877ca37" }
+bacnet-npdu = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f0c4b43f240f03d6cdceb0195a1e10891877ca37" }
+bacnet-objects = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f0c4b43f240f03d6cdceb0195a1e10891877ca37" }
+bacnet-ops = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f0c4b43f240f03d6cdceb0195a1e10891877ca37" }
+bacnet-server = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f0c4b43f240f03d6cdceb0195a1e10891877ca37" }
+bacnet-services = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f0c4b43f240f03d6cdceb0195a1e10891877ca37" }
+bacnet-transport = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f0c4b43f240f03d6cdceb0195a1e10891877ca37" }
+bacnet-types = { git = "https://github.com/jscott3201/rusty-bacnet", rev = "f0c4b43f240f03d6cdceb0195a1e10891877ca37" }
 
 # The node store. SQLite itself is compiled in, so that a box needs none of its own. Without the default
 # features: they add a statement cache and WebAssembly. With the hooks the store refuses what SQLite would

@@ -480,10 +480,11 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   (`"../../docs/x.md"`), which is how a test or a build script reads one at run time, and a symbolic
   link to one. The script's header lists the reads it does not see. When you add a top-level path,
   add a rule and a self-test case for it.
-- **Pins.** [`scripts/check-pins.sh`](../scripts/check-pins.sh) runs twice. Hygiene reads the
-  manifests alone, so it needs no toolchain and no network. Lint compares `ENGINE_PIN` with the
+- **Pins.** [`scripts/check-pins.sh`](../scripts/check-pins.sh) runs twice. Hygiene reads
+  files of this tree alone, so it needs no toolchain and no network. Lint compares `ENGINE_PIN` with the
   library's own, read from git at the pinned commit in the checkout cargo resolves, and fails when
-  it cannot read it. Both hold the BACnet stack's crates to one commit.
+  it cannot read it. Both hold the BACnet stack's crates to one commit, and the constant that a site
+  revision takes that commit from to the same one.
 - **A part that stops early.** Three functions of the gate remove what they wrote with an `EXIT` trap: the parts for
   the web workspace and for the guide, and the check of the pins. When a script stops at a variable that nobody set,
   the bash of macOS (3.2) gives such a trap the status 0, and the part would end green.

@@ -323,7 +323,7 @@ mod tests {
     async fn no_way_out_of_the_link_goes_around_the_gate() {
         let link = InMemoryLink::new();
         let gate = Arc::new(Gate::default());
-        let (mut port, _ended) = Listening::new(link.node_port(), Arc::clone(&gate));
+        let mut port = Listening::new(link.node_port(), Arc::clone(&gate));
         let _received = port.start().await.unwrap();
         let write = frame_of(&order());
         let to = InMemoryLink::DEVICE_MAC;
