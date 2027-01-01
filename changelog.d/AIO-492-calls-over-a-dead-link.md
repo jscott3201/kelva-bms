@@ -1,6 +1,6 @@
 ---
-section: Changed
+section: Fixed
 ---
-- **BACnet:** When a link no longer receives, the failure of its network says why, for example that its transport
-  stopped receiving by itself. A regular read that was under way is recorded as one whose link failed, and no longer
-  as one that was given up (AIO-492).
+- **BACnet:** When a link no longer receives, each call under way ends at once, and its record says that the link
+  failed. Before, a regular read was recorded as given up, a call that waited for its turn ended only when that came,
+  and an inventory could end as if the device had refused it (AIO-492).
