@@ -231,6 +231,10 @@ struct Shared {
     thread: Option<JoinHandle<()>>,
     #[cfg(feature = "fault-injection")]
     faults: Arc<faults::Faults>,
+    /// The thread of the checkpoint has it as well. It is the last field: when nobody has it any more, the connection above
+    /// and the one of that thread have closed.
+    #[cfg(feature = "fault-injection")]
+    is_open: Arc<()>,
 }
 
 impl Store {
@@ -462,6 +466,16 @@ impl Shared {
         files.check()?;
         let checkpointer = Arc::new(Checkpointer::new(bytes));
         let (runs, its_files) = (Arc::clone(&checkpointer), Arc::clone(&files));
+        #[cfg(feature = "fault-injection")]
+        let is_open = Arc::new(());
+        #[cfg(feature = "fault-injection")]
+        let has_it_open = Arc::clone(&is_open);
+        let run = move || {
+            // Given back after the connection, which closes before `run` is over, also when that panics.
+            #[cfg(feature = "fault-injection")]
+            let _has_it_open = has_it_open;
+            runs.run(&its_files);
+        };
         let thread = thread::Builder::new().name("store checkpoint".to_owned());
         Ok(Self {
             files,
@@ -469,9 +483,11 @@ impl Shared {
             queue: Arc::default(),
             services: Mutex::default(),
             checkpointer,
-            thread: Some(thread.spawn(move || runs.run(&its_files))?),
+            thread: Some(thread.spawn(run)?),
             #[cfg(feature = "fault-injection")]
             faults: Arc::default(),
+            #[cfg(feature = "fault-injection")]
+            is_open,
         })
     }
 }

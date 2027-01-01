@@ -14,8 +14,8 @@
 #                                   it stops early, the exceptions from the check of clock reads, the one
 #                                   place with unsafe code, the files that may have the raw value of a
 #                                   secret or a personal value, the place of the files that only tests use,
-#                                   the list of the design notes, the guide's list of the settings; needs no toolchain
-#                                   and no network
+#                                   the list of the design notes, the guide's list of the settings, what the part
+#                                   `repeat` says and that nothing of it stays; needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -47,6 +47,12 @@
 #                                   guide/dist, under the address /kelva-bms/. The part `web` builds the
 #                                   same pages for the node, under /help/, so this one is not one of
 #                                   "every part". guide-pages.yml runs it before it publishes.
+#   bash .agents/gate.sh repeat <filterset> [--minutes <n>] [--runs <n>]
+#                                   the tests that nextest's filter expression names, again and again beside more
+#                                   work than the cores can do: 200 runs or 10 minutes, whichever is over first. It
+#                                   names each test that was red, and how often (docs/testing.md, "Tests again and
+#                                   again under load"). It is not one of "every part". CI runs it once a day for
+#                                   every test.
 #
 # CI runs `lint` and `test` as two parallel jobs, each with its own cache, and skips a lane the
 # change cannot affect (scripts/ci-lanes.sh decides, and fails closed). Locally, `rust` runs both.
@@ -83,6 +89,7 @@ hygiene() {
   python3 scripts/check-shipped-build.py --self-test
   python3 scripts/check-npm-licences.py --self-test
   python3 scripts/coverage-table.py --self-test
+  python3 scripts/repeat-tests.py --self-test
   python3 scripts/check-test-modules.py
   python3 scripts/check-journal-kinds.py
   python3 scripts/check-design-index.py
@@ -296,7 +303,10 @@ case "$mode:$#" in
   loads:1) loads ;;
   # No "Gate OK": it measured, and checked nothing.
   coverage:*) coverage "${@:2}"; exit ;;
-  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|clocks|test|web|pages|loads|coverage [<crate>...]]' >&2; exit 2 ;;
+  # The script takes the place of this one, so that whoever kills the gate kills what has the load. It says itself
+  # how it ended.
+  repeat:*) exec python3 scripts/repeat-tests.py "${@:2}" ;;
+  *) echo 'usage: bash .agents/gate.sh [all|hygiene|rust|lint|clocks|test|web|pages|loads|coverage [<crate>...]|repeat <filterset>]' >&2; exit 2 ;;
 esac
 # The node refuses to run as root, so the parts that run its tests say how they ran (docs/testing.md).
 case "$mode" in
