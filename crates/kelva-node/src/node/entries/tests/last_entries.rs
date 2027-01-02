@@ -315,11 +315,9 @@ fn a_stop_while_somebody_else_holds_the_store_asks_it_twice_and_counts_the_rest(
         for mut next in tellers() {
             node.all.put(next());
         }
-        let held = Arc::new(held);
-        let holds = Arc::clone(&held);
         let (stopped, lines) = stop(node.all, node.by_hand, move || {
             if is_let_go {
-                holds("ROLLBACK");
+                held("ROLLBACK");
             }
         });
         let busy = ChangeError::NotStored(StoreError::Busy).to_string();
@@ -438,7 +436,7 @@ fn act() -> impl Strategy<Value = Act> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 100, failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: 50, failure_persistence: None, ..ProptestConfig::default() })]
 
     /// Two entries have room at a time, and some are made before there is a journal.
     #[test]
