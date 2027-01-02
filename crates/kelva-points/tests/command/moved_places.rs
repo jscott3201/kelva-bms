@@ -78,14 +78,19 @@ async fn a_slot_that_comes_to_another_place_is_read_there_once_and_what_is_left_
 /// The point leaves after the look for losses, and is back while the driver reads. A claim goes by the name of its device.
 #[tokio::test(start_paused = true)]
 async fn a_read_at_a_place_where_the_point_was_for_a_moment_leaves_the_slot_to_be_read() {
-    for (has_claim, has_value) in [(false, false), (false, true), (true, true)] {
+    for (has_claim, has_value, at) in [
+        (false, false, (1, 2)),
+        (false, false, (4, 1)),
+        (false, true, (1, 2)),
+        (true, true, (1, 2)),
+    ] {
         let (building, commands, _) = with_one_point(has_claim).await;
         if !has_value {
             building.devices.slots.held.lock().unwrap().clear();
         }
         building.devices.state().lose(1, 1);
         building.devices.then(Call::MayWrite(1), move |state| {
-            state.moved.insert(1, (1, 2));
+            state.moved.insert(1, at);
             state.are_swapped = has_claim;
         });
         building.devices.then(Call::Inspect, |state| {
@@ -93,8 +98,8 @@ async fn a_read_at_a_place_where_the_point_was_for_a_moment_leaves_the_slot_to_b
             state.are_swapped = false;
         });
         building.pass(A_WHILE).await;
-        let both = [place(1, 1), place(1, 2)].map(|place| place.to_string());
-        let case = format!("claim: {has_claim}, value: {has_value}");
+        let both = [place(1, 1), place(at.0, at.1)].map(|place| place.to_string());
+        let case = format!("at {at:?}, claim: {has_claim}, value: {has_value}");
         assert_eq!(building.devices.looked_at(), both, "{case}");
         let expected: &[_] = if has_claim { &[APPLIED] } else { &[] };
         assert_eq!(states(&commands), expected);
