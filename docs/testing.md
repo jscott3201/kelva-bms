@@ -19,7 +19,7 @@ repeat them. What a change must test is in the `kelva-safety-tests` skill
 | Profile | Used by | Behaviour |
 | --- | --- | --- |
 | `default` | you, while working | Stops at the first failure; names a test that runs past 30 seconds. |
-| `ci` | the gate | Runs everything and reports every failure; no retries; a test still running after two minutes is stopped and fails; a test that leaves a process or handle behind fails; failures are repeated at the end of the log. |
+| `ci` | the gate | Runs everything and reports every failure; no retries; a test still running after two minutes is stopped and fails; a test that leaves a process or handle behind fails; failures are repeated at the end of the log. Writes a report, from which the gate judges the time of each test ("How long a test may take" below). |
 | `repeat` | the gate's part `repeat` | Judges a test as `ci` does. Shows only the failures, and writes a report that the part reads ("Tests again and again under load" below). |
 
 No profile retries a failed test. A test that passes on a second try is a defect to fix, not to
@@ -80,11 +80,20 @@ hide: timing, ordering or a shared resource is wrong.
   test itself has a handle of the node, which it lets go of before the kill. A node of `kelva-node`'s tests that has ended
   its process by itself is let go of with `Exits::let_go` first.
 - **How long a test may take.** At most 60 s on CI, on x86_64 and on ARM64. A test that takes longer is cut in two;
-  neither this figure nor the limit of nextest ("nextest profiles" above) is raised for it. What costs time in a test of a
-  whole node on the simulated clock is the frames of its rules, up to a second each, because a scan thread looks at the
-  clock once a second. So count the frames that a story needs before it is written. On 27 December 2026 the longest
-  part of the story below took 32.2 s on ARM64 and 34.3 s on x86_64, and the one with the real binary (`three_starts.rs`)
-  15.3 s and 13.1 s.
+  neither this figure nor the limit of nextest ("nextest profiles" above) is raised for it.
+  The gate's part `test` names each test that took longer, the longest first
+  ([`scripts/slow-tests.py`](../scripts/slow-tests.py)). One makes the daily run and the daily ARM64 run red ("Daily run"
+  below). For a pull request, a push and a run by hand it is a warning beside the run, because the machine may have been
+  slow. In all of them the run's summary has every name. On your machine it is a line at the end of the part. When
+  nextest ran the tests and its report is missing or broken, the run is red, whatever started it. Doctests are not in the
+  report, so nothing judges their time, and the parts `coverage` and `repeat` judge none.
+  Run `test` one at a time in a checkout, and not beside `coverage`: it deletes the report before its run, and both write
+  it to the same place. Of two at once the first can end red with "the report of nextest is missing", and one beside
+  `coverage` can be judged by the slower times of that run.
+  What costs time in a test of a whole node on the simulated clock is the frames of its rules, up to a second each,
+  because a scan thread looks at the clock once a second. So count the frames that a story needs before it is written.
+  On 27 December 2026 the longest part of the story below took 32.2 s on ARM64 and 34.3 s on x86_64, and the one with
+  the real binary (`three_starts.rs`) 15.3 s and 13.1 s.
 - **The story of the core.** `crates/kelva-node/tests/end_to_end/core_story.rs` walks what the core claims through a whole
   node, and compares the whole journal with the text in the test. A release that adds to these claims adds a part to it, or a
   test on the same harness, and no harness of its own. Each part ends with the store read from outside
@@ -548,9 +557,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   written outside the bundler have no maps, so a person classifies the packages behind them.
   Hygiene runs the self-test.
 - **Parallel Rust jobs.** Lint (the engine pin, bench containment, the crate graph, format, Clippy,
-  each crate alone, rustdoc, cargo-deny, clock reads and the release builds) and test (nextest, doctests)
-  run on separate runners with separate caches: check and release builds do not share artefacts with test
-  builds, so one cache would hold both and evict sooner. The lint cache keeps the dependencies'
+  each crate alone, rustdoc, cargo-deny, clock reads and the release builds) and test (nextest, doctests,
+  then the name of each test that took too long) run on separate runners with separate caches: check
+  and release builds do not share artefacts with test builds, so one cache would hold both and evict
+  sooner. The lint cache keeps the dependencies'
   release builds and release checks beside their check builds, so a warm run compiles only the
   workspace's own crates in release.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by
