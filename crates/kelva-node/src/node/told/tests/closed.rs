@@ -56,22 +56,39 @@ fn a_trouble_that_ends_and_comes_back_while_the_store_is_closed_has_no_entry_and
     );
 }
 
-/// The states in between are only in the log.
+/// What was told in between is only in the log. A worse state has the time of its own. A better one has that at which the one of
+/// the row, or one as bad, was last over.
 #[test]
-fn a_trouble_that_eases_and_ends_while_the_store_is_closed_has_one_entry_with_the_time_at_which_it_was_over()
- {
-    let mut site = Site::new(1);
-    site.becomes(Replaced);
-    site.store.next = Answer::NotStored;
-    site.becomes(Offline);
-    site.becomes(Online);
-    site.store.next = Answer::Stored;
-    site.look().unwrap();
-    let expected = [
-        ("online", "replaced", 30, 1),
-        ("replaced", "online", 660 + 30, 2),
-    ];
-    assert_eq!(site.says_all(), says(&expected));
+fn whatever_was_told_while_the_store_was_closed_has_one_entry_with_the_one_time_of_the_trouble() {
+    for (before, meanwhile, expected) in [
+        (Replaced, &[Offline, Online][..], ("replaced", "online", 1)),
+        (Offline, &[Online, Replaced], ("offline", "replaced", 2)),
+        (Offline, &[Replaced, Online], ("offline", "online", 2)),
+        (
+            Offline,
+            &[Online, Replaced, Online],
+            ("offline", "online", 3),
+        ),
+        (
+            Replaced,
+            &[Online, Offline, Online],
+            ("replaced", "online", 1),
+        ),
+    ] {
+        let mut site = Site::new(1);
+        site.becomes(before);
+        site.store.next = Answer::NotStored;
+        meanwhile.iter().for_each(|state| site.becomes(*state));
+        site.store.next = Answer::Stored;
+        site.look().unwrap();
+        let (from, to, place) = expected;
+        let changes = meanwhile.len().try_into().unwrap();
+        let expected = [
+            ("online", from, 30, 1),
+            (from, to, place * 660 + 30, changes),
+        ];
+        assert_eq!(site.says_all(), says(&expected));
+    }
 }
 
 /// The same with a state that the driver does not have yet.

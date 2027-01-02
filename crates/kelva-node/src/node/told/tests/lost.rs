@@ -34,9 +34,11 @@ fn a_try_without_an_answer_is_neither_stored_twice_nor_forgotten_whatever_is_tol
                     let entries = site.told().len();
                     site.store.next = first;
                     site.says(0, wanted);
-                    while site.look().is_ok() {
+                    let is_lost = (0..22).any(|_| {
                         site.clock.advance(30 * SECOND);
-                    }
+                        site.look().is_err()
+                    });
+                    assert!(is_lost);
                     let is_stored = first == LostButStored;
                     assert_eq!(site.told().len(), entries + usize::from(is_stored));
 
@@ -149,8 +151,10 @@ fn a_row_that_somebody_changes_by_hand_is_told_in_the_log_and_everything_goes_on
         site.run(2 * SECOND, SECOND);
         let told = site.store.kept.told();
         assert_eq!(told.len(), count + 1, "{answer:?} {does}");
-        let (from, to, ..) = told[count].says();
-        assert_eq!((from, to), (before, "replaced"), "{answer:?} {does}");
+        // What the driver had counted until then is not told again.
+        let (from, to, _, changes) = told[count].says();
+        let said = (from, to, changes);
+        assert_eq!(said, (before, "replaced", 0), "{answer:?} {does}");
         let rows = site.store.kept.rows();
         let other = (other.to_string(), "offline".to_owned(), rows[1].2);
         let replaced = (
@@ -161,4 +165,44 @@ fn a_row_that_somebody_changes_by_hand_is_told_in_the_log_and_everything_goes_on
         assert_eq!(rows, [replaced, other]);
         assert_eq!(log.with("somebody has changed the row").len(), 1);
     }
+}
+
+/// The row says what a try without an answer wanted, and has not its number. Or nobody can read what it says.
+#[test]
+fn a_row_that_somebody_changes_to_look_like_a_lost_try_is_not_taken_for_it() {
+    use Answer::{LostAndNotStored, LostButStored};
+    let changed = "somebody has changed the row";
+    let mut site = Site::new(1);
+    site.becomes(Offline);
+    let log = Log::new();
+    site.says(0, Replaced);
+    site.store.next = LostAndNotStored;
+    site.look().unwrap_err();
+    let by_hand = "UPDATE node_told_health SET state = 'replaced'";
+    site.store.kept.by_hand(by_hand);
+    site.store.next = Answer::Stored;
+    site.run(MINUTE, SECOND);
+    assert_eq!(
+        (log.with(changed).len(), site.store.kept.told().len()),
+        (1, 1)
+    );
+
+    let mut site = Site::new(1);
+    site.run(2 * MINUTE, SECOND);
+    site.says(0, Offline);
+    site.store.next = LostButStored;
+    site.look().unwrap_err();
+    site.store
+        .kept
+        .by_hand("UPDATE node_told_health SET state = 'lost'");
+    site.store.next = Answer::Stored;
+    site.run(MINUTE, SECOND);
+    // It is as a new one, so it has its first minute and nothing of what was counted before.
+    assert_eq!(
+        (log.with(changed).len(), site.store.kept.told().len()),
+        (2, 1)
+    );
+    site.run(SECOND, SECOND);
+    let told = site.store.kept.told();
+    assert_eq!(told[1].says(), ("online", "offline", 121, 0));
 }

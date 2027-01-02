@@ -87,7 +87,7 @@
           "type": "null"
         }
       ],
-      "description": "The last failure of the task that runs the network, whether or not it is over. It is null when there was none since\nthe node started."
+      "description": "The last failure of the task that runs the network, whether or not it is over. It is null when there was none since\nthe node started, and when the site has the network no longer."
     },
     "reason": {
       "description": "Why the trouble is over although nobody saw that it is. An entry of anything else does not have this at all.",

@@ -34,16 +34,21 @@ fn every_device_of_a_silent_network_is_told_after_the_first_minute_and_no_start_
             .all(|it| *it == (before.clone(), after.clone(), 0, 1))
     );
 
+    // One of them is back when the node starts, and nobody saw when that was.
     site.starts_again();
+    site.health.devices[5].state = Online;
     an_hour(&mut site);
     site.service_starts_again();
     an_hour(&mut site);
-    assert_eq!(site.says_all().len(), usize::from(MANY));
-    // They were told from their rows, so the end of one is told.
-    site.becomes(Online);
-    let told = site.says_all();
+    let told = site.told();
     assert_eq!(told.len(), usize::from(MANY) + 1);
-    assert_eq!(told.last().unwrap().1, "online");
+    assert_eq!(told[250].subject, device_id(5).to_string());
+    assert_eq!(told[250].says(), ("offline", "online", 3601, 0));
+    // The others were told from their rows, so the end of each is told.
+    site.becomes(Online);
+    let told = site.told();
+    assert_eq!(told.len(), usize::from(MANY) + 2);
+    assert_eq!(told[251].says().1, "online");
 }
 
 #[test]

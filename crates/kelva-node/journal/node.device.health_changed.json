@@ -152,7 +152,7 @@
           "type": "null"
         }
       ],
-      "description": "The last thing that went wrong with a request to the device, whether or not that is over. It is null when nothing did\nsince the node started."
+      "description": "The last thing that went wrong with a request to the device, whether or not that is over. It is null when nothing did\nsince the node started, and when the site has the device no longer."
     },
     "other_device": {
       "anyOf": [

@@ -70,7 +70,7 @@ pub(in crate::node) trait Evidence<S>: Clone + Default + Serialize {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(in crate::node) struct NetworkEvidence {
     /// The last failure of the task that runs the network, whether or not it is over. It is null when there was none since
-    /// the node started.
+    /// the node started, and when the site has the network no longer.
     last_failure: Option<FailureSeen>,
 }
 
@@ -92,7 +92,7 @@ struct FailureSeen {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub(in crate::node) struct DeviceEvidence {
     /// The last thing that went wrong with a request to the device, whether or not that is over. It is null when nothing did
-    /// since the node started.
+    /// since the node started, and when the site has the device no longer.
     last_error: Option<ErrorSeen>,
     /// The other device that was found in its place. It is null unless the state before or after is that there is one.
     other_device: Option<OtherDevice>,

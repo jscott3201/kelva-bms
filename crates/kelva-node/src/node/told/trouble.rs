@@ -4,6 +4,8 @@
 //! as it is in the store, how many changes no entry has, and what is needed to give the one entry its one time when the store
 //! takes changes again.
 
+use std::collections::BTreeMap;
+
 use kelva_base::clock::Moment;
 use kelva_base::id::{EntityId, NetworkId, ServiceId};
 use kelva_base::journal::{
@@ -35,16 +37,15 @@ pub(super) struct Trouble<S: State> {
     rule: ToldState<S>,
     /// The row as it is in the store, as far as this knows. `None` when there is none, and then it was told to be well.
     row: Option<Row<S>>,
-    /// The last try to store something, when nobody knows what became of it. Nothing newer is tried before that is known.
+    /// The last try to store something, when nobody knows what became of it. Whoever has this asks for the rows before they try
+    /// anything newer.
     lost: Option<Lost<S>>,
     /// How many changes were told of by the rule and are in no entry.
     untold: u64,
     /// What the rule tells now, unless that is what this began with.
     newest: Option<Newest<S>>,
-    /// States that were told and are over, each with the time from which on it was. The worst comes first, and each was over
-    /// after those before it. One that was over before a worse one is left out, because the worse one decides. So there is
-    /// one for each state at most.
-    over: Vec<(S, Moment)>,
+    /// Each state that was told and is over, with the time from which on it last was.
+    over: BTreeMap<S, Moment>,
 }
 
 /// A try that had no answer.
@@ -59,6 +60,8 @@ struct Lost<S> {
 /// later.
 struct Newest<S: State> {
     at: Moment,
+    /// The one time that the rule gave it.
+    since: Moment,
     stamp: Stamp,
     reason: Option<Reason>,
     network: Option<NetworkId>,
@@ -68,7 +71,7 @@ struct Newest<S: State> {
 /// What came of a try.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tried {
-    /// What is told is in the store, or there is nothing to do as long as nobody knows what became of the last try.
+    /// What is told is in the store.
     InOrder,
     /// Nothing was stored, because the row is another one than it was left.
     ChangedByHand,
@@ -78,7 +81,8 @@ pub(super) enum Tried {
 pub(super) trait Tells {
     fn of(&self) -> EntityId;
 
-    /// Stores what is told now and is not in the store, with its entry, as one change. `at` is the time of this look.
+    /// Stores what is told now and is not in the store, with its entry, as one change. `at` is the time of this look. Not while
+    /// the last try [is lost](Trouble::is_lost).
     ///
     /// # Errors
     ///
@@ -101,7 +105,7 @@ impl<S: State> Trouble<S> {
             lost: None,
             untold: 0,
             newest: None,
-            over: Vec::new(),
+            over: BTreeMap::new(),
         }
     }
 
@@ -110,6 +114,7 @@ impl<S: State> Trouble<S> {
         if let Some(change) = self.rule.look(at, seen.state, seen.changes) {
             let newest = Newest {
                 at,
+                since: change.since,
                 stamp: stamps.now(),
                 reason: None,
                 network: seen.network,
@@ -124,6 +129,7 @@ impl<S: State> Trouble<S> {
         if let Some(change) = self.rule.end(at) {
             let newest = Newest {
                 at,
+                since: change.since,
                 stamp: stamps.now(),
                 reason: Some(Reason::NoLongerInTheSite),
                 network: None,
@@ -178,8 +184,7 @@ impl<S: State> Trouble<S> {
 
     fn is_told(&mut self, change: Change<S>, newest: Newest<S>) {
         self.untold = self.untold.saturating_add(change.changes);
-        self.over.retain(|(worse, _)| *worse > change.before);
-        self.over.push((change.before, change.since));
+        self.over.insert(change.before, change.since);
         self.newest = Some(newest);
     }
 
@@ -187,13 +192,11 @@ impl<S: State> Trouble<S> {
     /// that was told. For a better one it is that of the first one to something better than `before`, since that was last told
     /// or something as bad.
     fn since(&self, before: S) -> Option<Moment> {
-        let mut over = self.over.iter().rev();
-        let since = if self.rule.told() > before {
-            over.next()
-        } else {
-            over.find(|(state, _)| *state >= before)
-        };
-        since.map(|(_, since)| *since)
+        if self.rule.told() > before {
+            return self.newest.as_ref().map(|newest| newest.since);
+        }
+        let as_bad = self.over.range(before..).map(|(_, since)| *since);
+        as_bad.max_by_key(|since| since.monotonic())
     }
 }
 
@@ -215,7 +218,7 @@ where
         let (Some(newest), Some(since)) = (&self.newest, self.since(before)) else {
             return Ok(Tried::InOrder);
         };
-        if self.lost.is_some() || before == after {
+        if before == after {
             return Ok(Tried::InOrder);
         }
         let entry = Entry::of(Act {
