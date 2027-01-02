@@ -888,7 +888,9 @@ dependencies = [
 name = "kelva-bench-plant"
 version = "0.2.0"
 dependencies = [
+ "open-control-library",
  "proptest",
+ "serde_json",
 ]
 
 [[package]]

@@ -215,7 +215,7 @@ proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
 
     /// A reading that is no number, or without an end, is one that no plant gives. It makes no command that is refused,
-    /// and nothing that the loops would keep.
+    /// and the loops keep nothing of it but the reading itself, which a sensor that drops out next would leave them with.
     #[test]
     fn whatever_the_loops_read_the_plant_takes_their_commands_and_all_that_they_keep_is_finite(
         tuning in any_tuning(),
@@ -223,10 +223,11 @@ proptest! {
     ) {
         let mut plant = Plant::new(made_up::params(), steady_day(0.0, 0.0), start()).unwrap();
         let mut loops = Loops::new(tuning, 1, &plant).unwrap();
+        let given = StepInput::new(true, Openings::CLOSED, tuning.water);
         for (step, (state, occupied)) in (0..).zip(&states) {
             // The morning start ends after an hour.
             let time_of_day_ms = if *occupied { HOUR_MS } else { 0 };
-            let input = loops.input(Moment { state, step, time_of_day_ms });
+            let input = loops.input(Moment { state, given: &given, step, time_of_day_ms });
             prop_assert_eq!(plant.advance_to((step + 1) * STEP_MS, |_| input), Ok(()));
             let (control, readings) = (loops.control(), loops.readings(plant.moment()));
             let kept = values_of_loops(&readings, control);

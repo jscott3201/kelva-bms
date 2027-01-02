@@ -4,7 +4,8 @@ use crate::balance::{Given, Rises};
 use crate::day::at;
 use crate::input::each_zone;
 use crate::{
-    AdvanceError, DAY_MS, Day, Params, STEP_MS, SetupError, Start, State, StepInput, lagged,
+    AdvanceError, DAY_MS, Day, Openings, Params, STEP_MS, SetupError, Start, State, StepInput,
+    lagged,
 };
 
 /// One air handler and five boxes with their zones, which move only when they are told to.
@@ -58,7 +59,11 @@ pub struct Plant {
     /// before.
     stands_at_ms: u64,
     rises: Rises,
+    /// Where the 13 actuators would be if none had a floor. Their lags go on from here.
+    underneath: Openings,
     state: State,
+    /// What the last step that was made was given. A step that is refused was not made, and leaves nothing here.
+    given: StepInput,
 }
 
 /// What stands when the commands of an inner step are asked for.
@@ -66,6 +71,9 @@ pub struct Plant {
 pub struct Moment<'a> {
     /// Everything that can be read, at the beginning of the step.
     pub state: &'a State,
+    /// What the step before was given, which led to that state: its overrides of the sensors hold for what is read now.
+    /// Before the first step that is a fan that is off, everything shut, and no override.
+    pub given: &'a StepInput,
     /// The number of the step: how many are done, so 0 at the start.
     pub step: u64,
     /// The time of day at the beginning of the step, in whole milliseconds since midnight.
@@ -114,7 +122,9 @@ impl Plant {
             steps: 0,
             stands_at_ms: 0,
             rises,
+            underneath: positions,
             state,
+            given: StepInput::new(false, Openings::CLOSED, water),
         })
     }
 
@@ -132,6 +142,7 @@ impl Plant {
     pub fn moment(&self) -> Moment<'_> {
         Moment {
             state: &self.state,
+            given: &self.given,
             step: self.steps,
             time_of_day_ms: self.time_of_day_ms(),
         }
@@ -150,8 +161,8 @@ impl Plant {
     ///
     /// An earlier time than the plant stands at is refused, and nothing is asked. When a command or a water
     /// temperature is refused, the plant stands at the end of the last step that was done, or at the time of the call
-    /// before when no step was. The next call asks again for the same number. So `input` sees that number twice, and
-    /// whatever it keeps has to bear that.
+    /// before when no step was. What the refused step was given counts for nothing, its overrides included. The next
+    /// call asks again for the same number. So `input` sees that number twice, and whatever it keeps has to bear that.
     pub fn advance_to(
         &mut self,
         until_ms: u64,
@@ -169,7 +180,7 @@ impl Plant {
             let refused = |of| AdvanceError::Command { step, of };
             asked.commands.check().map_err(refused)?;
             let refused = |of| AdvanceError::Water { step, of };
-            asked.water.check().map_err(refused)?;
+            asked.water_of_the_coils().check().map_err(refused)?;
             self.step(&asked);
         }
         self.stands_at_ms = until_ms;
@@ -188,22 +199,26 @@ impl Plant {
         let temperatures = each_zone(|i| {
             params.zones[i].after_a_step(&before.zones[i], before.outdoor_air, params.air_heat)
         });
-        let fan = if input.fan { 1.0 } else { 0.0 };
-        let (fan, positions) = (
-            lagged(before.fan, fan, params.fan_s),
-            before.positions.moved_toward(&input.commands, params),
-        );
+        let commanded = if input.served_fan() { 1.0 } else { 0.0 };
+        let fan = if input.overrides.fan.stopped {
+            0.0
+        } else {
+            lagged(before.fan, commanded, params.fan_s)
+        };
+        let (actuators, commands) = (&input.overrides.actuators, input.served_commands());
+        self.underneath = actuators.underneath(&self.underneath.moved_toward(&commands, params));
         self.steps += 1;
         self.stands_at_ms = self.steps * STEP_MS;
         let time_of_day_ms = self.time_of_day_ms();
         let given = Given {
             outdoor_air: at(&self.day.outdoor_air, time_of_day_ms),
             gains: at(&self.day.gains, time_of_day_ms),
-            water: input.water,
+            water: input.water_of_the_coils(),
             fan,
-            positions,
+            positions: actuators.positions(&self.underneath),
             temperatures,
         };
         self.state = given.balanced(&self.params, &mut self.rises, self.params.coil_s);
+        self.given = *input;
     }
 }

@@ -1,8 +1,8 @@
 //! What is refused, with the reason, and where the plant stands after it.
 
 use kelva_bench_plant::{
-    AdvanceError, DAY_MS, Day, FAN_MOST_S, Openings, OutOfRange, Params, Plant, STEP_MS,
-    SetupError, Start, StepInput, Water,
+    ActuatorOverrides, AdvanceError, DAY_MS, Day, FAN_MOST_S, Openings, OutOfRange, Params, Plant,
+    STEP_MS, SensorOverrides, SetupError, Start, StepInput, Water, WaterOverride,
 };
 
 use crate::made_up::{WATER, params, run, start, steady_day, water};
@@ -391,4 +391,63 @@ fn a_refusal_says_what_was_wrong() {
     ] {
         assert_eq!(says, expected);
     }
+}
+
+/// Each number that an override is made from, by the name that its refusal has, with the ends of its range. What is
+/// just outside is refused, and so is what is not finite.
+#[test]
+fn no_override_is_made_from_a_number_that_it_may_not_have() {
+    type Made = fn(f64) -> Result<(), OutOfRange>;
+    let finite = (f64::MIN, f64::MAX);
+    let all: [(&str, Made, (f64, f64)); 6] = [
+        (
+            "bias of a sensor",
+            |it| SensorOverrides::default().biased(it).map(|_| ()),
+            (-1_000.0, 1_000.0),
+        ),
+        (
+            "size of an added noise",
+            |it| SensorOverrides::default().noisy(it, 7).map(|_| ()),
+            (0.0, 1_000.0),
+        ),
+        (
+            "held command",
+            |it| ActuatorOverrides::default().held(it).map(|_| ()),
+            PART,
+        ),
+        (
+            "stuck position",
+            |it| ActuatorOverrides::default().stuck(it).map(|_| ()),
+            PART,
+        ),
+        (
+            "floor of a position",
+            |it| ActuatorOverrides::default().floor(it).map(|_| ()),
+            PART,
+        ),
+        (
+            "temperature of the water",
+            |it| WaterOverride::at(it).map(|_| ()),
+            finite,
+        ),
+    ];
+    for (what, made, (least, most)) in all {
+        for value in [least, most] {
+            assert_eq!(made(value), Ok(()), "{what} {value}");
+        }
+        let (under, over) = (least.next_down(), most.next_up());
+        for value in [under, over, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let of = made(value).unwrap_err();
+            assert_eq!(
+                (of.what, of.place, of.least, of.most),
+                (what, None, least, most)
+            );
+            assert_eq!(of.value.to_bits(), value.to_bits());
+        }
+    }
+    let says = SensorOverrides::default().biased(-1_000.5).unwrap_err();
+    assert_eq!(
+        says.to_string(),
+        "bias of a sensor is -1000.5, and may be from -1000 to 1000"
+    );
 }

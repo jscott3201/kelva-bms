@@ -1,11 +1,13 @@
 //! Simulated time: when the inner steps are done, how calls are spaced, and the tables of the day.
 
 use kelva_bench_plant::{
-    AdvanceError, DAY_MS, Day, Moment, Openings, Params, Plant, STEP_MS, STEP_S, Start, StepInput,
+    ActuatorOverrides, AdvanceError, DAY_MS, Day, DayType, Moment, Openings, Overrides, Params,
+    Plant, STEP_MS, STEP_S, SensorOverrides, Start, StepInput, WaterOverride,
 };
 
 use crate::made_up::{WATER, assert_near, params, start, steady_day};
-use crate::readable::Fold;
+use crate::readable::{Fold, values_of_loops, values_of_points};
+use crate::run::Run;
 
 /// Commands that change from step to step and go by the state, as those of a loop do.
 fn changing(moment: &Moment<'_>, integral: &mut f64) -> StepInput {
@@ -54,6 +56,74 @@ fn a_day_gives_the_same_bytes_however_the_calls_are_spaced() {
     for every_ms in [1_000, 7_300, 60_000] {
         assert_eq!(in_calls_of(every_ms), in_one_call, "calls of {every_ms} ms");
     }
+}
+
+/// The overrides of each step of a day from midnight on, by its number alone: each kind for a while, some of them at the
+/// same time, and a bias that grows.
+fn overrides_of(step: u64) -> Overrides {
+    let mut all = Overrides::default();
+    let (sensor, actuator) = (SensorOverrides::default(), ActuatorOverrides::default());
+    // Of 400 steps, or 67 minutes, the first 300.
+    let of_400 = step % 400;
+    if of_400 >= 300 {
+        return all;
+    }
+    match step / 400 {
+        0 | 7 => all.fan.held = Some(step < 400),
+        8 => all.zones[1].temperature = sensor.frozen(),
+        9 => all.supply_air = sensor.biased(of_400 as f64 / 100.0).unwrap(),
+        10 => all.zones[2].airflow = sensor.noisy(20.0, 3).unwrap(),
+        11 => {
+            all.outdoor_air = sensor.dropped_out();
+            all.actuators.cooling_valve = actuator.stuck(0.4).unwrap();
+        }
+        12 => all.fan.stopped = true,
+        13 => all.fan.status = Some(false),
+        14 => all.actuators.reheat_valves[3] = actuator.floor(0.3).unwrap(),
+        15 => all.actuators.heating_valve = actuator.held(0.2).unwrap(),
+        16 => {
+            all.hot_water = WaterOverride::at(15.0).unwrap();
+            all.chilled_water = WaterOverride::at(18.0).unwrap();
+        }
+        _ => {}
+    }
+    all
+}
+
+/// The state, the loops and the 62 points after each step of a day, with these overrides.
+fn overridden_in_calls_of(every_ms: u64, overrides: fn(u64) -> Overrides) -> Fold {
+    let Run {
+        mut plant,
+        mut loops,
+    } = Run::of(DayType::Shoulder);
+    let (mut fold, mut until_ms) = (Fold::START, 0);
+    while until_ms < DAY_MS {
+        until_ms = DAY_MS.min(until_ms + every_ms);
+        plant
+            .advance_to(until_ms, |moment| {
+                fold.take(moment.state);
+                fold.take_all(values_of_points(&loops.points(moment)));
+                let input = loops.input(moment);
+                fold.take_all(values_of_loops(&loops.readings(moment), loops.control()));
+                StepInput {
+                    overrides: overrides(moment.step),
+                    ..input
+                }
+            })
+            .unwrap();
+    }
+    fold
+}
+
+#[test]
+fn one_set_of_overrides_over_a_day_gives_the_same_bytes_however_the_calls_are_spaced() {
+    let in_one_call = overridden_in_calls_of(DAY_MS, overrides_of);
+    for every_ms in [7_300, 60_000, DAY_MS] {
+        let fold = overridden_in_calls_of(every_ms, overrides_of);
+        assert_eq!(fold, in_one_call, "calls of {every_ms} ms");
+    }
+    let without = overridden_in_calls_of(DAY_MS, |_| Overrides::default());
+    assert_ne!(without, in_one_call);
 }
 
 #[test]
