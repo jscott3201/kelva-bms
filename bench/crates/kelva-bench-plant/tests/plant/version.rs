@@ -1,36 +1,17 @@
-//! The version of the plant: a third digest, over what the plant serves with its defaults.
+//! The version of the plant: a third digest, over its defaults and then over what it serves with them.
 //!
 //! The two other digests have numbers of their own, so a default that is tuned leaves them as they are. This one is made to
-//! move with it, because a fault case was written for the plant as it was.
+//! move with it, because a fault case was written for the plant as it was. The defaults go in first, number by number
+//! (`defaults.rs`), so it moves with each of them, also when no run here shows it. The runs say how the plant works with them.
 
 use kelva_bench_plant::{
-    ActuatorOverrides, DAY_MS, Day, DayType, Loops, Moment, Overrides, Params, Plant, STEP_MS,
-    SensorOverrides, Start, StepInput, Tuning, VERSION, Value, WaterOverride, ZONES,
+    ActuatorOverrides, DAY_MS, Loops, Moment, Overrides, Plant, STEP_MS, SensorOverrides,
+    StepInput, VERSION, Value, WaterOverride,
 };
 
+use crate::defaults::Defaults;
 use crate::made_up::HOUR_MS;
 use crate::readable::Fold;
-
-/// Everything that a run has by default.
-#[derive(Clone)]
-struct Defaults {
-    params: Params,
-    tuning: Tuning,
-    /// What is outdoors, the gains, and the zones at midnight, for each type of day.
-    days: [(Day, [f64; ZONES]); 3],
-}
-
-impl Defaults {
-    fn kept() -> Self {
-        let tuning = Tuning::default();
-        let day = |of: DayType| (of.day(), of.start(tuning.water).zone_temperatures);
-        Self {
-            params: Params::default(),
-            tuning,
-            days: DayType::ALL.map(day),
-        }
-    }
-}
 
 /// One override, by its row in the table of `overrides.rs`.
 struct Given {
@@ -47,8 +28,8 @@ const fn given(what: &'static str, hours: [f64; 2], to: fn(&mut Overrides)) -> G
 /// The winter day of the fourth run: each row of the table in `overrides.rs` once. The fan runs from 03:00 to 18:00, so each
 /// but the first is given while it does.
 ///
-/// Three are given where they take the plant to what no day without a fault has, so that the version also moves with those
-/// defaults: the cooling coil at its capacity, for which two act together, the heating coil at its own, and outdoor air that
+/// Three are given where they take the plant to what no day without a fault has, so that the version also moves with how it
+/// works there: the cooling coil at its capacity, for which two act together, the heating coil at its own, and outdoor air that
 /// reads warmer than the return air and then colder again, by which the hysteresis of the economizer counts.
 const EACH_OVERRIDE_ONCE: [Given; 11] = [
     given("the fan held on at night", [1.0, 1.5], |all| {
@@ -98,11 +79,7 @@ fn day(
     day_type: usize,
     overrides: impl Fn(u64) -> Overrides,
 ) -> Fold {
-    let (day, zone_temperatures) = of.days[day_type];
-    let start = Start {
-        zone_temperatures,
-        ..DayType::ALL[day_type].start(of.tuning.water)
-    };
+    let (day, start) = of.days[day_type];
     let mut plant = Plant::new(of.params, day, start).unwrap();
     let mut loops = Loops::new(of.tuning, 0, &plant).unwrap();
     for step in 1..=DAY_MS / STEP_MS {
@@ -127,8 +104,9 @@ fn day(
     fold
 }
 
+/// The defaults, and a day of each type behind them.
 fn three_days(of: &Defaults) -> Fold {
-    (0..3).fold(Fold::START, |fold, day_type| {
+    (0..3).fold(of.fold(), |fold, day_type| {
         day(fold, of, day_type, |_| Overrides::default())
     })
 }
@@ -152,33 +130,12 @@ fn version(of: &Defaults) -> String {
     format!("{:016x}", day_of_overrides(three_days(of), of, None).0)
 }
 
-/// When this is red, the plant serves other values than it did. If that is meant, the number on the left goes into `VERSION`,
+/// When this is red, the plant has another default or serves other values than it did. If that is meant, the number on the left goes into `VERSION`,
 /// and into every case file of this repository. `docs/testing.md`, "The gate plant", has the steps.
 #[test]
 fn the_plant_with_its_defaults_has_the_version_that_is_kept() {
     for run in ["first", "second"] {
         assert_eq!(version(&Defaults::kept()), VERSION, "the {run} run");
-    }
-}
-
-/// What a default belongs to, and a small change of it.
-type Change = (&'static str, fn(&mut Defaults));
-
-#[test]
-fn another_default_of_the_plant_of_the_loops_or_of_a_day_gives_another_version() {
-    let changes: [Change; 5] = [
-        ("Params", |of| of.params.fan_rise += 0.001),
-        ("Tuning", |of| of.tuning.zone_heating.gain += 0.001),
-        ("the outdoor air of a day", |of| {
-            of.days[1].0.outdoor_air[13] += 0.001;
-        }),
-        ("the gains of a day", |of| of.days[2].0.gains[9] += 0.001),
-        ("where a day begins", |of| of.days[0].1[4] += 0.001),
-    ];
-    for (what, change) in changes {
-        let mut of = Defaults::kept();
-        change(&mut of);
-        assert_ne!(version(&of), VERSION, "{what}");
     }
 }
 

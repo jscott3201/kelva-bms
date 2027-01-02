@@ -331,10 +331,10 @@ read and the order of a step.
   they read, give and keep. The gate of a pull request checks it on x86-64 and the daily run on ARM64. Each run has numbers of its
   own, so a default that is tuned does not move it. Nor does a value of the physics that becomes readable: it is not added to the
   list in `readable.rs`.
-- **The plant's version** is a third digest, `VERSION` in `src/lib.rs`. `tests/plant/version.rs` folds the 62 points after each step
-  of four runs with the plant's defaults: a day of each type, and a winter day in which each override of the table in
-  `src/overrides.rs` acts once. So it does move with a default. Each was changed by 1 % once by hand, and only the hysteresis of
-  the economizer took more, 5 %. A fault case names the version as its `source.plant_version`, and one for another is refused.
+- **The plant's version** is a third digest, `VERSION` in `src/lib.rs`. `tests/plant/version.rs` folds each number of the
+  plant's defaults, in `Params`, `Tuning` and `DayType`, and then the 62 points after each step of four runs with them: a day of each
+  type, and a winter day in which each override of the table in `src/overrides.rs` acts once. So it moves with each default, however
+  little that changes and also when the runs do not show it. A fault case names the version as its `source.plant_version`, and one for another is refused.
   When the test is red and the change of the plant is meant, put the version that it prints into `VERSION`, and give it to each
   case file that is kept in this repository, in the same pull request. An override that is new in the table gets a time in the
   fourth run.

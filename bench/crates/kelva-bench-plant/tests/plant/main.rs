@@ -10,6 +10,7 @@ mod balances;
 mod boxes;
 mod coils;
 mod days;
+mod defaults;
 mod digest;
 mod digest_of_the_loops;
 mod energy;
