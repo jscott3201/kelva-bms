@@ -37,9 +37,10 @@ const BESIDE: [&str; 2] = [
     "INSERT OR IGNORE INTO {t} (id, source, name, mode) VALUES ('{id}', 'published', 'Theirs', 'on')",
 ];
 
-fn alter(folder: &Folder, table: Table, does: &str, id: usize) {
+fn alter(somebody: &Connection, table: Table, does: &str, id: usize) {
     let does = does.replace("{t}", table.shape.name);
-    drop(other(folder, &does.replace("{id}", IDS[id])));
+    let does = does.replace("{id}", IDS[id]);
+    somebody.execute_batch(&does).unwrap();
 }
 
 fn rows_of(head: &Head) -> Vec<(String, Vec<Value>)> {
@@ -131,11 +132,13 @@ proptest! {
         table in select(vec![PUMPS, ZONES, DELETING, ALL_OURS]),
     ) {
         let (folder, _store, mut writer) = made();
+        // It does not wait for the disk, which takes most of the time otherwise.
+        let somebody = other(&folder, "PRAGMA synchronous = OFF");
         for (round, (alters, head, beside)) in (1..).zip(rounds) {
             for (does, id) in alters {
                 let is_zone = table.shape.name == ZONES.shape.name;
                 let does = if is_zone { does % OF_A_ZONE } else { does };
-                alter(&folder, table, ALTERS[does], id);
+                alter(&somebody, table, ALTERS[does], id);
             }
             let compared = stored(&folder, table);
             let wanted = wanted(table, &rows_of(&head));
@@ -149,7 +152,7 @@ proptest! {
             };
             for (does, id) in beside {
                 let does = if table.only.is_some() { does } else { 0 };
-                alter(&folder, table, BESIDE[does], id);
+                alter(&somebody, table, BESIDE[does], id);
             }
             let before = stored(&folder, table);
             let changed = writer.change(|change| difference.apply(change, round as u64));
