@@ -142,8 +142,8 @@ async fn a_claim_is_in_doubt_until_it_is_read_at_the_device_that_has_the_name_of
     assert_eq!(left(&commands), [Slot::Holds(Value::Number(21.0))]);
 }
 
-/// This holds one reading of the rule for a slot that comes to another place. The order was made at the place that the
-/// slot keeps, so the slot is known when the call ends. It is unread from the next look on, which finds another place.
+/// A place that changes during a call leaves the call as the driver reported it, and the slot is read once more after the
+/// next look for losses.
 #[tokio::test(start_paused = true)]
 async fn what_the_driver_reports_counts_also_when_the_place_changes_while_the_order_is_at_the_device()
  {
