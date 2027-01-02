@@ -3,7 +3,7 @@
 
 Code that ships in a workspace's built output, what the node serves, passes deny.toml's
 [licenses] allow list exactly. A build-only package, one that runs only while building or checking
-so that none of its code is in the output, may also use a licence from npm-licences.json's
+and whose code is not in the output, may also use a licence from npm-licences.json's
 build-only-licences, each there with its reason (owner, 2026-12-21). Every package in a lockfile
 counts as shipped unless npm-licences.json names it build-only for that workspace, by name pattern
 and with a reason (build lead, 2026-12-21). A licence in neither list fails until a person adds it
@@ -32,8 +32,9 @@ but no package in the lockfile holds, a build that wrote no map or whose maps na
 workspace or no package under node_modules, and a build-only entry that names no package, so that
 the list cannot outlive what it names. So does a pattern that starts with a wildcard, and one that
 matches more than WIDE packages without a `wide` reason saying why. In npm-licences.json a key that
-is there twice fails at every level, and so does a key, a value or a type that is not described
-above, in any workspace's entries. The check prints what each build-only entry matches.
+is there twice fails at every level, as does a lone surrogate or a DEL in a key or a text. So does a
+key, a value or a type that is not described above, in any workspace's entries. The check prints
+what each build-only entry matches.
 """
 
 from __future__ import annotations
@@ -60,6 +61,9 @@ WIDE = 16
 WILDCARD = re.compile(r"[*?\[]")
 IDENTIFIER = re.compile(r"[A-Za-z0-9.+-]+")
 WORKSPACE = re.compile(r"[a-z][a-z0-9-]*")
+# What JSON lets a string of the list hold and no text of ours may: a lone surrogate, which cannot
+# be printed, and DEL.
+UNWRITABLE = re.compile(r"[\x7f\ud800-\udfff]")
 
 
 class Refused(Exception):
@@ -93,12 +97,17 @@ def read_json(path: Path, what: str) -> object:
 
 
 def read_list(path: Path, what: str) -> object:
-    """A JSON file of ours, in UTF-8. Refused, unlike read_json, when an object at any level has a
-    key twice, which Python's json would take in silence, and with the line of a syntax error."""
+    """A JSON file of ours, in UTF-8 without a BOM. Refused, unlike read_json, when an object at any
+    level has a key twice, which Python's json would take in silence, or a key or a text that is
+    UNWRITABLE. A syntax error names its line."""
 
     def once(pairs: list[tuple[str, object]]) -> dict:
         table: dict[str, object] = {}
         for key, value in pairs:
+            if UNWRITABLE.search(key):
+                raise Refused(f"{what} has the key {key!r}, with a lone surrogate or a DEL")
+            if isinstance(value, str) and UNWRITABLE.search(value):
+                raise Refused(f"{what} gives {key!r} a text with a lone surrogate or a DEL")
             if key in table:
                 raise Refused(f"{what} has the key {key!r} twice in one object")
             table[key] = value
@@ -682,7 +691,22 @@ def program_failures() -> list[str]:
              "has a key 'ws' that is not"),
             ("a_list_for_build_only", policy(ws=entries(["tool"])), "is missing or no object"),
             ("a_list_for_an_entry", policy(ws=entries({"tool": ["a"]})), "gives 'tool' neither"),
-            ("an_unknown_key", '{"build-only-licences": {}, "$schema": "x"}', "a key '$schema'"),
+            ("a_top_key_with_a_text_value", '{"build-only-licences": {}, "$schema": "x"}',
+             "a key '$schema'"),
+            ("a_surrogate_in_a_pattern", policy(ws=entries({"to\ud800": "a"})),
+             "has the key 'to\\ud800', with"),
+            ("a_surrogate_in_a_reason", policy(ws=entries({"tool": "a \udfff"})),
+             "gives 'tool' a text"),
+            ("a_del_in_a_pattern", '{"to\x7f": 1}', "has the key 'to\\x7f', with"),
+            ("a_del_in_a_reason", '{"tool": "a \x7f"}', "gives 'tool' a text"),
+            ("null_licences", '{"build-only-licences": null}', "is missing or no object"),
+            ("a_null_licence_reason", policy({"MPL-2.0": None}, ws=entries({})),
+             "gives 'MPL-2.0' no reason"),
+            ("a_blank_reason", policy(ws=entries({"tool": "  "})), "gives 'tool' no reason"),
+            ("an_entry_without_a_reason", policy(ws=entries({"tool": {"wide": "w"}})),
+             "gives 'tool' neither"),
+            ("an_empty_workspace", policy(ws={}), "has a key 'ws' that is not"),
+            ("a_number_past_the_limit", '{"ws": ' + "1" * 5000 + "}", "is not JSON (Exceeds the limit"),
             ("a_file_that_is_no_json", '{\n  "ws": x\n}\n', "is not JSON (line 2:"),
             ("a_file_that_nests_too_deeply", "[" * 1_000_000, "nests too deeply"),
         ):
@@ -691,6 +715,10 @@ def program_failures() -> list[str]:
         lay_out()
         (tree / POLICY).write_bytes(good.encode("utf-16"))
         run("a_file_that_is_not_utf_8_fails", 1, f"{POLICY} is not JSON")
+        (tree / POLICY).write_bytes(b"\xef\xbb\xbf" + good.encode("utf-8"))
+        run("a_file_with_a_bom_fails", 1, f"{POLICY} is not JSON (line 1:")
+        (tree / POLICY).write_bytes(good.encode("utf-8").replace(b"a build", b"a \xff"))
+        run("a_byte_that_is_no_utf_8_fails", 1, "can't decode")
         lay_out({LOCK: None})
         run("a_missing_lockfile_fails", 1, "ws/package-lock.json cannot be read")
         lay_out({LOCK: "{"})
@@ -713,7 +741,7 @@ def program_failures() -> list[str]:
         run("maps_whose_paths_lead_nowhere_fail", 1, "name no file in the workspace")
         lay_out({"deny.toml": '[licenses]\nallow = []\n'})
         run("an_empty_deny_list_fails", 1, "deny.toml has no [licenses] allow list")
-        lay_out({POLICY: policy({"MPL-2.0": ""}, ws=entries({}))})
+        lay_out({POLICY: policy({"MPL-2.0": " "}, ws=entries({}))})
         run("a_licence_without_a_reason_fails", 1, "gives 'MPL-2.0' no reason")
         lay_out({POLICY: policy(ws={"buildonly": {"tool": "a tool"}})})
         run("a_misspelt_table_fails", 1, "a key 'ws' that is not <workspace>.build-only")
