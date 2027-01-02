@@ -163,7 +163,8 @@ fn a_rollback_goes_by_the_same_rules_when_somebody_has_altered_a_draft_by_hand()
     any_run_is_rolled_back_by_the_rules(true);
 }
 
-/// Tries 50 cases. In each of them somebody has altered one of the drafts, or in none.
+/// Tries 50 cases, and up to 100 more while an end is missing. In each of them somebody has altered one of the drafts, or in
+/// none.
 fn any_run_is_rolled_back_by_the_rules(is_altered: bool) {
     let mut config = ProptestConfig {
         cases: 50,
@@ -173,6 +174,10 @@ fn any_run_is_rolled_back_by_the_rules(is_altered: bool) {
     // With one seed for both tests, they would try the same publications.
     if let (true, RngSeed::Fixed(seed)) = (is_altered, &mut config.rng_seed) {
         *seed = !*seed;
+    }
+    // As many steps to a small case as 100 cases would have, unless somebody has set another number.
+    if config.max_shrink_iters == u32::MAX {
+        config.max_shrink_iters = 400;
     }
     let ends = Ends::default();
     let index = any::<prop::sample::Index>;

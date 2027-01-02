@@ -766,6 +766,10 @@ fn so_many_go_well(cases: u32, are_others: bool) {
     if let (true, RngSeed::Fixed(seed)) = (are_others, &mut config.rng_seed) {
         *seed = !*seed;
     }
+    // As many steps to a small case as all the cases together would have, unless somebody has set another number.
+    if config.max_shrink_iters == u32::MAX {
+        config.max_shrink_iters = self::cases().saturating_mul(4);
+    }
     let any_events = proptest::collection::vec(any_event(), 1..25);
     let run = TestRunner::new(config).run(&any_events, |events| {
         let runtime = tokio::runtime::Builder::new_current_thread()
