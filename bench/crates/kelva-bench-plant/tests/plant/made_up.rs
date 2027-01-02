@@ -148,6 +148,8 @@ pub fn tuning() -> Tuning {
 pub struct ByHand {
     pub loops: Loops,
     pub state: State,
+    /// What the step before was given, for the overrides of the sensors and for the commands that are served.
+    pub given: StepInput,
     pub time_of_day_ms: u64,
     step: u64,
 }
@@ -172,6 +174,7 @@ impl ByHand {
         Self {
             loops: Loops::new(tuning, 0, &plant).unwrap(),
             state,
+            given: StepInput::new(true, Openings::CLOSED, WATER),
             time_of_day_ms: 12 * HOUR_MS,
             step,
         }
@@ -181,6 +184,7 @@ impl ByHand {
     pub fn moment(&self) -> Moment<'_> {
         Moment {
             state: &self.state,
+            given: &self.given,
             step: self.step,
             time_of_day_ms: self.time_of_day_ms,
         }
@@ -190,6 +194,7 @@ impl ByHand {
     pub fn step(&mut self) -> Control {
         self.loops.input(Moment {
             state: &self.state,
+            given: &self.given,
             step: self.step,
             time_of_day_ms: self.time_of_day_ms,
         });

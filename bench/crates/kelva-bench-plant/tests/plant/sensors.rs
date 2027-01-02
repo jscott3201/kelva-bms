@@ -1,10 +1,11 @@
 //! What the sensors read: the noise by its numbers, and each signal for itself.
 
 use kelva_bench_plant::{
-    Loops, Moment, NoiseSizes, Openings, Plant, Readings, Start, State, Tuning, draw, noise,
+    Loops, Moment, NoiseSizes, Openings, Plant, Readings, Start, State, StepInput, Tuning, draw,
+    noise,
 };
 
-use crate::made_up::{params, start, steady_day, tuning};
+use crate::made_up::{WATER, params, start, steady_day, tuning};
 
 const SIZES: NoiseSizes = NoiseSizes {
     air: 0.5,
@@ -92,13 +93,14 @@ fn read(noise: NoiseSizes, seed: u64, state: &State, step: u64) -> Readings {
     let loops = Loops::new(tuning, seed, &running()).unwrap();
     loops.readings(Moment {
         state,
+        given: &StepInput::new(false, Openings::CLOSED, WATER),
         step,
         time_of_day_ms: 0,
     })
 }
 
 /// The 19 readings in the order of their numbers.
-fn by_number(readings: &Readings) -> Vec<f64> {
+pub fn by_number(readings: &Readings) -> Vec<f64> {
     let zones = &readings.zones;
     let mut all = vec![
         readings.outdoor_air,
@@ -112,18 +114,25 @@ fn by_number(readings: &Readings) -> Vec<f64> {
     all
 }
 
+/// What is true of each of the 19 in the order of their numbers, and the size of the noise of its sensor.
+pub fn true_values(state: &State, sizes: &NoiseSizes) -> Vec<(f64, f64)> {
+    let NoiseSizes { air, zone, airflow } = *sizes;
+    let mut of = vec![
+        (state.outdoor_air, air),
+        (state.return_air, air),
+        (state.mixed_air, air),
+        (state.supply_air, air),
+    ];
+    of.extend(state.zones.map(|it| (it.temperature, zone)));
+    of.extend(state.zones.map(|it| (it.airflow, airflow)));
+    of.extend(state.zones.map(|it| (it.reheat.leaving_air, air)));
+    of
+}
+
 #[test]
 fn each_of_the_19_sensors_reads_its_true_value_with_the_noise_of_its_own_number() {
     let state = *running().state();
-    let mut of = vec![
-        (state.outdoor_air, 0.5),
-        (state.return_air, 0.5),
-        (state.mixed_air, 0.5),
-        (state.supply_air, 0.5),
-    ];
-    of.extend(state.zones.map(|zone| (zone.temperature, 0.25)));
-    of.extend(state.zones.map(|zone| (zone.airflow, 8.0)));
-    of.extend(state.zones.map(|zone| (zone.reheat.leaving_air, 0.5)));
+    let of = true_values(&state, &SIZES);
     for step in [0, 1, 8_640] {
         let readings = by_number(&read(SIZES, 7, &state, step));
         assert_eq!(readings.len(), 19);

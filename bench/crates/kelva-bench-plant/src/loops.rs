@@ -4,8 +4,8 @@ use crate::air_loop::{Scale, economizer, supply_air_setpoint};
 use crate::input::each_zone;
 use crate::pi::LoopState;
 use crate::{
-    Moment, Openings, Period, Plant, Readings, Setpoints, StepInput, Tuning, TuningError, ZONES,
-    ZoneControl,
+    Moment, Openings, Period, Plant, Points, Readings, Setpoints, StepInput, Tuning, TuningError,
+    ZONES, ZoneControl,
 };
 
 /// The controllers of the air handler and the five boxes. They act on readings and never on a true value.
@@ -42,9 +42,14 @@ pub struct Loops {
 /// What the loops give for an inner step, and all that they keep for the next.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Control {
-    /// Whether the fan is commanded on.
+    /// The period that the step begins in.
+    pub period: Period,
+    /// What the loops went by: for each sensor the last number that it gave. So they go on with it while the sensor has
+    /// dropped out, and a frozen one repeats it.
+    pub readings: Readings,
+    /// Whether the fan is commanded on. An override may hold another command: this is what the loops ask for.
     pub fan: bool,
-    /// The commands of the 13 actuators.
+    /// The commands of the 13 actuators, as the loops ask for them.
     pub commands: Openings,
     /// The setpoints of the zones that stand now. At night no loop acts on them.
     pub setpoints: Setpoints,
@@ -72,7 +77,7 @@ impl Loops {
     pub fn new(tuning: Tuning, seed: u64, plant: &Plant) -> Result<Self, TuningError> {
         tuning.check()?;
         let moment = plant.moment();
-        let readings = Readings::of(moment.state, moment.step, seed, &tuning.noise);
+        let readings = Readings::of(moment, seed, &tuning.noise);
         let period = tuning.hours.period(moment.time_of_day_ms);
         // A plant starts with a number for each reading, so the end of the reset is never what stands.
         let setpoint_before = tuning.supply_air_reset[0].supply_air;
@@ -87,12 +92,32 @@ impl Loops {
         })
     }
 
-    /// What the sensors read at a moment of the plant: that of the next step, or the one that stands after the last.
+    /// What the loops go by at a moment of the plant: that of the next step, or the one that stands after the last.
     pub fn readings(&self, moment: Moment<'_>) -> Readings {
-        Readings::of(moment.state, moment.step, self.seed, &self.tuning.noise)
+        let last = &self.stood(moment).readings;
+        Readings::of(moment, self.seed, &self.tuning.noise).or_last(&moment.given.overrides, last)
     }
 
-    /// Where the loops stand after the last step that they were asked for, or at rest before the first.
+    /// The row of points at a moment of the plant, as the step before it left them: [`Plant::moment`] gives the one that
+    /// stands now.
+    ///
+    /// A step that was refused was not made, so after it the row is the same as before, whole.
+    pub fn points(&self, moment: Moment<'_>) -> Points {
+        Points::of(moment, self.stood(moment), &self.readings(moment))
+    }
+
+    /// Where the loops stood after the last step that was made before a moment. What they gave for the step of the
+    /// moment itself does not count: it may have been refused.
+    fn stood(&self, moment: Moment<'_>) -> &Control {
+        if self.asked == Some(moment.step) {
+            &self.before
+        } else {
+            &self.control
+        }
+    }
+
+    /// Where the loops stand after the last step that they were asked for, or at rest before the first. The plant may
+    /// have refused that step: [`Loops::points`] goes by the last one that was made.
     pub fn control(&self) -> &Control {
         &self.control
     }
@@ -124,6 +149,8 @@ impl Control {
         economizer_before: bool,
     ) -> Self {
         Self {
+            period,
+            readings: *readings,
             fan: false,
             commands: Openings::CLOSED,
             setpoints: match period {
