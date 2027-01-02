@@ -21,7 +21,9 @@
 //!
 //! Some of the last entries are made by the stop itself, of what the scan threads and the clock have told since the last
 //! look. So the stop is [called](Entries::call_the_stop) before these are put into the queue, and the second counts from
-//! there. That is a moment before the step of the journal begins, because nothing waits in between.
+//! there. That is a moment before the step of the journal begins, because nothing waits in between. An entry that is made
+//! earlier in the stop, such as that of a part which is found dead while the claims are released, comes before the call. It
+//! can still be refused in the pause after an error of the disk, and then it is counted like any other.
 //!
 //! After an error of the disk the [writer](kelva_base::store::Writer) leaves the store alone for a while and refuses every
 //! change with the last error. That holds while the node runs. Nobody tries again after a stop, so two tries [ask the store
