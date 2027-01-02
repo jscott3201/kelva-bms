@@ -282,7 +282,7 @@ fn tell_of_the_start(file: &Path, configuration: &Configuration, boot: &Boot) {
     let (store, id) = (configuration.store(), boot.id.as_str());
     info!(version, ?file, ?store, boot = id, "the node starts");
     if !boot.is_of_machine {
-        // Nothing is released yet, and a start that is refused later releases nothing.
+        // Nothing is released yet, and a start that is refused may end before anything is.
         info!(
             "this system does not name its boots, so a node that runs releases the claims from before its start"
         );
