@@ -19,6 +19,11 @@ const DIFFERENCE: PointUnit = PointUnit {
     scale: Scale::Difference,
 };
 
+const FAHRENHEIT: PointUnit = PointUnit {
+    unit: Unit::DegreesFahrenheit,
+    scale: Scale::Absolute,
+};
+
 /// Does something to the binding of `x` and to what its point declares.
 type Changes = fn(&mut InputBinding, &mut Point);
 
@@ -53,7 +58,7 @@ fn passes_a_fault(it: &mut InputBinding, reason: &str) {
     };
 }
 
-const DIFFERENCES: [(&str, Changes); 12] = [
+const DIFFERENCES: [(&str, Changes); 13] = [
     ("nothing", |_, _| {}),
     ("the point", |it, _| it.point = other_point()),
     ("the unit", |it, point| {
@@ -61,6 +66,10 @@ const DIFFERENCES: [(&str, Changes); 12] = [
     }),
     ("the scale", |it, point| {
         it.unit = Some(DIFFERENCE);
+        point.accepts = number(it.unit, Some(0.0..=100.0));
+    }),
+    ("another unit", |it, point| {
+        it.unit = Some(FAHRENHEIT);
         point.accepts = number(it.unit, Some(0.0..=100.0));
     }),
     ("a shorter age limit", |it, _| {
@@ -85,7 +94,6 @@ const DIFFERENCES: [(&str, Changes); 12] = [
 
 #[test]
 fn a_difference_in_one_thing_that_is_bound_or_in_the_program_is_another_instance() {
-    assert_eq!(Unit::ALL.len(), 1, "a second unit belongs into the list");
     let own = made_up::rule();
     let mut names: Vec<_> = DIFFERENCES.map(|(what, it)| (what, named(&own, it))).into();
     let other = made_up::another_revision();
@@ -170,7 +178,7 @@ fn each_input_has_the_basis_of_its_own_point_and_another_one_of_the_second_is_an
 fn another_reason_and_approver_or_the_limits_of_the_point_written_out_is_the_same_instance() {
     let own = made_up::rule();
     let another_reason = named(&own, |it, _| passes_a_fault(it, "another reason"));
-    assert_eq!(another_reason, named(&own, DIFFERENCES[10].1));
+    assert_eq!(another_reason, named(&own, DIFFERENCES[11].1));
     let written_out = named(&own, |it, _| {
         (it.max_age, it.range) = (Some(Duration::from_secs(15)), Some(0.0..=100.0));
     });
