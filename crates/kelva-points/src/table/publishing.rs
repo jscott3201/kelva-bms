@@ -223,7 +223,8 @@ impl PublisherHandle {
             WrongTime::AfterNow => PublishRefused::AfterNow(point),
             WrongTime::Outdated => PublishRefused::Outdated(point),
         })?;
-        let value = entry.judged(value.map_err(BadCause::PublisherSaysBad));
+        // The service names the unit with the point, so nobody has stated it.
+        let value = entry.judged(value.map_err(BadCause::PublisherSaysBad), false);
         let taken = match &value {
             Ok(_) => Taken::Good,
             Err(refused) => Taken::Bad(refused.cause.clone()),

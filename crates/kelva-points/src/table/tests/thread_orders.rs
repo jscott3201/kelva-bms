@@ -146,7 +146,7 @@ impl Intake {
         let entries = self.0.slots[&id()].entries.lock().unwrap();
         let samples = entries.iter().filter_map(|entry| entry.last.as_ref());
         samples
-            .map(|it| (it.arrival.stamp.sequence, it.value.clone().unwrap()))
+            .map(|it| (it.arrival.stamp.sequence, it.value.clone().unwrap().value))
             .collect()
     }
 }

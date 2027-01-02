@@ -24,6 +24,7 @@
 //!             unit: Unit::DegreesCelsius,
 //!             scale: Scale::Absolute,
 //!         }),
+//!         unit_is_stated: false,
 //!         range: Some(-40.0..=80.0),
 //!     },
 //!     stale_after: Duration::from_secs(15),
@@ -37,6 +38,7 @@
 //!
 //! intake.take(id, Observation {
 //!     value: Ok(Value::Number(13.0)),
+//!     unit_stated: false,
 //!     flags: None,
 //!     via: Via::FirstRead,
 //!     arrived: clock.now(),
@@ -250,8 +252,16 @@ struct DownMark {
 
 #[derive(Clone, Debug)]
 struct Sample {
-    value: Result<Value, Refused>,
+    value: Result<Passed, Refused>,
     arrival: Arrival,
+}
+
+/// A value that passed every check. What the node says of its unit stays with it for as long as it does.
+#[derive(Clone, Debug)]
+struct Passed {
+    value: Value,
+    /// As in [`Observation::unit_stated`].
+    unit_stated: bool,
 }
 
 /// What a sample leaves behind when its value is refused.
@@ -260,7 +270,7 @@ struct Refused {
     cause: BadCause,
     /// The last value that passed before it and when that arrived, if any did since the point was
     /// enabled.
-    last_good: Option<(Value, MonotonicTime)>,
+    last_good: Option<(Passed, MonotonicTime)>,
 }
 
 impl Intake {
@@ -307,6 +317,9 @@ impl Intake {
             }
             if !has_usable_range(&point.accepts) {
                 return Err(InvalidPoint::UnusableRange(id));
+            }
+            if point.unit_is_stated() && point.unit().is_none() {
+                return Err(InvalidPoint::NoUnitToState(id));
             }
             let ages = SHORTEST_AGE..=LONGEST_AGE;
             if publisher.is_some() && !ages.contains(&point.stale_after) {
@@ -365,7 +378,8 @@ impl Intake {
             }
             return Err(refused);
         }
-        let value = entry.judged(observation.value.map_err(BadCause::Unreadable));
+        let value = observation.value.map_err(BadCause::Unreadable);
+        let value = entry.judged(value, observation.unit_stated);
         let arrival = Arrival {
             stamp: self.0.stamp(&mut turn, observation.arrived),
             received,
@@ -588,20 +602,22 @@ impl Entry {
     }
 
     /// What the next sample of the point has for a value: `value` when it passes, and otherwise why it does not, with
-    /// the last good value from before it.
-    fn judged(&self, value: Result<Value, BadCause>) -> Result<Value, Refused> {
+    /// the last good value from before it. `unit_stated` is said of this value alone, so nothing is left of it when the value
+    /// does not pass.
+    fn judged(&self, value: Result<Value, BadCause>, unit_stated: bool) -> Result<Passed, Refused> {
         value
             .and_then(|value| self.point.check(value))
+            .map(|value| Passed { value, unit_stated })
             .map_err(|cause| Refused {
                 cause,
                 last_good: self
                     .last_good()
-                    .map(|(value, received)| (value.clone(), received)),
+                    .map(|(passed, received)| (passed.clone(), received)),
             })
     }
 
     /// What follows this entry when a sample is taken in.
-    fn with_sample(&self, value: Result<Value, Refused>, arrival: Arrival) -> Self {
+    fn with_sample(&self, value: Result<Passed, Refused>, arrival: Arrival) -> Self {
         Self {
             point: Arc::clone(&self.point),
             as_of: arrival.received,
@@ -613,14 +629,14 @@ impl Entry {
 
     /// The last value that passed and when it arrived: that of the last sample, or the one kept from
     /// before it.
-    fn last_good(&self) -> Option<(&Value, MonotonicTime)> {
+    fn last_good(&self) -> Option<(&Passed, MonotonicTime)> {
         let sample = self.last.as_ref()?;
         match &sample.value {
-            Ok(value) => Some((value, sample.arrival.received)),
+            Ok(passed) => Some((passed, sample.arrival.received)),
             Err(refused) => refused
                 .last_good
                 .as_ref()
-                .map(|(value, received)| (value, *received)),
+                .map(|(passed, received)| (passed, *received)),
         }
     }
 }
@@ -676,7 +692,7 @@ impl Reading {
         };
         match self.sample_age() {
             Some(age) if age < point.stale_after => match &sample.value {
-                Ok(value) => PointState::Ok { value, age },
+                Ok(Passed { value, .. }) => PointState::Ok { value, age },
                 Err(Refused { cause, .. }) => PointState::Bad {
                     cause,
                     last: self.last_good(),
@@ -687,6 +703,16 @@ impl Reading {
                 last: self.last_good(),
             },
         }
+    }
+
+    /// Whether the value in [`state`](Self::state), the ok one or the last good one, is a number whose unit the device did
+    /// not say: a person [stated](Point::unit_is_stated) it. False when the device named the unit, and without a value.
+    ///
+    /// Show it wherever the value is shown. It is the node's own mark, and none of what the device says of its point.
+    #[must_use]
+    pub fn unit_stated_not_read(&self) -> bool {
+        let last_good = self.entry.last_good();
+        last_good.is_some_and(|(passed, _)| passed.unit_stated)
     }
 
     /// The quality alone, to record or to compare.
@@ -720,9 +746,9 @@ impl Reading {
     }
 
     fn last_good(&self) -> Option<LastValue<'_>> {
-        let (value, received) = self.entry.last_good()?;
+        let (passed, received) = self.entry.last_good()?;
         Some(LastValue {
-            value,
+            value: &passed.value,
             age: self.age_of(received),
         })
     }
@@ -895,6 +921,8 @@ pub enum InvalidPoint {
     UnusableRange(PointId),
     /// The stale-after time is zero, so that no value would ever be fresh.
     NeverUsable(PointId),
+    /// Its unit is [stated](Point::unit_is_stated), and it has none.
+    NoUnitToState(PointId),
     /// The age declared for a published point is below [`SHORTEST_AGE`] or above [`LONGEST_AGE`].
     AgeOutOfBounds(PointId),
 }
@@ -910,6 +938,12 @@ impl fmt::Display for InvalidPoint {
             ),
             Self::NeverUsable(point) => {
                 write!(f, "the stale-after time of the point {point} is zero")
+            }
+            Self::NoUnitToState(point) => {
+                write!(
+                    f,
+                    "the unit of the point {point} is stated, and it has none"
+                )
             }
             Self::AgeOutOfBounds(point) => write!(
                 f,

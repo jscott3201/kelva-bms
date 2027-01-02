@@ -64,6 +64,7 @@ pub fn setpoint() -> Point {
         name: FieldText::new("Supply air temperature setpoint"),
         accepts: Accepts::Number {
             unit: Some(CELSIUS),
+            unit_is_stated: false,
             range: Some(10.0..=30.0),
         },
         stale_after: 15 * SECOND,

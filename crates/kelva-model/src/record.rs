@@ -26,6 +26,7 @@
 //!     value: ValueType::Text,
 //!     presence: Presence::Needed,
 //!     class: FieldClass::Configured(ChangeClass::Label),
+//!     counts_on_a_new_row: false,
 //! };
 //! ```
 //!
@@ -39,6 +40,7 @@
 //!     name: "name",
 //!     value: ValueType::Text,
 //!     presence: Presence::Needed,
+//!     counts_on_a_new_row: false,
 //! };
 //! ```
 //!
@@ -50,6 +52,7 @@
 //!     name: "name",
 //!     presence: Presence::Needed,
 //!     class: FieldClass::Configured(ChangeClass::Label),
+//!     counts_on_a_new_row: false,
 //! };
 //! ```
 //!
@@ -61,6 +64,7 @@
 //!     name: "name",
 //!     value: ValueType::Text,
 //!     class: FieldClass::Configured(ChangeClass::Label),
+//!     counts_on_a_new_row: false,
 //! };
 //! ```
 //!
@@ -111,7 +115,8 @@ pub struct Record {
     pub(crate) section: Section,
     /// What a row is found by. It is none of the fields.
     pub(crate) key: KeyType,
-    /// The class of a change that brings a new one.
+    /// The class of a change that brings a new one. Each field that [counts on a new row](Field::counts_on_a_new_row) and is
+    /// there adds its own.
     pub(crate) added: ChangeClass,
     /// The class of a change that takes one away.
     pub(crate) removed: ChangeClass,
@@ -130,6 +135,11 @@ pub struct Field {
     pub presence: Presence,
     /// Who changes it, and how.
     pub class: FieldClass,
+    /// Whether a new row that has this field is a change of the field's [class](Self::class) too, beside that of a new row.
+    ///
+    /// It goes by the field being there, whatever stands in it. So what a person has to decide about is not published as a
+    /// mere addition. A row that was taken out and comes back is a new one.
+    pub counts_on_a_new_row: bool,
 }
 
 /// Whether a field has to be there. A `null` is not there.
@@ -218,6 +228,7 @@ const fn configured(
         value,
         presence,
         class: FieldClass::Configured(change),
+        counts_on_a_new_row: false,
     }
 }
 

@@ -52,6 +52,7 @@ async fn a_good_value_comes_with_its_unit_its_age_and_how_it_was_got() {
                 },
                 // Rounded up: it is never said to be younger than it is.
                 "age_ms": 2001,
+                "unit_stated": false,
             },
             "last_sample": {
                 "via": "poll",
@@ -103,6 +104,7 @@ async fn a_value_that_is_not_ok_is_only_ever_a_last_good_one() {
             "unit": {"code": "DEG_C", "scale": "absolute"},
         },
         "age_ms": 15_001,
+        "unit_stated": false,
     });
     let no_value = |answer: &Json| assert_eq!(answer["state"].get("value"), None, "{answer}");
 
@@ -231,7 +233,11 @@ async fn what_a_service_publishes_has_its_own_way_in_and_its_reason_is_no_answer
                 "code": "publisher_says_bad",
                 "reason": {"untrusted": "nobody has looked", "is_cut": false},
             },
-            "last_good": {"value": {"kind": "boolean", "boolean": true}, "age_ms": 0},
+            "last_good": {
+                "value": {"kind": "boolean", "boolean": true},
+                "age_ms": 0,
+                "unit_stated": false,
+            },
         })
     );
     assert_eq!(bad["last_sample"]["via"], "published");
@@ -432,6 +438,7 @@ fn the_time_of_an_answer_is_never_later_than_the_moment_of_its_ages() {
     let arrived = clock.now();
     let observation = Observation {
         value: Ok(Value::Boolean(true)),
+        unit_stated: false,
         flags: None,
         via: Via::Poll,
         arrived,

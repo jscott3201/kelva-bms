@@ -103,6 +103,7 @@ fn a_fault_that_is_there_at_the_start_is_not_called_clear_while_two_delays_run_o
         for &(id, _, on) in &points {
             let observation = Observation {
                 value: Ok(Value::Boolean(on)),
+                unit_stated: false,
                 flags: None,
                 via: Via::Poll,
                 arrived: clock.clock().now(),

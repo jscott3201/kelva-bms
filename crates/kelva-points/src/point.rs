@@ -58,6 +58,19 @@ impl Point {
         }
     }
 
+    /// Whether a person states that the device gives the point's values in the point's [unit](Self::unit), for a device that
+    /// does not say so itself. False for a point without a unit.
+    ///
+    /// The [collector](crate::collection) says what the statement is good for. It is never the device's word, and no write
+    /// goes by it.
+    #[must_use]
+    pub const fn unit_is_stated(&self) -> bool {
+        match self.accepts {
+            Accepts::Number { unit_is_stated, .. } => unit_is_stated,
+            Accepts::Boolean | Accepts::Multistate { .. } | Accepts::Text => false,
+        }
+    }
+
     /// Gives `value` back when the point takes it, or says why it does not.
     pub(crate) fn check(&self, value: Value) -> Result<Value, BadCause> {
         match (&self.accepts, &value) {
@@ -103,6 +116,9 @@ pub enum Accepts {
     Number {
         /// The unit of every value of this point, and of `range`. `None` for a number without one.
         unit: Option<PointUnit>,
+        /// Whether a person [states](Point::unit_is_stated) that the device gives its values in `unit`. The table refuses a
+        /// point that has this and no unit. Nobody has to state the unit of a point that a service of the node publishes.
+        unit_is_stated: bool,
         /// The lowest and the highest value that can be true. `None` leaves a misread number, such
         /// as one with its words swapped, with nothing to catch it.
         range: Option<RangeInclusive<f64>>,

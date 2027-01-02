@@ -175,6 +175,7 @@ mod tests {
             name: FieldText::new("supply air temperature setpoint"),
             accepts: Accepts::Number {
                 unit: Some(CELSIUS),
+                unit_is_stated: false,
                 range: Some(10.0..=30.0),
             },
             stale_after: Duration::from_secs(90),
