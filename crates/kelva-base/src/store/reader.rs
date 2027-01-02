@@ -63,7 +63,7 @@ impl Reader {
         let path = std::path::absolute(path)?;
         let number = number_at(&path)?;
         // Before the connection, so that whoever waits for the last reader waits for this one too while it opens.
-        let reads = Reads::at(&path, number);
+        let reads = Reads::of_file(number);
         let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         // Also a connection that only reads takes away the log beside an empty file.
         let found = Look::at(&path).number_unless_empty(&path, found_at)?;
@@ -112,7 +112,8 @@ impl Reader {
     /// The statements that `prepare` prepares, for many readings. To prepare them anew in each can take longer than to run them.
     ///
     /// Both closures have the connection outside of a reading. So `prepare` runs nothing on it, and `why` no more than a look
-    /// at the shape of the tables, as [`Shape::why`] does.
+    /// at the shape of the tables, as [`Shape::why`] does. SQLite reads the schema for a moment to prepare, and keeps nothing
+    /// of that moment.
     ///
     /// # Errors
     ///
@@ -171,6 +172,10 @@ impl<T> Ready<T> {
 ///
 /// A connection goes on reading its files when they were moved away or replaced, and SQLite says that all is well. So
 /// this looks at the paths before each reading and after it, as a [writer](super::Writer) does around a change.
+///
+/// Some looks of the store itself are outside of a reading, and so in no list: `PRAGMA shrink_memory` before each one, and at
+/// the opening the count on `sqlite_schema` in [`Files::of`], and `wal_checkpoint(NOOP)` and `page_size` in
+/// [`Files::check_log`]. A [`Look`] before a start is in none either, and has one moment on a connection of its own.
 #[derive(Debug)]
 pub(crate) struct BoundReader {
     /// While it is open, no other file can get the numbers of its files.

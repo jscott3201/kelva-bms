@@ -539,6 +539,9 @@ impl Drop for Shared {
 /// the reader works all the same: when no store is open there, or only one that has begun to close, or one of another process.
 /// A store that closes while it is open leaves its log beside the file, with all that was stored, and the next one moves it.
 ///
+/// It waits while this process opens a store, also one of another file, which can take seconds when another process has that
+/// one. A node has one store, and opens it before anybody reads.
+///
 /// # Errors
 ///
 /// [`StoreError::NoTable`] when one of the tables is not there yet, [`StoreError::Gone`] when there is no

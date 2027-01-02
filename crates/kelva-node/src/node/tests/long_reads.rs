@@ -108,6 +108,11 @@ fn a_read_that_is_told_after_one_that_began_later_has_its_line_and_each_has_the_
         (vec![read(9, "faults", 7), read(4, "model", 8)], vec![]),
         // 32 others are over since.
         (vec![read(4, "model", 9)], vec![]),
+        // One more of a crate that still has an earlier one there.
+        (
+            vec![read(4, "model", 9), read(12, "model", 6)],
+            vec![&model],
+        ),
     ];
     let mut before = Vec::new();
     for (number, (now, lines)) in looks.into_iter().enumerate() {

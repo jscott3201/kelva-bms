@@ -1,8 +1,10 @@
 //! Who reads the store, and what the store says of it.
 
+use std::os::unix::fs::symlink;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::{Sender, channel};
 
-use super::super::reads::{KEPT, LONG};
+use super::super::reads::{KEPT, LONG, Reads};
 use super::disk_errors::{Cut, is_io_error};
 use super::guard::{SHORT, service};
 use super::*;
@@ -199,6 +201,73 @@ fn of_two_stores_that_are_open_each_lists_its_own_readers() {
     assert_eq!(of_two, Ok((None, Some("history"))));
     assert_eq!(told(&first), ["model", "model"]);
     assert_eq!(told(&second), ["history", "history"]);
+}
+
+/// The path is still that of the store which was opened there.
+#[test]
+fn a_reader_of_a_file_that_was_put_in_the_place_of_another_is_not_listed_by_the_store_of_that_one()
+{
+    let (folder, store, _writer) = all_are_long();
+    let new = Folder::new();
+    drop(open(&new));
+    fs::rename(&folder.0, new.0.join("away")).unwrap();
+    fs::create_dir(&folder.0).unwrap();
+    fs::rename(new.file(), folder.file()).unwrap();
+    let during = reader(&folder, "model").read(|_| Ok::<_, StoreError>(oldest(&store)));
+    assert_eq!((during, told(&store)), (Ok(None), vec![]));
+}
+
+#[test]
+fn a_reader_is_listed_by_the_store_to_which_a_link_leads_now_and_not_by_the_one_before() {
+    let (one, two) = (Folder::new(), Folder::new());
+    let link = one.0.join("link.db");
+    symlink(one.file(), &link).unwrap();
+    drop(open(&one));
+    let (first, second) = (Store::open(&link).unwrap(), open(&two).0);
+    for store in [&first, &second] {
+        store.0.reads.long_is(Duration::ZERO);
+    }
+    fs::remove_file(&link).unwrap();
+    symlink(two.file(), &link).unwrap();
+    drop(open_to_read(&link, "model", &[NOTES]).unwrap());
+    assert_eq!((told(&first), told(&second)), (vec![], vec!["model"]));
+}
+
+#[test]
+fn a_reading_inside_another_one_of_the_same_reader_is_refused_and_the_outer_one_goes_on() {
+    let (folder, store, mut writer) = all_are_long();
+    write(&mut writer, "one").unwrap();
+    let reader = reader(&folder, "model");
+    let read = reader.read(|moment| {
+        let refused = reader.read(nothing).unwrap_err().to_string();
+        Ok::<_, StoreError>((refused, notes_of(moment)?, oldest(&store)))
+    });
+    let (refused, notes, during) = read.unwrap();
+    let expected = "cannot start a transaction within a transaction";
+    assert!(refused.contains(expected), "{refused}");
+    assert_eq!((notes, during), (vec!["one".to_owned()], Some("model")));
+    assert_eq!(oldest(&store), None);
+}
+
+/// Whoever waits for the last reader goes by the list, and has the files to itself then.
+#[test]
+fn a_reader_has_closed_its_connection_when_it_lets_go_of_the_list() {
+    /// It goes with the connection, and says how many have the list then.
+    struct Closes(Weak<Reads>, Sender<usize>);
+
+    impl Drop for Closes {
+        fn drop(&mut self) {
+            self.1.send(self.0.strong_count()).unwrap();
+        }
+    }
+    let (folder, store, writer) = all_are_long();
+    let mut reader = reader(&folder, "model");
+    let (says, said) = channel();
+    let closes = Closes(Arc::downgrade(&store.0.reads), says);
+    drop((store, writer));
+    reader.at_each_step(move || _ = &closes).unwrap();
+    drop(reader);
+    assert_eq!(said.try_recv(), Ok(1));
 }
 
 /// Another process may have it open, or nobody.

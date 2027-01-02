@@ -121,11 +121,11 @@ impl Store {
 }
 
 /// Tells when a store is closed: when every writer, the store's own connection, the thread of the
-/// [checkpoint](super::Checkpoints) and every [reader](super::Reader) have let go of it. Nothing of the node that had it can
-/// change a file of the store after that, and the next node opens one of its own. This does not keep it open.
+/// [checkpoint](super::Checkpoints) and every [reader](super::Reader) have let go of it. Nothing of these can change a file of
+/// the store after that, and the next node opens one of its own. This does not keep it open.
 ///
-/// A reader counts from when it was opened until it is dropped, also while it reads nothing, and when it was opened while the
-/// store was open. One that opens after the store has closed is not counted, and makes the log and its index beside the file.
+/// A reader counts from when it begins to open until it is dropped, also while it reads nothing. One that begins to open when
+/// the store has begun to close is not counted. It can go on after the wait, and make the log and its index beside the file.
 #[derive(Clone, Debug)]
 pub struct Closing {
     store: Weak<Shared>,

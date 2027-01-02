@@ -4,7 +4,6 @@
 //! told when it is long. The store has no log of its own, so it counts here, and whoever has one compares two answers.
 
 use std::collections::VecDeque;
-use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -102,15 +101,18 @@ impl Reads {
         })
     }
 
-    /// That of the store which this process has open at `path`, where the file with this number is. `None` when it has none,
-    /// or when that one has begun to close: a reader can outlast its store, and keeps the list of it.
-    pub(super) fn at(path: &Path, number: FileNumber) -> Option<Arc<Self>> {
+    /// That of the store which this process has open in the file with this number. `None` when it has none, or when that one
+    /// has begun to close: a reader can outlast its store, and keeps the list of it.
+    ///
+    /// A path does not say it: another file can be there by now than the one that the store has open. No other file gets the
+    /// number of that one before the store has closed.
+    pub(super) fn of_file(number: FileNumber) -> Option<Arc<Self>> {
         let open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
         // The store itself is not held for this, also not for a moment. Its last handle could go meanwhile, and it would
         // close here.
         let open = open.iter().filter(|(store, _)| store.strong_count() > 0);
         let mut lists = open.filter_map(|(_, reads)| reads.upgrade());
-        lists.find(|reads| reads.files.are_those_of(path, Some(number)))
+        lists.find(|reads| reads.files.number_of_database() == number)
     }
 
     /// Lists a read transaction of `by` that begins now, until what this gives is dropped.

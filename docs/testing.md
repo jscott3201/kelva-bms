@@ -75,7 +75,7 @@ hide: timing, ordering or a shared resource is wrong.
   nothing through, also no write that waited in it, and the other two kits wait until the driver has ended. All three then
   wait until every writer, the store's own connection and the thread of the checkpoint have let go of the store, and then
   until every reader of it is closed, also one that reads nothing now. So no test starts the next node, or looks at the
-  files, beside one that still closes. A reader that opens after the store has closed is not counted.
+  files, beside one that still closes. A reader that begins to open when the store has begun to close is not counted.
   The wait is `Closing` (`kelva_base::store::faults`). It takes real time, leaves a paused clock alone and has 10 s for the
   driver and the store together. After that the test is red and says what still runs: a part of the node goes on, or the
   test itself has a handle of the node or a reader of its store, which it lets go of before the kill. A node of
