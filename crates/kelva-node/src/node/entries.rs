@@ -220,8 +220,8 @@ impl Entries {
         self.stamps.is_some()
     }
 
-    /// Takes an entry that is made now. It never waits. One that is made before there is a [journal](Self::keep) is gone,
-    /// like one that finds no room.
+    /// Takes an entry that is made now. It never waits. One that is made before there is a [journal](Self::keep) is gone, and
+    /// is counted like one that finds no room.
     pub(super) fn put(&mut self, telling: Telling) {
         let source = telling.source();
         let Some(stamps) = &self.stamps else {
