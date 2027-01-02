@@ -584,7 +584,7 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   what counts.
 - **npm licences.** [`scripts/check-npm-licences.py`](../scripts/check-npm-licences.py) holds every
   package in the lockfiles of `web/` and `guide/` to the licence list in `deny.toml`, except the
-  packages [`npm-licences.toml`](../npm-licences.toml) names build-only, each with a reason, which
+  packages [`npm-licences.json`](../npm-licences.json) names build-only, each with a reason, which
   may also use the licences listed there. The web part builds each workspace once more with source
   maps, outside `dist/`, and a build-only package whose files the maps name fails. CSS and files
   written outside the bundler have no maps, so a person classifies the packages behind them.
