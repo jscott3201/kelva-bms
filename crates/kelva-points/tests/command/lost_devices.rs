@@ -220,7 +220,8 @@ async fn a_release_that_gets_lost_is_tried_again_every_minute_while_the_device_a
     }
 }
 
-/// Nothing but the next try ends such a claim: no loss of the device says that it has to be looked at again.
+/// Nothing but the next try ends such a claim: no loss of the device says that it has to be looked at again. So there is a
+/// next one also after the second try and the third that got no answer.
 #[tokio::test(start_paused = true)]
 async fn a_release_that_is_lost_with_the_read_after_it_is_tried_again_also_when_the_device_was_never_lost()
  {
@@ -230,11 +231,19 @@ async fn a_release_that_is_lost_with_the_read_after_it_is_tried_again_also_when_
     site.wire.writes_are(Fate::Lost);
     let request = node.commands.release(crate::support::end_of(claim.id));
     let answer = tokio::spawn(request);
-    site.pass_until(SECOND / 10, || site.sent().1 > 0).await;
-    site.device.lose_answers();
+    for number in 1..=3 {
+        site.device.resume_answering();
+        site.pass_until(SECOND / 10, || site.sent().1 == number)
+            .await;
+        site.device.lose_answers();
+        // The driver waits for both answers for as long as this together, and the next try comes a second later at least.
+        site.pass(IN_FLIGHT + SECOND / 2).await;
+        let ending = site.look_up(&node, claim.id).await;
+        assert_eq!((ending.state, ending.release.after), (ENDING, None));
+        assert_eq!(node.read.health().devices[0].state, DeviceState::Online);
+    }
     let ending = site.finish(answer).await.unwrap().unwrap();
     assert_eq!((ending.state, ending.release.after), (ENDING, None));
-    assert_eq!(node.read.health().devices[0].state, DeviceState::Online);
     site.wire.writes_are(Fate::Arrives);
     answer_again(&site);
     site.pass(2 * MINUTE).await;

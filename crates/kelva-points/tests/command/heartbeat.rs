@@ -126,10 +126,10 @@ async fn an_order_that_hangs_between_two_calls_shows_when_the_stall_limit_is_ove
     assert!((21..=24).contains(&after), "{after}");
 }
 
-/// From here on each change of a claim takes a tenth of a second or so.
+/// From here on each change of a claim takes a hundredth of a second or so, and far longer on a busy machine.
 const SLOW: &str = "\
     CREATE VIEW a_while AS WITH RECURSIVE number (x) AS \
-        (SELECT 1 UNION ALL SELECT x + 1 FROM number LIMIT 500000) \
+        (SELECT 1 UNION ALL SELECT x + 1 FROM number LIMIT 50000) \
         SELECT count(*) AS all_of_them FROM number; \
     CREATE TRIGGER changed AFTER UPDATE ON points_claim BEGIN SELECT all_of_them FROM a_while; END";
 
