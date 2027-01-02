@@ -6,7 +6,7 @@ use kelva_bench_plant::{
     ActuatorOverrides, OutOfRange, Overrides, SensorOverrides, Tuning, Water, WaterOverride,
 };
 
-use super::places::{At, Place, place, unit_of};
+use super::places::{At, Place, names, place, unit_of};
 use super::{Refusal, STEP_S, number_of};
 use crate::{ActsOn, Amount, Case, Fault, Form, Kind, Part, Quantity, SeenBy};
 
@@ -195,7 +195,13 @@ fn applied(fault: &Fault, warmup_s: i64, duration_s: i64) -> Result<Applied, Rea
             format!("no step of {STEP_S} s ends in its time, so it would never show").into(),
         );
     }
-    applied.put_on(&mut Overrides::default(), first_end_s)?;
+    // All that the plant can refuse here is the size, and its words have no unit.
+    let unit = fault
+        .size
+        .map_or_else(String::new, |size| format!(" {}", size.unit));
+    applied
+        .put_on(&mut Overrides::default(), first_end_s)
+        .map_err(|reason| format!("{reason}{unit}"))?;
     Ok(applied)
 }
 
@@ -210,8 +216,7 @@ fn effect(fault: &Fault, of: Option<usize>) -> Result<Effect, Reason> {
             ),
         };
     };
-    let (point, place) =
-        place(of, name).ok_or("the plant has no such part there that takes a fault")?;
+    let (point, place) = place(of, name).ok_or_else(|| takes_none(&fault.equipment, of, name))?;
     let size = || size(fault, of, point);
     let water = Tuning::default().water;
     let effect = match (fault.kind, place) {
@@ -229,12 +234,12 @@ fn effect(fault: &Fault, of: Option<usize>) -> Result<Effect, Reason> {
         (Kind::Stopped, Place::Fan) => Effect::FanStopped,
         (Kind::WrongTemperature, Place::HotWater) => {
             let hot = water.hot + number(size()?)?;
-            Water { hot, ..water }.check()?;
+            Water { hot, ..water }.check().map_err(in_celsius)?;
             Effect::HotWater(WaterOverride::at(hot)?)
         }
         (Kind::WrongTemperature, Place::ChilledWater) => {
             let chilled = water.chilled + number(size()?)?;
-            Water { chilled, ..water }.check()?;
+            Water { chilled, ..water }.check().map_err(in_celsius)?;
             Effect::ChilledWater(WaterOverride::at(chilled)?)
         }
         (Kind::Bias, Place::Sensor(at)) => Effect::Sensor(at, OnASensor::Bias(number(size()?)?)),
@@ -254,6 +259,20 @@ fn effect(fault: &Fault, of: Option<usize>) -> Result<Effect, Reason> {
         return Err("the loops act on what a sensor reads, so seen_by has to be the controller and the recorder".into());
     }
     Ok(effect)
+}
+
+/// Why no fault can be on `name` of `item`, with the names there that one can be on.
+fn takes_none(item: &str, of: Option<usize>, name: &str) -> String {
+    let why = match unit_of(of, name) {
+        Some(_) => format!("{name} of {item} is a point that takes no fault"),
+        None => format!("{item} of the plant has no {name}"),
+    };
+    format!("{why}. A fault can be on {}", names(of).join(", "))
+}
+
+/// The plant's words on a temperature of its water, with the unit.
+fn in_celsius(reason: OutOfRange) -> String {
+    format!("{reason} °C")
 }
 
 /// The size of `fault`, in a unit that its kind has on `name` by the unit of the plant's own point.

@@ -29,7 +29,8 @@
 //! # What is not checked
 //!
 //! - **Whether a plant can do it.** The reader knows no plant. A runner refuses what its plant does not have, before the
-//!   first step: for the gate plant that is the module [`gate_plant`], which puts the faults of a case on it. That the size of a fault is in the unit of its point is checked here, for every plant.
+//!   first step: for the gate plant that is the module [`gate_plant`], which puts the faults of a case on it. That the size
+//!   of a fault is in the unit of its point is checked here, for every plant.
 //! - **What is only passed on.** Nothing acts on `context`, `offered_fix` and the facts of the equipment. Their fields, types
 //!   and bounds are checked. Three things are left to the library's reader, although the dictionaries are at hand: whether
 //!   the line that `replaces` names is there and was known earlier, the unit of a fix, and whether a dictionary has the

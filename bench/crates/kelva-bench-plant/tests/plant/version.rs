@@ -79,7 +79,7 @@ const EACH_OVERRIDE_ONCE: [Given; 11] = [
         all.fan.status = Some(false);
     }),
     given(
-        "outdoor air that reads 21 K too warm",
+        "outdoor air that reads 19.5 K too warm",
         [12.0, 17.5],
         |all| {
             all.outdoor_air = SensorOverrides::default().biased(19.5).unwrap();

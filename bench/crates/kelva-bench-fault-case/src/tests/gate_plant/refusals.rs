@@ -71,45 +71,45 @@ const FAULTS: &str = "
     ahu1 fouled Supply_Fan 50 %                                          | no input
     ahu1 lost_capacity Supply_Fan 50 %                                   | no input
     ahu1 wrong_schedule Start_Stop_Command__Supply_Fan                   | no input
-    ahu1 wrong_setpoint Supply_Air_Temperature_Setpoint 2 K              | no such part
-    ahu1 stopped Return_Fan                                              | no such part
-    ahu1 stuck Return_Damper 50 %                                        | no such part
+    ahu1 wrong_setpoint Supply_Air_Temperature_Setpoint 2 K              | Supply_Air_Temperature_Setpoint of ahu1 is a point that takes no fault
+    ahu1 stopped Return_Fan                                              | ahu1 of the plant has no Return_Fan.
+    ahu1 stuck Return_Damper 50 %                                        | ahu1 of the plant has no Return_Damper.
     ahu1 stuck Supply_Fan 50 %                                           | no input
     ahu1 stopped Heating_Valve                                           | no input
-    ahu1 stuck Reheat_Valve 50 %                                         | no such part
-    vav1 stuck Heating_Valve 50 %                                        | no such part
-    vav1 stopped Supply_Fan                                              | no such part
-    vav1 wrong_temperature Supply_Hot_Water -20 K                        | no such part
-    vav1 wrong_temperature Supply_Chilled_Water 5 K                      | no such part
-    ahu1 wrong_temperature Hot_Water 5 K                                 | no such part
-    vav1 overridden Damper_Position_Command__Damper 50 %                 | no such part
-    vav1 overridden Damper_Position_Command 50 %                         | no such part
-    ahu1 overridden Occupancy_Command false bool                         | no such part
-    ahu1 overridden Valve_Position_Command__Reheat_Valve 50 %            | no such part
-    ahu1 overridden Supply_Air_Temperature_Setpoint 12 °C                | no such part
+    ahu1 stuck Reheat_Valve 50 %                                         | ahu1 of the plant has no Reheat_Valve.
+    vav1 stuck Heating_Valve 50 %                                        | vav1 of the plant has no Heating_Valve.
+    vav1 stopped Supply_Fan                                              | vav1 of the plant has no Supply_Fan.
+    vav1 wrong_temperature Supply_Hot_Water -20 K                        | vav1 of the plant has no Supply_Hot_Water.
+    vav1 wrong_temperature Supply_Chilled_Water 5 K                      | vav1 of the plant has no Supply_Chilled_Water.
+    ahu1 wrong_temperature Hot_Water 5 K                                 | ahu1 of the plant has no Hot_Water.
+    vav1 overridden Damper_Position_Command__Damper 50 %                 | vav1 of the plant has no Damper_Position_Command__Damper.
+    vav1 overridden Damper_Position_Command 50 %                         | vav1 of the plant has no Damper_Position_Command.
+    ahu1 overridden Occupancy_Command false bool                         | Occupancy_Command of ahu1 is a point that takes no fault
+    ahu1 overridden Valve_Position_Command__Reheat_Valve 50 %            | ahu1 of the plant has no Valve_Position_Command__Reheat_Valve.
+    ahu1 overridden Supply_Air_Temperature_Setpoint 12 °C                | Supply_Air_Temperature_Setpoint of ahu1 is a point that takes no fault
     ahu1 overridden Supply_Air_Temperature_Sensor 12 °C                  | no input
     ahu1 frozen Valve_Position_Command__Heating_Valve                    | no input
     ahu1 frozen Fan_On_Off_Status__Supply_Fan                            | no input
     ahu1 dropout Fan_On_Off_Status__Supply_Fan no_answer                 | no input
     ahu1 dropout Fan_On_Off_Status__Supply_Fan fault_flag                | no input
     ahu1 wrong_state Start_Stop_Command__Supply_Fan true bool            | no input
-    ahu1 bias Sensor__primary 2 Pa                                       | no such part
-    ahu1 bias Zone_Air_Temperature_Sensor 2 K                            | no such part
-    vav1 bias Mixed_Air_Temperature_Sensor 2 K                           | no such part
-    vav1 bias Damper_Position_Sensor__Damper 2 %                         | no such part
+    ahu1 bias Sensor__primary 2 Pa                                       | ahu1 of the plant has no Sensor__primary.
+    ahu1 bias Zone_Air_Temperature_Sensor 2 K                            | ahu1 of the plant has no Zone_Air_Temperature_Sensor.
+    vav1 bias Mixed_Air_Temperature_Sensor 2 K                           | vav1 of the plant has no Mixed_Air_Temperature_Sensor.
+    vav1 bias Damper_Position_Sensor__Damper 2 %                         | Damper_Position_Sensor__Damper of vav1 is a point that takes no fault
     ahu1 dropout all_points fault_flag                                   | only be silent
     ahu1 overridden Valve_Position_Command__Cooling_Valve -1 %           | not -1 %
     ahu1 overridden Valve_Position_Command__Heating_Valve 101 %          | not 101 %
     ahu1 overridden Damper_Position_Command__Outside_Damper 100.00000000000001 % | not 100.00000000000001 %
     vav5 overridden Valve_Position_Command__Reheat_Valve 1000000000 %    | not 1000000000 %
-    ahu1 bias Mixed_Air_Temperature_Sensor 1000.1 K                      | from -1000 to 1000
-    ahu1 bias Mixed_Air_Temperature_Sensor -1000.1 K                     | from -1000 to 1000
-    vav1 bias Supply_Air_Flow_Sensor 1000000000 L/s                      | from -1000 to 1000
-    ahu1 noise Mixed_Air_Temperature_Sensor 1000.1 K                     | from 0 to 1000
-    ahu1 wrong_temperature Supply_Hot_Water -343.2 K                     | from -273.15 to 1000
-    ahu1 wrong_temperature Supply_Hot_Water 930.1 K                      | from -273.15 to 1000
-    ahu1 wrong_temperature Supply_Chilled_Water -280.2 K                 | from -273.15 to 1000
-    ahu1 wrong_temperature Supply_Chilled_Water 993.1 K                  | from -273.15 to 1000
+    ahu1 bias Mixed_Air_Temperature_Sensor 1000.1 K                      | from -1000 to 1000 K
+    ahu1 bias Mixed_Air_Temperature_Sensor -1000.1 K                     | from -1000 to 1000 K
+    vav1 bias Supply_Air_Flow_Sensor 1000000000 L/s                      | from -1000 to 1000 L/s
+    ahu1 noise Mixed_Air_Temperature_Sensor 1000.1 K                     | from 0 to 1000 K
+    ahu1 wrong_temperature Supply_Hot_Water -343.2 K                     | from -273.15 to 1000 °C
+    ahu1 wrong_temperature Supply_Hot_Water 930.1 K                      | from -273.15 to 1000 °C
+    ahu1 wrong_temperature Supply_Chilled_Water -280.2 K                 | from -273.15 to 1000 °C
+    ahu1 wrong_temperature Supply_Chilled_Water 993.1 K                  | from -273.15 to 1000 °C
 ";
 
 /// The fault stands behind one that fits, so the place is its own.
@@ -133,6 +133,16 @@ fn a_fault_that_the_plant_cannot_apply_is_refused_with_its_id_part_kind_and_the_
             assert!(text.contains(told), "{text}");
         }
     }
+}
+
+#[test]
+fn a_name_that_takes_no_fault_is_refused_with_all_that_the_item_has() {
+    let refusal = refusal(&file(0, 600, "vav2 stuck Dampr 50 % | 10 null"));
+    assert_eq!(
+        refusal.reason,
+        "vav2 of the plant has no Dampr. A fault can be on Zone_Air_Temperature_Sensor, Supply_Air_Flow_Sensor, \
+         Supply_Air_Temperature_Sensor__Variable_Air_Volume_Box, Valve_Position_Command__Reheat_Valve, Reheat_Valve, Damper"
+    );
 }
 
 /// What is taken at a bound, without its time.
@@ -163,6 +173,21 @@ fn a_fault_of_a_sensor_is_seen_by_both_and_that_of_a_whole_device_by_the_recorde
     let (both, recorder) = (r#"["controller", "recorder"]"#, r#"["recorder"]"#);
     let controller = r#"["controller"]"#;
     for (fault, as_it_is, others) in [
+        (
+            "ahu1 bias Mixed_Air_Temperature_Sensor 2 K",
+            both,
+            [recorder, controller],
+        ),
+        (
+            "ahu1 drift Mixed_Air_Temperature_Sensor 2 K/h",
+            both,
+            [recorder, controller],
+        ),
+        (
+            "ahu1 noise Mixed_Air_Temperature_Sensor 2 K",
+            both,
+            [recorder, controller],
+        ),
         (
             "ahu1 frozen Mixed_Air_Temperature_Sensor",
             both,

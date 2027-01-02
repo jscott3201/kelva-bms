@@ -39,7 +39,8 @@
 //! # Time
 //!
 //! The plant is made at the start of the case less its warm-up. That is a midnight, because its start is the state of an empty
-//! building then, and no clock changes until the case ends, because its day always has 24 hours.
+//! building then, and no clock changes until the case ends, because its day always has 24 hours. `source.warmup_s` and
+//! `clock.step_s` are multiples of 10 s, the plant's step, because it has no values between two steps.
 //!
 //! A step has a fault when it **ends** from `from_s` on and before `to_s`. So the values at `from_s` have it, and those at
 //! `to_s` do not. A fault that no step has would never show and is refused. One from second 0 needs a warm-up, because the

@@ -6,7 +6,8 @@ use super::{Run, file, place, refusal, rows, with};
 /// case that runs.
 ///
 /// In Chicago the clocks go forward on 14 March 2027 at 02:00 and back on 7 November, and in St. John's they went forward
-/// on 2 April 2000 one minute after midnight.
+/// on 2 April 2000 one minute after midnight. In Recife they went forward on 8 October 2000 and back on the 15th, so the first
+/// and the last second of that case have one offset.
 const CLOCKS: &str = "
     2027-03-13T00:00:00 | America/Chicago   | 0      | 86400    | 60   | -
     2027-03-14T00:00:00 | America/Chicago   | 0      | 86400    | 60   | 24 hours
@@ -28,6 +29,7 @@ const CLOCKS: &str = "
     2027-01-12T12:00:00 | America/Chicago   | 129600 | 600      | 10   | -
     2027-01-12T00:00:00 | America/Chicago   | 0      | 600      | 15   | step_s
     2027-01-12T00:00:00 | America/Chicago   | 0      | 600      | 1    | step_s
+    2000-10-07T00:00:00 | America/Recife    | 0      | 864000   | 60   | 24 hours
     0011-01-01T00:00:00 | America/Chicago   | 0      | 600      | 10   | -
     9989-12-31T00:00:00 | Pacific/Auckland  | 86400  | 600      | 10   | -
 ";

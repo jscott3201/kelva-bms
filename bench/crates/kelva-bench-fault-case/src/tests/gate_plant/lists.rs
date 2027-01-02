@@ -192,10 +192,13 @@ fn the_unit_that_the_reader_asks_for_is_the_one_that_the_module_takes_and_it_tak
 
 #[test]
 fn a_point_that_takes_no_fault_is_refused_as_a_command_and_as_a_sensor() {
-    for (item, names) in TAKE_NONE {
+    for ((item, names), places) in TAKE_NONE.into_iter().zip([OF_THE_AIR_HANDLER, OF_A_BOX]) {
         for name in names {
             let refusal = refusal(&file(0, 40, &format!("{item} frozen {name} | 10 null")));
             assert_eq!(refusal.name.word(), "cannot-apply", "{name}");
+            let told = format!("{name} of {item} is a point that takes no fault.");
+            assert!(refusal.reason.starts_with(&told), "{refusal}");
+            assert!(places.iter().all(|(its, _)| refusal.reason.contains(its)));
         }
     }
 }

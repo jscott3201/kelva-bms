@@ -39,6 +39,21 @@ fn two_runs_of_one_case_give_the_same_bytes_and_another_seed_gives_others() {
     );
 }
 
+/// Without one of its faults the morning is another one. The plant does not notice a silent device, so that one is asked for.
+#[test]
+fn each_of_the_many_faults_of_a_case_is_in_its_run() {
+    let of = |faults: &str| file(6 * HOUR, 3 * HOUR, faults);
+    let silent = |faults: &str| Run::of(&of(faults)).it.faults.is_silent(Some(2), 8_000);
+    let whole = bytes_of_a_run(&of(A_MORNING));
+    for row in A_MORNING.lines().filter(|row| !row.trim().is_empty()) {
+        let others = with(A_MORNING, row, "");
+        let is_silent = row.contains("all_points");
+        assert_eq!(bytes_of_a_run(&of(&others)) == whole, is_silent, "{row}");
+        assert_eq!(silent(&others), !is_silent, "{row}");
+    }
+    assert!(silent(A_MORNING));
+}
+
 #[test]
 fn a_case_without_a_seed_gives_the_bytes_of_seed_0() {
     let of = |seed| bytes_of_a_run(&with(&file(0, 600, ""), ", \"seed\": 7", seed));

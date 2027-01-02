@@ -117,14 +117,23 @@ fn zone(all: &mut Overrides, number: usize) -> Option<&mut ZoneOverrides> {
     all.zones.get_mut(number)
 }
 
-/// What `name` stands for on the air handler, or on a box, with the name as it is kept here.
-pub fn place(of: Option<usize>, name: &str) -> Option<(&'static str, Place)> {
-    let all = if of.is_some() {
+/// Those of the air handler, or of a box.
+fn places(of: Option<usize>) -> &'static [(&'static str, Place)] {
+    if of.is_some() {
         OF_A_BOX
     } else {
         OF_THE_AIR_HANDLER
-    };
-    all.iter().find(|(its, _)| *its == name).copied()
+    }
+}
+
+/// What `name` stands for on the air handler, or on a box, with the name as it is kept here.
+pub fn place(of: Option<usize>, name: &str) -> Option<(&'static str, Place)> {
+    places(of).iter().find(|(its, _)| *its == name).copied()
+}
+
+/// Every name that a fault can be on there.
+pub fn names(of: Option<usize>) -> Vec<&'static str> {
+    places(of).iter().map(|(name, _)| *name).collect()
 }
 
 /// The unit that the plant's table has for the point `name`. What is no point has none.

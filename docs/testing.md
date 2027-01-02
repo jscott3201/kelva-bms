@@ -340,7 +340,7 @@ read and the order of a step.
   fourth run.
 - **When one of the other two is red,** the physics changed, or the loops and their sensors when only the second one is. If nobody
   meant to, that is the fault. If the change is meant, put the number that the failed test prints into `DIGEST`, and say in the
-  pull request which balance or loop changed and why. Never do so for a number that differs between two machines, and nor for the
+  pull request which balance or loop changed and why. Never do so for a number that differs between two machines, nor for the
   version.
 
 ## A fault case
@@ -362,6 +362,7 @@ error. These are not obvious when you write a case:
 - A fault from second 0 needs a warm-up, and every fault but a silent device needs a step of 10 s that ends in its time.
 - A fault of a sensor is seen by the controller and the recorder, and a silent device by the recorder alone.
 - No clock of its time zone changes in the case or its warm-up.
+- `warmup_s` and `step_s` are multiples of 10 s, the plant's step.
 
 The list of the kinds and the names is on the page of the module
 ([`gate_plant.rs`](../bench/crates/kelva-bench-fault-case/src/gate_plant.rs)).
