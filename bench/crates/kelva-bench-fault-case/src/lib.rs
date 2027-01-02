@@ -1,4 +1,5 @@
-//! Reads a fault case: which faults a simulated building has, on what, and from when to when.
+//! Reads a fault case: which faults a simulated building has, on what, and from when to when. And puts them on the gate
+//! plant of the bench ([`gate_plant`]).
 //!
 //! The format is `ocl/fault-case/v1` of the Open Control Library, which defines it in its note
 //! `fault-lab-cases-labels-and-scores.md` and has a schema and a reader of its own in `tools/fault_lab/`. They are younger
@@ -28,7 +29,7 @@
 //! # What is not checked
 //!
 //! - **Whether a plant can do it.** The reader knows no plant. A runner refuses what its plant does not have, before the
-//!   first step. That the size of a fault is in the unit of its point is checked here, for every plant.
+//!   first step: for the gate plant that is the module [`gate_plant`], which puts the faults of a case on it. That the size of a fault is in the unit of its point is checked here, for every plant.
 //! - **What is only passed on.** Nothing acts on `context`, `offered_fix` and the facts of the equipment. Their fields, types
 //!   and bounds are checked. Three things are left to the library's reader, although the dictionaries are at hand: whether
 //!   the line that `replaces` names is there and was known earlier, the unit of a fix, and whether a dictionary has the
@@ -39,6 +40,7 @@
 
 mod case;
 mod error;
+pub mod gate_plant;
 mod kind;
 mod read;
 #[cfg(test)]

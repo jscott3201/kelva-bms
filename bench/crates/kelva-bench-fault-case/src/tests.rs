@@ -7,6 +7,7 @@ use crate::{Case, CaseError};
 
 mod bounds;
 mod faults;
+mod gate_plant;
 mod refused;
 mod strict;
 mod taken;

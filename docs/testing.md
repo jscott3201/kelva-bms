@@ -351,6 +351,21 @@ reads the same files for the bench, strictly: what it does not know is an error 
 the format, the line, the place as a JSON Pointer, and what was expected there. The crate's page
 ([`lib.rs`](../bench/crates/kelva-bench-fault-case/src/lib.rs)) says what is refused and what is left to the library's reader.
 
+**On the gate plant.** `gate_plant::prepare` takes a case that was read and gives the plant with its loops at their start, and the
+overrides of each step. It makes no step. Whoever runs the case gives each step what `Faults::overrides` has for it, so a fault of a
+sensor reaches the loops too. It also says which readings are missing after a step and in which form, and in which seconds a device
+is silent, for the devices that stand in front of the plant. What the plant cannot do is refused before it is made, with
+`plant-mismatch`, `cannot-run-clock` or `cannot-apply`, the item's place in the file and the reason. So a fault is applied or it is an
+error. These are not obvious when you write a case:
+
+- It names the plant by its version (`VERSION`, "The gate plant" above), and its start less its warm-up is a midnight.
+- A fault from second 0 needs a warm-up, and every fault but a silent device needs a step of 10 s that ends in its time.
+- A fault of a sensor is seen by the controller and the recorder, and a silent device by the recorder alone.
+- No clock of its time zone changes in the case or its warm-up.
+
+The list of the kinds and the names is on the page of the module
+([`gate_plant.rs`](../bench/crates/kelva-bench-fault-case/src/gate_plant.rs)).
+
 A case never says what a fault rule should find. A file that names a rule, or has a field of the labels, is refused.
 
 Its tests are tables: each row changes one thing in a whole case, and says the line, the name and the pointer of the error.
