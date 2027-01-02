@@ -376,7 +376,8 @@ impl Writer {
     }
 
     /// Gives `read` a transaction that sees the tables as they are at one moment, with everything that was
-    /// stored with this writer. It keeps nobody from writing, and takes no turn.
+    /// stored with this writer. It keeps nobody from writing, and takes no turn. Its time [counts](Store::read_times) for the
+    /// crate whose tables this writer has.
     ///
     /// It also works when the files are gone, and finds what this connection still has.
     ///
@@ -389,7 +390,10 @@ impl Writer {
     ) -> Result<T, E> {
         #[cfg(feature = "fault-injection")]
         self.store.faults().strike(At::TheReading);
-        let mut open = self.connection(&self.wait())?;
+        let open = self.connection(&self.wait())?;
+        let _listed = self.store.0.reads.begins(crate_of(&self.shapes), true);
+        // Below the entry in the list, so that a panic closes the connection before the entry goes.
+        let mut open = open;
         let (found, is_sound) = open.read(self.limit, read);
         self.open = is_sound.then_some(open).filter(Open::is_idle);
         found

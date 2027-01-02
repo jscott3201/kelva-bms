@@ -92,7 +92,7 @@ fn saved(number: u8) -> InForce {
 impl Node {
     /// The first half of what a start does.
     fn reads_newest(&self) -> Newest {
-        Newest::read(&mut open_to_read(&self.folder.file(), &SHAPES).unwrap())
+        Newest::read(&open_to_read(&self.folder.file(), "runtime", &SHAPES).unwrap())
     }
 
     /// The second half.

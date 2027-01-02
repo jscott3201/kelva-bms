@@ -37,7 +37,7 @@ use super::numbers::{
 use super::{SHAPE, SUBJECT_SHAPE};
 use crate::clock::Clock;
 use crate::digest::Digest;
-use crate::store::StoreError;
+use crate::store::{Reader, StoreError};
 
 /// What a column holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -239,9 +239,8 @@ impl fmt::Display for Broken {
 /// that the newest entries were cut off since, and what is appended in their place is not looked at up to that number.
 /// Only a check from the beginning looks at it.
 ///
-/// `reader` has the tables of [`SHAPE`] and [`SUBJECT_SHAPE`], such as one from
-/// [`open_to_read`](crate::store::open_to_read), and no transaction going on. Others may append meanwhile. The check keeps
-/// one entry in memory and at most [`MOST_BREAKS`] breaks.
+/// `reader` was [opened](crate::store::open_to_read) for the tables of [`SHAPE`] and [`SUBJECT_SHAPE`]. Others may append
+/// meanwhile. The check keeps one entry in memory and at most [`MOST_BREAKS`] breaks.
 ///
 /// # After a break
 ///
@@ -293,12 +292,7 @@ impl fmt::Display for Broken {
 ///   can be in the break, or be left out at the end of the index.
 ///
 /// The index by subject has the number of every entry as well. The check does not look there.
-pub fn check_chain(
-    reader: &Connection,
-    from: ChainPlace,
-    limit: Duration,
-    clock: &Clock,
-) -> Checked {
+pub fn check_chain(reader: &Reader, from: ChainPlace, limit: Duration, clock: &Clock) -> Checked {
     let until = clock.now().monotonic().saturating_add(limit);
     let is_over = || clock.now().monotonic() >= until;
     walk(reader, from, MOST_TRIES, is_over)
@@ -307,7 +301,7 @@ pub fn check_chain(
 /// The same with another bound for the numbers that are tried, and until `is_over` says so, which is asked after each
 /// number.
 pub(super) fn walk(
-    reader: &Connection,
+    reader: &Reader,
     from: ChainPlace,
     most_tries: u32,
     is_over: impl FnMut() -> bool,
@@ -367,25 +361,29 @@ impl Step {
 impl Walk {
     fn go_on(
         &mut self,
-        reader: &Connection,
+        reader: &Reader,
         mut is_over: impl FnMut() -> bool,
     ) -> Result<Stopped, StoreError> {
-        let store = |error| why(reader, error);
-        let mut entries = Entries::of(reader).map_err(store)?;
+        let mut entries = reader.prepare(Entries::of, why)?;
         if self.place == ChainPlace::BEGINNING {
-            let view = reader.unchecked_transaction().map_err(store)?;
-            if let Some(below) = below_the_first(&view, &mut entries)? {
-                check_shapes(&view)?;
-                self.breaks.push(below);
-            }
+            let below = reader.read(|view| {
+                let below = below_the_first(view, entries.within(view))?;
+                if below.is_some() {
+                    check_shapes(view)?;
+                }
+                Ok::<_, StoreError>(below)
+            })?;
+            self.breaks.extend(below);
         }
         loop {
-            let view = reader.unchecked_transaction().map_err(store)?;
-            let step = self.look(&view, &mut entries)?;
-            let is_open = |place: ChainPlace| matches!(place.before, Before::OpenBreak(_));
-            if !step.breaks.is_empty() || is_open(step.place) && !is_open(self.place) {
-                check_shapes(&view)?;
-            }
+            let step = reader.read(|view| {
+                let step = self.look(view, entries.within(view))?;
+                let is_open = |place: ChainPlace| matches!(place.before, Before::OpenBreak(_));
+                if !step.breaks.is_empty() || is_open(step.place) && !is_open(self.place) {
+                    check_shapes(view)?;
+                }
+                Ok::<_, StoreError>(step)
+            })?;
             if self.breaks.len() + step.breaks.len() > MOST_BREAKS {
                 return Ok(Stopped::Breaks);
             }

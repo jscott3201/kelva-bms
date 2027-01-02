@@ -66,7 +66,7 @@ fn a_journal_without_an_id_is_not_read_and_the_next_start_gives_it_one() {
 
     let from_before = folder.as_after_a_kill();
     drop(other(&from_before, "DROP TABLE base_journal_identity"));
-    let refused = Reader::open(&from_before.file()).map(drop);
+    let refused = Reader::open(&from_before.file(), "base").map(drop);
     assert_eq!(refused, Err(StoreError::NoTable));
 
     for folder in [folder, from_before] {
@@ -212,7 +212,7 @@ fn a_reader_does_not_open_beside_a_process_that_has_lost_its_log() {
     let (_store, mut writer) = open(&folder);
     store_both(&mut writer, "in the log").unwrap();
     fs::remove_file(folder.log()).unwrap();
-    let refused = Reader::open(&folder.file()).map(drop);
+    let refused = Reader::open(&folder.file(), "base").map(drop);
     assert_eq!(refused, Err(StoreError::Gone));
 }
 

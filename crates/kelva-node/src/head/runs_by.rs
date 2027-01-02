@@ -154,7 +154,7 @@ impl RunsBy {
     fn stored(&self, store: &Path) -> Option<BindingRevision> {
         let (program, inputs) = (self.rule.identity().key, self.inputs.iter().cloned());
         let content = BindingContent::new(program, self.equipment, inputs).ok()?;
-        let newest = Newest::read(&mut open_to_read(store, &SHAPES).ok()?);
+        let newest = Newest::read(&open_to_read(store, "node", &SHAPES).ok()?);
         newest.that_says(&content).cloned()
     }
 }
