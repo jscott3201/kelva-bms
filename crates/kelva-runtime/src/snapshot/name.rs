@@ -87,12 +87,14 @@ fn digest_of(rule: &BoundRule, offset: Offset) -> Digest {
             binding,
             basis,
             age_limit,
+            conversion: _, // It follows from the two units.
             range,
             longest_silence: _, // It follows from the age limit and the period.
         } = input;
         let InputBinding {
             input: _, // The same as `name`.
             point,
+            point_unit,
             unit,
             max_age: _, // What is in force counts, and not whose it is.
             range: _,   // The same.
@@ -117,6 +119,8 @@ fn digest_of(rule: &BoundRule, offset: Offset) -> Digest {
             word(name),
             word(&point.to_string()),
             basis.as_ref().map(blob).into(),
+            point_unit.map(|unit| word(unit.unit.code())).into(),
+            point_unit.map(|unit| word(unit.scale.code())).into(),
             unit.map(|unit| word(unit.unit.code())).into(),
             unit.map(|unit| word(unit.scale.code())).into(),
             nanos(*age_limit),

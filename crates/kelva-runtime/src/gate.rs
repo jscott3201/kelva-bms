@@ -56,29 +56,35 @@ impl BoundInput {
         self.admit(value, reading.point().unit())
     }
 
-    /// The checks of the value itself.
+    /// The checks of the value itself, which goes to the program in the unit that it takes.
     fn admit(&self, value: &Value, unit: Option<PointUnit>) -> Result<oce_api::Value, HoldCause> {
         let admitted = match (self.kind, value) {
             (Kind::Number, &Value::Number(number)) => oce_api::Value::Real(number),
             (Kind::Boolean, &Value::Boolean(on)) => oce_api::Value::Boolean(on),
             _ => return Err(HoldCause::WrongKind),
         };
-        if unit != self.binding.unit {
+        // The point may have been given another unit since it was bound.
+        if unit != self.binding.point_unit {
             return Err(HoldCause::WrongUnit);
         }
-        if let oce_api::Value::Real(number) = admitted {
-            if !number.is_finite() {
-                return Err(HoldCause::NotFinite);
-            }
-            let range = self.binding.range.as_ref();
-            if range.is_some_and(|range| !range.contains(&number)) {
-                return Err(HoldCause::OutOfRange);
-            }
+        let oce_api::Value::Real(number) = admitted else {
+            return Ok(admitted);
+        };
+        let number = match self.conversion {
+            Some(conversion) => conversion.apply(number),
+            None => Ok(number),
+        };
+        // One that is too large in the unit of the program is no finite number there.
+        let number = number.ok().filter(|number| number.is_finite());
+        let number = number.ok_or(HoldCause::NotFinite)?;
+        let range = self.range.as_ref();
+        if range.is_some_and(|range| !range.contains(&number)) {
+            return Err(HoldCause::OutOfRange);
         }
-        Ok(admitted)
+        Ok(oce_api::Value::Real(number))
     }
 
-    /// What the frame's record says of this input, whether it passes or not.
+    /// What the frame's record says of this input, whether it passes or not. The value is as the point has it.
     pub(crate) fn record(&self, reading: &Result<Reading, UnknownPoint>) -> InputRecord {
         let reading = reading.as_ref().ok();
         InputRecord {

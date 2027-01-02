@@ -3,6 +3,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod units;
+
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::id::PointId;
