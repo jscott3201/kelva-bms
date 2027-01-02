@@ -51,7 +51,9 @@ branches in a checkout that others use:
 
 1. **Set the version.** Set `version` in the root `Cargo.toml` to `X.Y.Z` and run
    `cargo update --workspace`, which changes only the workspace's own entries in `Cargo.lock`. The gate
-   refuses a lockfile that is out of date.
+   refuses a lockfile that is out of date. Set the tag in the `git clone` line of `README.md` and of
+   `guide/src/content/docs/develop/build-from-source.md` to `vX.Y.Z` too. That tag does not exist until
+   the release is tagged (step 4), so neither line works from this merge until then.
 2. **Read the section first.**
    `python3 scripts/changelog.py assemble --version X.Y.Z --date YYYY-MM-DD --output <file>` writes
    the whole new changelog to `<file>` and changes nothing else. Pass `--date` with the day the
@@ -60,8 +62,8 @@ branches in a checkout that others use:
    fragment itself, take out one that tells only a plan, and read again.
 3. **Assemble.** `python3 scripts/changelog.py assemble --version X.Y.Z --date YYYY-MM-DD` writes the
    section under `## [Unreleased]` and deletes the fragments it took. It refuses, and writes nothing,
-   a version that is not in the form above, is not the one in `Cargo.toml`, or is not newer than every
-   section already there, as well as a broken fragment, no fragment at all, and text under
+   a version that is not in the form above, is not the one in `Cargo.toml`, is not the tag of the two
+   clone lines, or is not newer than every section already there, as well as a broken fragment, no fragment at all, and text under
    `## [Unreleased]`. A write that fails leaves `CHANGELOG.md` as it was, and a fragment it could not
    delete afterwards is named.
 4. **Write the highlights.** A short paragraph right under the new heading, before its first `###`, says
@@ -92,8 +94,8 @@ branches in a checkout that others use:
    (`docs/design/performance-budget.md`) are still open, each in words because a reader outside
    cannot open the note, and what the 30 day run left out. Whether "Kelva is not ready for a
    building" stays in `README.md` and `SECURITY.md` then is the owner's decision.
-6. **Open the pull request.** Commit those files, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` and the
-   deleted fragments, run the gate, and open a pull request into `development` titled
+6. **Open the pull request.** Commit those files, `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, the two
+   clone lines and the deleted fragments, run the gate, and open a pull request into `development` titled
    `chore(release): assemble the changelog for X.Y.Z`. It merges like any other, squashed, once
    `CI OK` is green. A change to the root `Cargo.toml` starts both Rust jobs from a cold cache
    ([`testing.md`](testing.md), "Caches"), so expect a slow run.
@@ -118,7 +120,8 @@ body gives the highlights and points at the section in `CHANGELOG.md`.
 Before it merges:
 
 - `python3 scripts/changelog.py check --no-fragments --version X.Y.Z` passes on its head: no
-  fragment is left, and `Cargo.toml` and the newest section of `CHANGELOG.md` both name `X.Y.Z`.
+  fragment is left, `Cargo.toml` and the newest section of `CHANGELOG.md` both name `X.Y.Z`, and the
+  clone lines of `README.md` and "Build from source" name `vX.Y.Z`.
 - `CI OK` reported green on its head.
 - An ARM64 run on `development` (`gh workflow run arm64-tests.yml --ref development`) is green. The
   rule is about the merge commit (step 3), but a failure costs less here, before anything reaches
@@ -159,7 +162,8 @@ moved or deleted, by anyone. Before tagging, check:
 
 - In a checkout of the merge commit, with the version the tag will name,
   `python3 scripts/changelog.py check --no-fragments --version X.Y.Z` passes. Then the tag,
-  `Cargo.toml` and the newest section of `CHANGELOG.md` agree, and no fragment is left.
+  `Cargo.toml`, the newest section of `CHANGELOG.md` and the two clone lines agree, and no
+  fragment is left.
 - The comment with the counts is on the release pull request, and `CI OK` is green on the commit.
 
 Then tag the merge commit with an annotated tag and push the tag:

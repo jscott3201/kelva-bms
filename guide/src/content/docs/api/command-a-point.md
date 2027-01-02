@@ -25,7 +25,7 @@ writes it at the level `operator`, which is priority 8 unless your site has anot
 the device still wins. To undo it, [release the claim](#release-it).
 
 1. Make a key for this command. Any text of 1 to 128 visible ASCII characters will do, if you use it for no
-   other command:
+   other command. The tool `uuidgen` makes one. On Debian and Ubuntu it is in the package `uuid-runtime`:
 
    ```bash
    KEY=$(uuidgen)

@@ -7,8 +7,8 @@
     python3 scripts/changelog.py check --no-fragments --version X.Y.Z
                                                        the same, and Cargo.toml's workspace version
                                                        and the newest section of CHANGELOG.md are
-                                                       both X.Y.Z: the last check before vX.Y.Z is
-                                                       tagged
+                                                       both X.Y.Z, and the clone lines name
+                                                       vX.Y.Z: the last check before it is tagged
     python3 scripts/changelog.py assemble --version X.Y.Z [--date YYYY-MM-DD] [--output PATH]
                                                        write the release's section from the
                                                        fragments and delete them; with --output,
@@ -23,6 +23,8 @@ SECTIONS, and in each the bullets by issue number, then those without an issue b
 date is today's in UTC unless --date names one. It refuses, and writes nothing, when:
 
 - the version is not X.Y.Z or X.Y.Z-rc.N (no `v`), or is not the workspace version in Cargo.toml;
+- README.md or the guide's page "Build from source" has no `git clone` line of this repository, or
+  has one without `--branch vX.Y.Z` for that version (`check --version` refuses this too);
 - CHANGELOG.md already has a section for that version or a newer one, in semantic version order (a
   candidate comes before its release, and `## [0.1]`, from before tags took this form, is 0.1.0);
 - a fragment breaks a rule, or there is none;
@@ -63,6 +65,10 @@ SHORT = re.compile(rf"{NUMBER}\.{NUMBER}")
 HEADING = re.compile(r"## \[([^\]]*)\]")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 UNRELEASED = "## [Unreleased]"
+# The pages whose `git clone` line a person copies to get the release that they describe.
+GUIDE_PAGE = "guide/src/content/docs/develop/build-from-source.md"
+CLONE_PAGES = ("README.md", GUIDE_PAGE)
+REPOSITORY = "jscott3201/kelva-bms"
 FORM = "X.Y.Z or X.Y.Z-rc.N, without a `v` (docs/release.md)"
 
 Order = tuple[int, int, int, int, int]
@@ -125,10 +131,10 @@ def check(root: Path, no_fragments: bool = False, version: str | None = None) ->
 
 def agrees(root: Path, version: str) -> list[str]:
     """One message for each place that does not name the version a tag is about to name: the
-    workspace version in Cargo.toml and the newest section of CHANGELOG.md."""
+    workspace version in Cargo.toml, the clone lines and the newest section of CHANGELOG.md."""
     if not VERSION.fullmatch(version):
         return [f"--version {version!r} is not {FORM}"]
-    failures = []
+    failures = clone_lines(root, version)
     cargo, unread = workspace_version(root)
     if unread:
         failures.append(unread)
@@ -147,6 +153,37 @@ def agrees(root: Path, version: str) -> list[str]:
             failures.append(f"the newest section of CHANGELOG.md is `{newest}`, not {version}")
     elif not shape:
         failures.append(f"CHANGELOG.md has no section, so none for {version}")
+    return failures
+
+
+def clone_lines(root: Path, version: str) -> list[str]:
+    """One message for each of CLONE_PAGES that does not fetch the tag of the version: a page that
+    cannot be read or has no clone line of this repository, and each such line whose `--branch` is
+    missing or names something else. The words after a `#` do not count."""
+    wanted = f"v{version}"
+    failures = []
+    for page in CLONE_PAGES:
+        try:
+            lines = (root / page).read_text(encoding="utf-8").split("\n")
+        except (OSError, UnicodeDecodeError) as error:
+            failures.append(f"{page} cannot be read, so it was not compared with {wanted}: {error}")
+            continue
+        found = False
+        for number, line in enumerate(lines, 1):
+            if "git clone" not in line or REPOSITORY not in line:
+                continue
+            found = True
+            words = line.split("git clone", 1)[1].split()
+            end = next((at for at, word in enumerate(words) if word.startswith("#")), len(words))
+            tags = [tag for option, tag in zip(words[:end], words[1:end]) if option == "--branch"]
+            if not tags:
+                failures.append(f"{page} line {number}: the clone line has no `--branch {wanted}`")
+            elif tags[-1] != wanted:
+                failures.append(
+                    f"{page} line {number}: the clone line names {tags[-1]}, not {wanted}"
+                )
+        if not found:
+            failures.append(f"{page} has no `git clone` line of {REPOSITORY}, so none for {wanted}")
     return failures
 
 
@@ -238,6 +275,8 @@ def assembled(root: Path, version: str, date: str) -> tuple[str, list[Fragment],
         failures.append(f"--version {version!r} is not {FORM}")
     if not is_date(date):
         failures.append(f"--date {date!r} is not a day written YYYY-MM-DD")
+    if VERSION.fullmatch(version):
+        failures += clone_lines(root, version)
     cargo, unread = workspace_version(root)
     if unread:
         failures.append(unread)
@@ -417,6 +456,11 @@ def released(version: str) -> str:
     return f"{HEAD}## [{version}] - 2026-12-29\n\n### Added\n\n- Done.\n\n{FIRST}"
 
 
+def clone_line(tag: str) -> str:
+    """A page with the clone line of this repository at that tag, on its third line."""
+    return f"Fetch it:\n\ngit clone --branch {tag} https://github.com/{REPOSITORY}.git\n"
+
+
 def snapshot(folder: Path) -> dict[str, tuple[bytes, int]]:
     """Every file at the top of the tree and in changelog.d/, by its path under the tree, with its
     bytes and permissions: what the program may change, delete or leave behind."""
@@ -450,18 +494,25 @@ def self_test() -> int:
         def case(name: str, args: list[str], status: int, says: str, *, cargo: str = "0.2.0",
                  manifest: str | None = None, changelog: str = HEAD + FIRST,
                  fragments: dict[str, str] = FRAGMENTS, wrote: str | None = None,
-                 output: bool = False) -> str:
+                 output: bool = False, pages: dict[str, str | None] | None = None) -> str:
             """Run the program on a new tree and compare its status, its words and the tree after;
             return its words. The tree's Cargo.toml names cargo, or is manifest. With wrote,
             CHANGELOG.md holds it after, with the permissions it had, and only the README is left
             in changelog.d/; with output too, a new file at --output holds it instead, with the
-            permissions of any new file, and the tree is as before. Nothing is left behind."""
+            permissions of any new file, and the tree is as before. Nothing is left behind.
+            Each of CLONE_PAGES fetches the tag of cargo, unless pages holds its text, or None
+            to leave it out."""
             nonlocal trees
             trees += 1
             folder = Path(scratch, f"tree-{trees}")
             (folder / "scripts").mkdir(parents=True)
             program = folder / "scripts" / "changelog.py"
             program.write_bytes(Path(__file__).read_bytes())
+            texts = dict.fromkeys(CLONE_PAGES, clone_line(f"v{cargo}")) | (pages or {})
+            for page, text in texts.items():
+                if text is not None:
+                    (folder / page).parent.mkdir(parents=True, exist_ok=True)
+                    (folder / page).write_text(text, encoding="utf-8")
             (folder / "Cargo.toml").write_text(manifest or CARGO.format(cargo), encoding="utf-8")
             (folder / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
             (folder / "CHANGELOG.md").chmod(MODE)
@@ -606,6 +657,28 @@ def self_test() -> int:
         case("before_a_tag_the_version_is_in_another_form", ["check", "--version", "v0.2.0"], 1,
              "--version 'v0.2.0' is not X.Y.Z or X.Y.Z-rc.N", fragments={},
              changelog=released("0.2.0"))
+        # The clone lines name the version too, for both commands.
+        url = f"https://github.com/{REPOSITORY}.git"
+        wrong = {
+            "another_tag": (clone_line("v0.1.9"), "line 3: the clone line names v0.1.9, not v0.2.0"),
+            "no_clone_line": ("Build it from a clone.\n", "has no `git clone` line"),
+            "no_tag": (f"\n\ngit clone {url}\n", "line 3: the clone line has no `--branch v0.2.0`"),
+            "a_tag_in_a_comment": (f"git clone {url} # --branch v0.2.0\n",
+                                   "line 1: the clone line has no `--branch v0.2.0`"),
+            "a_second_line_that_is_wrong": (clone_line("v0.2.0") + clone_line("v0.1.9"),
+                                            "line 6: the clone line names v0.1.9, not v0.2.0"),
+            "a_missing_file": (None, "cannot be read, so it was not compared with v0.2.0"),
+        }
+        for command, args in (("check", tagging), ("assemble", assembling("0.2.0"))):
+            changelog = released("0.2.0") if command == "check" else HEAD + FIRST
+            fragments = {} if command == "check" else FRAGMENTS
+            for page in CLONE_PAGES:
+                for fault, (text, says) in wrong.items():
+                    case(f"{command}_refuses_{fault}_in_{page}", args, 1, f"{page} {says}",
+                         pages={page: text}, changelog=changelog, fragments=fragments)
+        case("a_candidate_is_fetched_by_its_own_tag", assembling("0.2.0-rc.1"), 1,
+             "the clone line names v0.2.0, not v0.2.0-rc.1", cargo="0.2.0-rc.1",
+             pages=dict.fromkeys(CLONE_PAGES, clone_line("v0.2.0")))
         # Command lines it does not take.
         unknown = ([], ["assemble"], ["check", "--all"], ["assemble", "--ver", "0.2.0"], ["show"])
         for args in unknown:

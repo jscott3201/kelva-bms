@@ -49,6 +49,14 @@ Some work belongs elsewhere. Fault rules and sequences live in the
 
 ## Build and test
 
+A clone without a tag starts on `development`, where the next version is built. The README and the guide
+fetch the newest release instead, so clone for your work like this:
+
+```bash
+git clone https://github.com/jscott3201/kelva-bms.git
+cd kelva-bms
+```
+
 [Build from source](guide/src/content/docs/develop/build-from-source.md) lists the tools you need. One
 script, the gate, runs every check that GitHub runs on a pull request:
 
