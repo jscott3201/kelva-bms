@@ -26,7 +26,7 @@ fn page(
     after: u64,
     limit: NonZeroUsize,
 ) -> Result<(Vec<u64>, u64, PageEnd), NoEntry> {
-    let mut reader = read(folder);
+    let mut reader = plain(folder);
     let page = page_of_kind(&reader.transaction().unwrap(), KINDS[0], after, limit)?;
     let numbers = page.entries.iter().map(|entry| entry.sequence);
     Ok((numbers.collect(), page.newest, page.end))
@@ -34,7 +34,7 @@ fn page(
 
 /// The number of the last entry of that kind up to this one.
 fn last(folder: &Folder, up_to: u64) -> Result<Option<u64>, NoEntry> {
-    let mut reader = read(folder);
+    let mut reader = plain(folder);
     let entry = last_of_kind(&reader.transaction().unwrap(), KINDS[0], up_to)?;
     Ok(entry.map(|entry| entry.sequence))
 }
@@ -156,7 +156,7 @@ fn an_entry_whose_kind_was_altered_or_that_was_taken_away_is_passed_over_and_the
         assert_eq!(breaks.len(), 1);
         assert_eq!((breaks[0].first, breaks[0].how), (3, how));
         // Whoever knows its number is told.
-        let mut reader = read(&folder);
+        let mut reader = plain(&folder);
         let moment = reader.transaction().unwrap();
         let entry = entry_of_kind(&moment, KINDS[0], 3).map(drop);
         assert_eq!(entry, damaged(3, how));
@@ -220,12 +220,12 @@ fn a_row_that_the_file_does_not_give_is_an_error_of_the_store_to_the_newest_and_
     let places: Vec<_> = (0..100).map(|number| usize::from(number > 50)).collect();
     let is = |spoils: &dyn Fn(&Folder), how| {
         let folder = mixed(&places).as_after_a_kill();
-        let mut reader = read(&folder);
+        let mut reader = plain(&folder);
         let whole = newest_entry(&reader.transaction().unwrap(), KINDS[0]);
         assert_eq!(whole.unwrap().unwrap().sequence, 51);
         drop(reader);
         spoils(&folder);
-        let mut reader = read(&folder);
+        let mut reader = plain(&folder);
         let moment = reader.transaction().unwrap();
         let newest = newest_entry(&moment, KINDS[0]);
         let is_of_the_store = matches!(&newest, Err(NoEntry::Store(StoreError::Sqlite(_))));
@@ -258,7 +258,7 @@ fn spoil_the_record(whole: &[u8], kind: &str, number: u8, byte: usize, to: u8) -
 
 /// Every answer of the reader of the kind is the right one, or it is the error of the store. Gives how many were the error.
 fn wrong_answers_are_errors(folder: &Folder, kind: &str, right: &[u64], what: &str) -> usize {
-    let mut reader = read(folder);
+    let mut reader = plain(folder);
     let moment = reader.transaction().unwrap();
     let is_told = |error: NoEntry| match error {
         NoEntry::Store(StoreError::Sqlite(words)) if words.contains("does not agree") => (),
@@ -407,7 +407,7 @@ fn no_record_that_is_as_another_one_or_of_another_type_hides_an_entry() {
 
 /// Whoever follows a kind from its beginning, and whoever looks back from each of `places`, has all or is told.
 fn has_all_or_is_told(folder: &Folder, kind: &str, right: &[u64], places: &[u64], what: &str) {
-    let mut reader = read(folder);
+    let mut reader = plain(folder);
     let moment = reader.transaction().unwrap();
     let (mut found, mut after) = (Vec::new(), 0);
     let is_told = loop {
@@ -517,7 +517,7 @@ fn a_number_is_not_taken_when_the_record_behind_it_cannot_be_read() {
 #[test]
 fn an_entry_of_another_kind_is_given_to_nobody_and_nobody_is_told_that_it_was_altered() {
     let folder = mixed(&[1, 0, 1]);
-    let mut reader = read(&folder);
+    let mut reader = plain(&folder);
     let moment = reader.transaction().unwrap();
     let of = |kind, sequence| entry_of_kind(&moment, kind, sequence).map(|entry| entry.sequence);
     assert_eq!(of(KINDS[0], 1), Err(NoEntry::OtherKind(1)));
@@ -533,7 +533,7 @@ fn an_entry_of_another_kind_is_given_to_nobody_and_nobody_is_told_that_it_was_al
 #[test]
 fn after_the_end_of_its_transaction_nobody_gets_an_entry_from_a_moment() {
     let folder = mixed(&[0, 0]);
-    let mut reader = read(&folder);
+    let mut reader = plain(&folder);
     let moment = reader.transaction().unwrap();
     let ask = || {
         [
@@ -562,7 +562,7 @@ fn a_kind_is_found_by_its_index_and_nothing_is_sorted() {
         (BESIDE[0], "kind<?"),
         (BESIDE[1], "kind>?"),
     ] {
-        let reader = read(&folder);
+        let reader = plain(&folder);
         let mut plan = reader
             .prepare(&format!("EXPLAIN QUERY PLAN {question}"))
             .unwrap();
@@ -577,7 +577,7 @@ fn a_kind_is_found_by_its_index_and_nothing_is_sorted() {
 
 /// How many steps SQLite takes for the end of the kind, a page of it and the way back.
 fn steps(folder: &Folder) -> [u64; 3] {
-    let mut reader = read(folder);
+    let mut reader = plain(folder);
     let steps = Arc::new(AtomicU64::new(0));
     let counted = Arc::clone(&steps);
     let count = move || {

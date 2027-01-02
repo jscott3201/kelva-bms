@@ -96,6 +96,10 @@ impl Files {
         &self.log
     }
 
+    pub(super) const fn number_of_database(&self) -> FileNumber {
+        self.numbers[0]
+    }
+
     pub(super) const fn number_of_log(&self) -> FileNumber {
         self.numbers[1]
     }

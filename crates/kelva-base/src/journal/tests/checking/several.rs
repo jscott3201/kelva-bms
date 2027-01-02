@@ -125,7 +125,7 @@ proptest! {
         // Nothing is left of the newest entries when somebody has cut them off with their side rows.
         let newest = "SELECT coalesce(max(sequence), 0) FROM (SELECT sequence FROM base_journal UNION \
                       SELECT sequence FROM base_journal_subject) WHERE sequence <= ?";
-        let newest: i64 = read(&folder).query_row(newest, [1_i64 << 52], |row| row.get(0)).unwrap();
+        let newest: i64 = plain(&folder).query_row(newest, [1_i64 << 52], |row| row.get(0)).unwrap();
         for number in 1..=12 {
             let is_named = has(number);
             if touched.contains(&number) {
@@ -149,7 +149,7 @@ proptest! {
             simulated.advance(Duration::from_micros(1));
             false
         };
-        reader.progress_handler(1, Some(passes)).unwrap();
+        reader.connection().progress_handler(1, Some(passes)).unwrap();
         let (mut breaks, mut place) = (Vec::new(), ChainPlace::BEGINNING);
         for limit in limits.iter().cycle().take(100) {
             let limit = Duration::from_micros(*limit);

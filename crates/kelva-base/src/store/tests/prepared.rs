@@ -133,11 +133,10 @@ fn a_statement_whose_values_are_not_those_of_its_parameters_stores_nothing() {
     let right = Step::Run(Statement::new(sql, vec![words, number]));
     let right = Prepared::of(None, vec![right]).unwrap();
     assert_eq!(writer.change(&right), Ok(Done::Stored(None)));
-    let numbers = open_to_read(&folder.file(), &[NOTES]).unwrap().query_row(
-        "SELECT number, words FROM base_note",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    );
+    let numbers =
+        plain(&folder, &[NOTES]).query_row("SELECT number, words FROM base_note", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        });
     assert_eq!(numbers, Ok((7, "one".to_owned())));
 }
 

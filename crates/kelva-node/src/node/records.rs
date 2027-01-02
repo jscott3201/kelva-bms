@@ -111,7 +111,7 @@ impl Records {
 
         let mut writer = store.writer(&[&SHAPES[..], &[SHAPE, SUBJECT_SHAPE]].concat())?;
         // Before the change, which could take nothing any more once it has met a page that is malformed.
-        let newest = Newest::read(&mut open_to_read(file, &SHAPES)?);
+        let newest = Newest::read(&open_to_read(file, "node", &SHAPES)?);
         let damaged = match newest.found() {
             Found::Unreadable(why) => Some(why.clone()),
             Found::Nothing | Found::This(_) => None,
