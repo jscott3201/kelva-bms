@@ -23,7 +23,8 @@ repeat them. What a change must test is in the `kelva-safety-tests` skill
 | `repeat` | the gate's part `repeat` | Judges a test as `ci` does. Shows only the failures, and writes a report that the part reads ("Tests again and again under load" below). |
 
 No profile retries a failed test. A test that passes on a second try is a defect to fix, not to
-hide: timing, ordering or a shared resource is wrong.
+hide: timing, ordering or a shared resource is wrong. No profile says how many tests run at once either: the gate
+does ("Keeping tests fast and independent" below), and nextest alone runs one for each core.
 
 ## Build profiles
 
@@ -102,9 +103,18 @@ hide: timing, ordering or a shared resource is wrong.
   test on the same harness, and no harness of its own. Each part ends with the store read from outside
   (`outside_checker.rs`). That runs SQLite's own check of the file on a connection that may write and is held by
   `query_only`: on one that can only read, the check passes over a row that breaks a `CHECK`.
+- **Three tests at once for each core.** Most tests wait: for a frame, a poll or a limit in time. So the gate's parts
+  `test` and `coverage` run three at once for each core that they may use
+  ([`scripts/tests_at_once.py`](../scripts/tests_at_once.py)), and print the number before nextest starts.
+  `NEXTEST_TEST_THREADS=4 bash .agents/gate.sh test` sets another one. The cores are those that the process may run on,
+  its affinity, so under `taskset` only the ones that it leaves count. A quota of CPU time, as a container can have, is
+  not seen: whoever runs the gate under one sets `NEXTEST_TEST_THREADS`. **A new test has to bear it:** it shares its
+  core with two others, so it waits for an effect and never counts on how soon something happens, and a limit in real
+  time leaves room for that. One that cannot, such as a test that measures, runs alone by an override of its own in
+  [`.config/nextest.toml`](../.config/nextest.toml), which says how.
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
-  (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name; nextest then runs it alone in the
-  `fixed-resource` group, so two such tests never race for the port.
+  (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name. nextest then runs it in the `fixed-resource` group, with
+  no other test beside it, so two such tests never race for the port.
 - **Files.** Write under a fresh temporary directory per test, never into the source tree or a
   fixed path.
 - **Property tests.** A property test writes no seed file: set `failure_persistence: None` in its
@@ -395,9 +405,10 @@ bash .agents/gate.sh repeat 'package(kelva-node) and test(/^node::tests::publish
 ```
 
 This builds what the gate's test part builds. Then it runs the tests that the filter names in rounds, each test once in a
-round, three at once for each core and beside one and a half busy processes for each core. It ends after 200 rounds or
-10 minutes, whichever comes first. `--minutes <n>` gives another time and then no count, `--runs <n>` another count, and
-both can stand together. The `kelva-safety-tests` skill ("How") says when a change needs it.
+round, three at once for each core and beside one and a half busy processes for each core. `NEXTEST_TEST_THREADS` does
+not change that number here. It ends after 200 rounds or 10 minutes, whichever comes first. `--minutes <n>` gives
+another time and then no count, `--runs <n>` another count, and both can stand together. The `kelva-safety-tests` skill
+("How") says when a change needs it.
 
 | It ends with | What it means |
 | --- | --- |

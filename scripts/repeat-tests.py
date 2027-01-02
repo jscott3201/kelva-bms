@@ -9,8 +9,9 @@ docs/testing.md, "Tests again and again under load", says when to use this and h
 
 - It builds the workspace as the gate's part `test` does. The time begins when that is done. It ends at the count of
   runs or at the time, whichever comes first: 10 minutes when no time is given, and 200 runs when neither is.
-- Three tests run at once for each core, beside one and a half processes for each core that only count. The cores are
-  those that this process may use, so `taskset` holds all of it to a share of the machine.
+- Three tests run at once for each core (tests_at_once.py), beside one and a half processes for each core that only
+  count. The cores are those that this process may use, so `taskset` holds all of it to a share of the machine.
+  NEXTEST_TEST_THREADS changes nothing here, because two results compare only under the same load.
 - nextest runs each test once in a round and looks at a time only between two rounds. So this stops it, and counts only
   what ended before the stop, by nextest's own times. A test that the stop ended is never called red.
 - The load does not outlive it, also when it is killed: each process of the load looks whether the command is still
@@ -39,12 +40,13 @@ from typing import IO, NoReturn
 
 import nextest_report
 from nextest_report import Result, Unusable, results_of
+from tests_at_once import TESTS_PER_CORE, cores
 
 ROOT = Path(__file__).resolve().parent.parent
 # Where nextest writes the report of the profile `repeat`, whatever CARGO_TARGET_DIR says.
 REPORT = ROOT / "target/nextest/repeat/junit.xml"
 MINUTES, RUNS = 10, 200
-TESTS_PER_CORE, LOAD_PER_CORE = 3, 1.5
+LOAD_PER_CORE = 1.5
 # What nextest says with its exit code when it ran no test.
 NEXTEST_SAYS = {94: "nextest cannot read the filter", 101: "the build failed"}
 PASSED, A_TEST_FAILED = 0, 100
@@ -70,11 +72,6 @@ class NoResult(Exception):
     def __init__(self, why: str, red: list[str] | None = None) -> None:
         super().__init__(why)
         self.red = red or []
-
-
-def cores() -> int:
-    """How many cores this process may use. Only Linux can say less than all."""
-    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
 
 
 def wall_ahead() -> float:
@@ -503,11 +500,14 @@ def self_test() -> None:
         programs = tree / "bin"
         for made in (programs, tree / "scripts", tree / ".agents"):
             made.mkdir()
-        for name in (".agents/gate.sh", "scripts/repeat-tests.py", "scripts/nextest_report.py"):
+        modules = ("scripts/nextest_report.py", "scripts/tests_at_once.py")
+        for name in (".agents/gate.sh", "scripts/repeat-tests.py", *modules):
             (tree / name).write_bytes((ROOT / name).read_bytes())
         (programs / "cargo").write_text(STAND_IN.replace("{python}", sys.executable))
         (programs / "cargo").chmod(0o755)
         environment = os.environ | {"PATH": f"{programs}{os.pathsep}{os.environ['PATH']}", "PYTHONPATH": str(tree)}
+        # Which the loop does not follow.
+        environment["NEXTEST_TEST_THREADS"] = "5"
 
         def run(
             case: str,
