@@ -63,13 +63,18 @@ fn device_fault() -> impl Strategy<Value = DeviceFault> {
     ]
 }
 
-fn unit() -> impl Strategy<Value = PointUnit> {
-    let scales = [Scale::Absolute, Scale::Difference];
-    (
-        proptest::sample::select(Unit::ALL),
-        proptest::sample::select(scales.to_vec()),
-    )
-        .prop_map(|(unit, scale)| PointUnit { unit, scale })
+/// The unit of a point and that of a program, of all the pairs that convert.
+fn units() -> impl Strategy<Value = (PointUnit, PointUnit)> {
+    let each = || Unit::ALL.iter().copied();
+    let all = each().flat_map(|from| each().map(move |to| (from, to)));
+    let all = all.flat_map(|(from, to)| {
+        [
+            (reading(from), reading(to)),
+            (difference(from), difference(to)),
+        ]
+    });
+    let pairs = all.filter(|(from, to)| Conversion::between(*from, *to).is_ok());
+    proptest::sample::select(pairs.collect::<Vec<_>>())
 }
 
 fn input() -> impl Strategy<Value = ChosenInput> {
@@ -83,19 +88,20 @@ fn input() -> impl Strategy<Value = ChosenInput> {
     let binding = (
         name,
         any::<u8>(),
-        option::of(unit()),
+        option::of(units()),
         option::of(max_age),
         option::of(range()),
         device_fault(),
         out_of_service,
     );
     (binding, author()).prop_map(
-        |((input, point, unit, max_age, range, device_fault, out_of_service), chosen_by)| {
+        |((input, point, units, max_age, range, device_fault, out_of_service), chosen_by)| {
             ChosenInput {
                 binding: InputBinding {
                     input,
                     point: id(point),
-                    unit,
+                    point_unit: units.map(|(point, _)| point),
+                    unit: units.map(|(_, program)| program),
                     max_age,
                     range,
                     device_fault,

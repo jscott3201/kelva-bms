@@ -181,6 +181,10 @@ impl CommandPath {
         if self.is_unsettled(request) {
             self.decide_releases().await;
             self.visit(point).await;
+            // The earlier claim may be over now, and then the slots are where the point is, which can be another place.
+            // The path has to hear of that before the order goes out. Heard after it, it shuts the time in which a
+            // read tells what the device has made of the value, and the value would stay there without a claim.
+            self.notice_losses(self.clock.now()).await;
         }
         // To take its place here would leave its value there, with nobody to release it. It may be one that the
         // node cannot end: the device has another name in the settings now.
@@ -303,7 +307,7 @@ impl CommandPath {
         let order = WriteOrder {
             claim: claim.id,
             point,
-            place: target.place,
+            place: target.place.clone(),
             value: target.value,
             unit: claim.unit.map(|unit| device_unit(unit.unit)),
             level: Some(target.slot),
@@ -322,24 +326,23 @@ impl CommandPath {
         let Some(held) = self.take_held(point) else {
             return claim.into();
         };
-        let (step, levels) = match result {
+        let (step, was_read, levels) = match result {
             Ok(report) => {
-                // The driver has just read the slots, also when the read after the write got lost.
-                if let Some(spot) = self.spots.get_mut(&point) {
-                    spot.is_unread = false;
-                }
                 let step = held.written(&report, self.in_flight, now);
-                (step, report.after.ok())
+                // The driver has just read the slots, also when the read after the write got lost.
+                (step, true, report.after.ok())
             }
             Err(why) => {
                 let refused = refusal(&why, target.slot);
                 let levels = why.levels().cloned();
-                (held.not_written(&why, refused, now), levels)
+                let step = held.not_written(&why, refused, now);
+                (step, levels.is_some(), levels)
             }
         };
         let changed = step.1.iter().find(|changed| changed.id == id);
         let claim = changed.cloned().unwrap_or(claim);
-        self.take(point, step, levels.as_ref(), now).await;
+        let read_at = was_read.then_some(target.place);
+        self.take(point, step, read_at, levels.as_ref(), now).await;
         self.shown(claim).into()
     }
 

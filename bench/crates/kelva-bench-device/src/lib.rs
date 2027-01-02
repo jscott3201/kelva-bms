@@ -11,7 +11,8 @@
 //! - [`SimulatedDevice::start_in_memory`] for tests on Tokio's paused clock. Nothing leaves the
 //!   process and no request moves the clock, so every run is the same.
 //! - [`SimulatedDevice::start_on`] is the same with an [`InMemoryLink`], where the device can be
-//!   restarted or replaced and the node's end can fail and come back.
+//!   restarted or replaced and the node's end can fail and come back. [`SimulatedDevice::start_at`]
+//!   puts more devices on the same link, each at an address of its own.
 //! - [`SimulatedDevice::start_on_free_loopback_udp_port`] for a test in real time, on UDP at a
 //!   free port of 127.0.0.1, and [`SimulatedDevice::start_on_loopback_udp_port`] at a port that is
 //!   given. Each binds 127.0.0.1 itself, so the device answers this machine alone. The

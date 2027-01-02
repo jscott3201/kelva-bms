@@ -270,9 +270,13 @@ impl Board {
         }
     }
 
-    /// How often the device was lost so far, also because the driver failed.
-    pub(super) fn losses(&self) -> u64 {
-        self.state().device.losses
+    /// How often `device` was lost so far, also because the driver failed.
+    pub(super) fn losses(&self, device: DeviceId) -> u64 {
+        if device == self.settings.device {
+            self.state().device.losses
+        } else {
+            0
+        }
     }
 
     /// The task opens its link.

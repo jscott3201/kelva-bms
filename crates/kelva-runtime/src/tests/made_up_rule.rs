@@ -7,6 +7,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+use std::ops::RangeInclusive;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kelva_base::clock::trust::{Reading, SimulatedTrust};
@@ -42,10 +43,42 @@ params:
 
 pub const DESCRIPTIONS: &[&str] = &["yRatio", "yTime"];
 
-pub const TEMPERATURE: PointUnit = PointUnit {
-    unit: Unit::DegreesCelsius,
-    scale: Scale::Absolute,
-};
+pub const TEMPERATURE: PointUnit = reading(Unit::DegreesCelsius);
+
+/// The unit of a reading.
+pub const fn reading(unit: Unit) -> PointUnit {
+    let scale = Scale::Absolute;
+    PointUnit { unit, scale }
+}
+
+/// The unit of a difference between two of them.
+pub const fn difference(unit: Unit) -> PointUnit {
+    let scale = Scale::Difference;
+    PointUnit { unit, scale }
+}
+
+/// What a point may have its numbers in, what the program takes, two numbers in the first, and what they are in the
+/// second. That was worked out outside of this program, with exact fractions.
+pub const CONVERTED: [(Unit, Unit, [f64; 2], [f64; 2]); 3] = [
+    (
+        Unit::DegreesFahrenheit,
+        Unit::DegreesCelsius,
+        [55.6, 212.0],
+        [13.111111111111112, 100.0],
+    ),
+    (
+        Unit::CubicFeetPerMinute,
+        Unit::LitresPerSecond,
+        [1084.7, 1200.0],
+        [511.92139163904, 566.33693184],
+    ),
+    (
+        Unit::Percent,
+        Unit::Unitless,
+        [42.7, 95.3],
+        [0.42700000000000005, 0.953],
+    ),
+];
 
 pub fn rule() -> FaultRule {
     load(&graph(), VECTORS, CARD, DESCRIPTIONS).unwrap()
@@ -264,18 +297,28 @@ pub struct Table {
 
 impl Table {
     pub fn new() -> Self {
+        let clock = SimulatedClock::starting_at(start());
+        Self::declaring(Some(TEMPERATURE), Some(0.0..=100.0), clock)
+    }
+
+    /// The same with numbers in this unit and of this range, on this clock.
+    pub fn declaring(
+        unit: Option<PointUnit>,
+        range: Option<RangeInclusive<f64>>,
+        clock: SimulatedClock,
+    ) -> Self {
         let points = [point(), other_point()].map(|id| Point {
             id,
             name: FieldText::new("Supply air temperature"),
             accepts: Accepts::Number {
-                unit: Some(TEMPERATURE),
+                unit,
                 unit_is_stated: false,
-                range: Some(0.0..=100.0),
+                range: range.clone(),
             },
             stale_after: Duration::from_secs(15),
             enabled: true,
         });
-        Self::of(points, SimulatedClock::starting_at(start()))
+        Self::of(points, clock)
     }
 
     /// A table with these points, which has no reading yet, on a clock that may have run before.
@@ -373,8 +416,14 @@ pub fn other_point() -> PointId {
 
 /// `x`, bound as its point is.
 pub fn binding() -> InputBinding {
+    in_units(TEMPERATURE, TEMPERATURE, InputBinding::new("x", point()))
+}
+
+/// The binding of an input that takes numbers in `program` from a point that has them in `point`.
+pub fn in_units(point: PointUnit, program: PointUnit, binding: InputBinding) -> InputBinding {
     InputBinding {
-        unit: Some(TEMPERATURE),
-        ..InputBinding::new("x", point())
+        point_unit: Some(point),
+        unit: Some(program),
+        ..binding
     }
 }

@@ -31,7 +31,7 @@ impl WriteHalf for Broken {
         panic!("a bug")
     }
 
-    fn losses(&self) -> u64 {
+    fn losses(&self, _: DeviceId) -> u64 {
         panic!("a bug")
     }
 
