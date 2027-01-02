@@ -2,6 +2,7 @@
 
 use proptest::collection::{btree_map, vec};
 use proptest::prelude::*;
+use proptest::sample::select;
 
 use super::*;
 
@@ -63,7 +64,11 @@ fn expected(
     table: Table,
 ) -> Result<BTreeMap<String, [String; 6]>, Vec<String>> {
     let (mut after, mut taken) = (BTreeMap::new(), Vec::new());
-    let is_retiring = table.gone != Gone::Deleted;
+    let whose = if table.shape.name == ZONES.shape.name {
+        "-"
+    } else {
+        "'field'"
+    };
     for (place, id) in IDS.iter().enumerate() {
         let there = before.get(*id).map(|row| words(row));
         let wanted = wanted.get(&place).map(|(name, mode)| {
@@ -74,7 +79,8 @@ fn expected(
             };
             [name, speed, if *mode { "'on'" } else { "'off'" }].map(str::to_owned)
         });
-        let is_theirs = there.as_ref().is_some_and(|row| row[0] == "'published'");
+        let is_theirs = |row: &[String; 6]| table.only.is_some() && row[0] == "'published'";
+        let is_theirs = there.as_ref().is_some_and(is_theirs);
         let row = match (there, wanted) {
             (there, Some(_)) if is_theirs => {
                 taken.push((*id).to_owned());
@@ -82,12 +88,18 @@ fn expected(
             }
             (there, None) if is_theirs => there,
             (there, Some([name, speed, mode])) => {
-                let whose = if is_retiring { "'field'" } else { "-" };
-                let null = "NULL".to_owned();
-                let mark = there.map_or_else(|| null.clone(), |[_, _, _, _, mark, _]| mark);
-                Some([whose.to_owned(), name, speed, mode, mark, null])
+                // What nobody names here stays as it was, or is what the table gives a new row.
+                let new = [whose, "", "", "", "NULL", "NULL"].map(str::to_owned);
+                let [source, _, _, _, mark, retired] = there.unwrap_or(new);
+                let is_retiring = table.gone != Gone::Deleted;
+                let retired = if is_retiring {
+                    "NULL".to_owned()
+                } else {
+                    retired
+                };
+                Some([source, name, speed, mode, mark, retired])
             }
-            (Some(mut row), None) if is_retiring => {
+            (Some(mut row), None) if table.gone != Gone::Deleted => {
                 if row[5] == "NULL" {
                     row[5] = revision.to_string();
                 }
@@ -116,13 +128,13 @@ proptest! {
     #[test]
     fn after_any_history_each_row_is_as_it_is_wanted_and_no_other_was_touched(
         rounds in rounds(),
-        is_retiring in any::<bool>(),
+        table in select(vec![PUMPS, ZONES, DELETING, ALL_OURS]),
     ) {
-        let table = if is_retiring { PUMPS } else { ZONES };
         let (folder, _store, mut writer) = made();
         for (round, (alters, head, beside)) in (1..).zip(rounds) {
             for (does, id) in alters {
-                let does = if is_retiring { does } else { does % OF_A_ZONE };
+                let is_zone = table.shape.name == ZONES.shape.name;
+                let does = if is_zone { does % OF_A_ZONE } else { does };
                 alter(&folder, table, ALTERS[does], id);
             }
             let compared = stored(&folder, table);
@@ -136,7 +148,7 @@ proptest! {
                 (compared, expected) => panic!("{:?} {expected:?}", compared.map(drop)),
             };
             for (does, id) in beside {
-                let does = if is_retiring { does } else { 0 };
+                let does = if table.only.is_some() { does } else { 0 };
                 alter(&folder, table, BESIDE[does], id);
             }
             let before = stored(&folder, table);

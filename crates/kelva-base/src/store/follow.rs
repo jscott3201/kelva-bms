@@ -4,7 +4,7 @@
 //! its own, so that a read can look one up and join it. The head stays the source. What it has for a [`Table`] are the
 //! [`Wanted`] rows, and the table follows them by difference, in two steps:
 //!
-//! 1. [`Wanted::compare`] reads the table, before the turn of the change. It has 1,000 rows in each of its readings, so that
+//! 1. [`Wanted::compare`] reads the table, before the turn of the change. Each of its readings has at most 1,000 rows, so that
 //!    none is open for long.
 //! 2. [`Difference::apply`] writes what differs and nothing else, inside the caller's [change](Writer::change). When nothing
 //!    differs, it writes nothing.
@@ -21,7 +21,7 @@
 //!
 //! # As they are stored
 //!
-//! Values are compared as SQLite has them and never as what they mean. So a word that no list has, a text that is none or a
+//! Values are compared as SQLite has them and never as what they mean. So a word of no list, a text that is not UTF-8 or a
 //! value of another type is a difference like any other, and the row is put right. There are two exceptions, and both need a
 //! file that somebody has written to past the rules of the table. A row without a text as its id is
 //! [refused](NotFollowed::NoId). And SQLite writes to no row that keeps a value of a type that its column does not take. So
@@ -69,7 +69,7 @@ pub enum Gone {
 }
 
 /// What is done to a row, in the order in which a change does it. What goes makes room for what comes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
     /// It is not wanted, and is deleted or retired.
     TakenAway,

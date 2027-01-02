@@ -21,7 +21,7 @@ const PUMPS: Table = Table {
 CREATE TABLE made_pump (
     number INTEGER PRIMARY KEY,
     id TEXT NOT NULL,
-    source TEXT NOT NULL CHECK (source IN ('field', 'published')),
+    source TEXT NOT NULL DEFAULT 'field' CHECK (source IN ('field', 'published')),
     name TEXT NOT NULL CHECK (name <> ''),
     speed REAL,
     mode TEXT NOT NULL CHECK (mode IN ('on', 'off')),
@@ -62,6 +62,16 @@ CREATE TABLE made_zone (
 };
 
 const BOTH: [Table; 2] = [PUMPS, ZONES];
+
+/// The pumps in the other two ways: one that deletes and has rows of somebody else, and one that retires and has none.
+const DELETING: Table = Table {
+    gone: Gone::Deleted,
+    ..PUMPS
+};
+const ALL_OURS: Table = Table {
+    only: None,
+    ..PUMPS
+};
 
 fn made() -> (Folder, Store, Writer) {
     let folder = Folder::new();
@@ -112,9 +122,11 @@ fn follow(
 /// Every row of the table as SQLite has it, by its id: its number, whose it is, its three values, its mark and the revision
 /// that took it away.
 fn stored(folder: &Folder, table: Table) -> BTreeMap<String, String> {
-    let (source, retired) = match table.gone {
-        Gone::Retired(column) => ("quote(source)", column),
-        Gone::Deleted => ("'-'", "NULL"),
+    let is_zone = table.shape.name == ZONES.shape.name;
+    let (source, retired) = if is_zone {
+        ("'-'", "NULL")
+    } else {
+        ("quote(source)", "retired_in")
     };
     let values = "quote(name), quote(speed), quote(mode), quote(mark)";
     let select = format!(
@@ -526,6 +538,8 @@ fn the_first_id_is_told_on_one_short_line_also_when_somebody_has_altered_it() {
         let wanted = wanted(PUMPS, rows);
         wanted.compare(writer).unwrap().first()
     };
+    let before = [row("0", "New", "on"), row("b", "New", "on")];
+    assert_eq!(first(&mut writer, &before).as_deref(), Some("0"));
     // Whatever is done to it, and not the first that is changed.
     let changed = [row("b", "New", "on"), row("c", "Three", "on")];
     assert_eq!(first(&mut writer, &changed).as_deref(), Some("a"));
