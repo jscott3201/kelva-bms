@@ -4,6 +4,7 @@ use std::fs;
 
 use DeviceState::{Offline, Online, Replaced};
 use kelva_base::store::faults::At;
+use kelva_drivers::contract::{DeviceIdentity, Replacement};
 
 use super::*;
 
@@ -109,6 +110,53 @@ fn an_answer_that_the_store_itself_has_lost_makes_no_second_entry() {
     assert_eq!(site.look(), Ok(()));
     assert_eq!((site.store.readings, site.store.tries), (3, tries));
     assert_eq!(site.says_all(), says(&[("online", "offline", 120, 1)]));
+}
+
+/// Nobody knows that the beginning of it is stored when the end is told.
+#[test]
+fn the_end_of_a_replaced_device_names_the_other_one_also_when_its_beginning_had_no_answer() {
+    let mut site = Site::new(1);
+    site.run(2 * MINUTE, SECOND);
+    site.says(0, Replaced);
+    site.health.devices[0].last_replacement = Some(Replacement {
+        at: site.clock.clock().now(),
+        by: Some(DeviceIdentity::Bacnet(77)),
+    });
+    site.store.next = Answer::LostButStored;
+    site.look().unwrap_err();
+    site.store.cannot_read = Some(StoreError::Busy);
+    site.becomes(Online);
+    site.store.cannot_read = None;
+    site.store.next = Answer::Stored;
+    site.look().unwrap();
+    let told = site.told();
+    assert_eq!(told[1].says().1, "online");
+    for entry in &told {
+        assert_eq!(entry.body["other_device"]["bacnet_instance"], 77);
+    }
+}
+
+/// The same as for a device. Once the answer is found out, nobody reads the rows again.
+#[test]
+fn a_try_of_a_network_without_an_answer_is_neither_stored_twice_nor_forgotten() {
+    for answer in [Answer::LostAndNotStored, Answer::LostButStored] {
+        let log = Log::new();
+        let mut site = Site::new(1);
+        site.network_is(NetworkTold::Up);
+        site.run(2 * MINUTE, SECOND);
+        site.network_is(NetworkTold::Degraded);
+        site.store.next = answer;
+        site.look().unwrap_err();
+        site.store.next = Answer::Stored;
+        site.store.readings = 0;
+        site.run(3 * SECOND, SECOND);
+        assert_eq!(site.says_all(), says(&[("up", "degraded", 120, 2)]));
+        assert_eq!(site.store.readings, 1, "{answer:?}");
+        site.network_is(NetworkTold::Down);
+        site.run(SECOND, SECOND);
+        assert_eq!(site.says_all()[1..], says(&[("degraded", "down", 124, 1)]));
+        assert_eq!(log.with("somebody has changed the row").len(), 0);
+    }
 }
 
 /// Once after a lost try, and once where nobody expects it.

@@ -114,6 +114,37 @@ fn a_row_that_the_store_never_lets_go_holds_up_no_other_device() {
     assert_eq!(log.with(SPOILED).len(), 1);
 }
 
+/// The first, the one in between or the last of three.
+#[test]
+fn a_row_that_the_store_never_lets_go_holds_up_no_other_one_that_cannot_be_read() {
+    for stays in 0..3 {
+        let mut site = Site::new(3);
+        (0..3).for_each(|device| site.says(device, Offline));
+        site.run(61 * SECOND, SECOND);
+        let [.., by_its_state] = spoiled();
+        site.store.kept.by_hand(&by_its_state);
+        site.starts_again();
+        let subject = device_id(stays.try_into().unwrap()).to_string();
+        site.store.kept.by_hand(&format!(
+            "CREATE TRIGGER stays BEFORE DELETE ON node_told_health WHEN OLD.subject = '{subject}'
+            BEGIN SELECT RAISE(ABORT, 'no'); END"
+        ));
+        site.store.tries = 0;
+        // One refusal is the last removal of its look, and the one after it is the first of the next.
+        site.look().unwrap_err();
+        site.look().unwrap_err();
+        let rows = site.store.kept.rows();
+        assert_eq!((rows.len(), &rows[0].0), (1, &subject));
+        assert_eq!(site.store.tries, 2 + 2);
+        site.run(2 * MINUTE, SECOND);
+        let told = site.store.kept.told().split_off(3);
+        let told: BTreeSet<_> = told.into_iter().map(|it| it.subject).collect();
+        let others = (0..3).filter(|it| *it != stays);
+        let others = others.map(|it| device_id(it.try_into().unwrap()).to_string());
+        assert_eq!(told, others.collect(), "{stays}");
+    }
+}
+
 /// The row id of one that is gone is free, and the next row of anybody gets it.
 #[test]
 fn a_row_that_got_the_place_of_one_that_was_taken_away_stays_while_nobody_can_read_the_table() {

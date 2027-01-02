@@ -118,7 +118,7 @@ impl<S: State> Trouble<S> {
                 stamp: stamps.now(),
                 reason: None,
                 network: seen.network,
-                evidence: S::Evidence::of(seen.health, self.stored(), change.now),
+                evidence: S::Evidence::of(seen.health),
             };
             self.is_told(change, newest);
         }
@@ -149,19 +149,27 @@ impl<S: State> Trouble<S> {
         self.lost.is_some()
     }
 
+    /// Begins as a new one when it has a row, because nobody can read that any more. `count` is as for [`new`](Self::new). It
+    /// does so once, however long the store keeps what is there.
+    pub(super) fn loses_its_row(&mut self, count: u64) {
+        if self.row.is_some() {
+            *self = Self::new(self.of, None, count);
+        }
+    }
+
     /// Takes the row that is there now, which says what became of a try that had no answer. False when it is neither the one
-    /// before that try nor the one after it: then somebody else has changed it.
+    /// before that try nor the one after it, or when there was no such try and it is not the one that this knows: then somebody
+    /// else has changed it.
     ///
     /// The row that the try wanted counts also when something else is told by now, and when that is the state from before the
     /// try. Otherwise the journal would say for good what is not so.
     #[must_use]
     pub(super) fn settles(&mut self, found: Option<Row<S>>) -> bool {
-        let Some(lost) = self.lost.take() else {
-            return true;
-        };
+        let lost = self.lost.take();
         if found == self.row {
             return true;
         }
+        let Some(lost) = lost else { return false };
         let is_stored = match found {
             None => lost.wanted == S::BEST,
             // The entry of the try has a number of its own.
@@ -238,7 +246,7 @@ where
                 since_utc_us: utc_us(since),
                 changes: self.untold,
                 reason: newest.reason,
-                evidence: newest.evidence.clone(),
+                evidence: newest.evidence.about(before, after),
             },
         });
         // It always fits.

@@ -93,7 +93,7 @@
       ]
     },
     "before": {
-      "description": "The state that the entry of this network or device before this one has. For the first one it is the best state.",
+      "description": "The state that the entry of this network or device before this one has. For the first one it is the best state, and so it\nis after what the node had kept of it could not be read. After somebody changed that by hand, it is what they made of it.",
       "oneOf": [
         {
           "const": "online",

@@ -50,21 +50,23 @@ static ROWS: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
-// The entry is appended right after each of these, and nobody else appends before the change is over.
+// The entry is appended right after each of these, and nobody else appends before the change is over. Each looks for its row in
+// the table itself, as the reading does. With a damaged row the index can have another subject than the table, and then a
+// change would not find the row that the reading shows.
 static BEGINS: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "INSERT INTO node_told_health (subject, state, entry) VALUES (:subject, :state, {NEXT_NUMBER})
-        ON CONFLICT (subject) DO NOTHING"
+        "INSERT INTO node_told_health (subject, state, entry) SELECT :subject, :state, {NEXT_NUMBER}
+        WHERE NOT EXISTS (SELECT 1 FROM node_told_health NOT INDEXED WHERE subject = :subject)"
     )
 });
 static CHANGES: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "UPDATE node_told_health SET state = :state, entry = {NEXT_NUMBER}
+        "UPDATE node_told_health NOT INDEXED SET state = :state, entry = {NEXT_NUMBER}
         WHERE subject = :subject AND state = :before AND entry = :entry"
     )
 });
-const ENDS: &str =
-    "DELETE FROM node_told_health WHERE subject = :subject AND state = :before AND entry = :entry";
+const ENDS: &str = "DELETE FROM node_told_health NOT INDEXED
+    WHERE subject = :subject AND state = :before AND entry = :entry";
 
 const TAKE_AWAY: &str = "DELETE FROM node_told_health WHERE rowid = :row";
 
@@ -104,16 +106,21 @@ pub(in crate::node) struct Rows {
 /// A row that says nothing: its subject is no id of a network or a device, or its state is no word for one in trouble.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Unreadable {
-    row: i64,
+    /// Its row id.
+    pub(super) row: i64,
     /// What stands there, with a bound and nothing in it that cannot be seen.
     pub(super) subject: String,
     pub(super) state: String,
 }
 
 impl Unreadable {
-    /// Whether it is, or was meant to be, the row of `subject`.
-    pub(super) fn is_of(&self, subject: impl Into<EntityId>) -> bool {
-        self.subject == subject.into().to_string()
+    /// Whether one of `rows` is, or was meant to be, the row of `subject`.
+    pub(super) fn is_any_of(rows: &[Self], subject: EntityId) -> bool {
+        // Most often there is none, and this is asked for every network and device.
+        !rows.is_empty() && {
+            let subject = subject.to_string();
+            rows.iter().any(|row| row.subject == subject)
+        }
     }
 
     /// Takes it away, whatever it says. Nobody may have added a row since it was read, which could have the same row id.
@@ -161,8 +168,10 @@ impl Rows {
 fn text_in(value: ValueRef<'_>) -> Result<String, String> {
     match value {
         ValueRef::Blob([]) => Err("(longer than any that the node writes)".to_owned()),
+        // No statement finds it as a text, whatever its bytes are.
+        ValueRef::Blob(bytes) => Err(String::from_utf8_lossy(bytes).into_owned()),
         // SQLite keeps any bytes as a text.
-        ValueRef::Text(bytes) | ValueRef::Blob(bytes) => match str::from_utf8(bytes) {
+        ValueRef::Text(bytes) => match str::from_utf8(bytes) {
             Ok(text) => Ok(text.to_owned()),
             Err(_) => Err(String::from_utf8_lossy(bytes).into_owned()),
         },

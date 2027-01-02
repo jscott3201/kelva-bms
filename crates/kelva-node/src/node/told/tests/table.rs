@@ -153,7 +153,7 @@ fn a_row_that_says_nothing_comes_back_as_what_stands_there_with_a_bound_and_clea
             "offline",
         ),
         (&format!("'{point}'"), "'offline'", &point, "offline"),
-        // A word of the other kind, the best one, one that is none, and none at all.
+        // A word of the other kind, the best one, two that are none, and none at all.
         (&format!("'{device_text}'"), "'down'", &device_text, "down"),
         (
             &format!("'{network_text}'"),
@@ -172,6 +172,12 @@ fn a_row_that_says_nothing_comes_back_as_what_stands_there_with_a_bound_and_clea
             "'Offline'",
             &device_text,
             "Offline",
+        ),
+        (
+            &format!("'{device_text}'"),
+            "'lost' || char(10)",
+            &device_text,
+            "lost\u{fffd}",
         ),
         (
             &format!("'{device_text}'"),

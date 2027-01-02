@@ -93,6 +93,29 @@ fn a_device_that_was_well_goes_without_an_entry_and_one_that_comes_back_begins_a
     );
 }
 
+/// Nobody knows that its trouble is stored, and it goes before anybody can look.
+#[test]
+fn a_device_that_goes_while_its_beginning_has_no_answer_ends_when_that_was_stored_and_is_forgotten_otherwise()
+ {
+    for (answer, entries) in [(Answer::LostButStored, 2), (Answer::LostAndNotStored, 0)] {
+        let log = Log::new();
+        let mut site = Site::new(2);
+        site.run(2 * MINUTE, SECOND);
+        site.says(1, Offline);
+        site.store.next = answer;
+        site.look().unwrap_err();
+        site.store.next = Answer::Stored;
+        site.store.cannot_read = Some(StoreError::Busy);
+        site.health.devices.truncate(1);
+        site.run(3 * SECOND, SECOND);
+        site.store.cannot_read = None;
+        site.run(3 * SECOND, SECOND);
+        let told = [("online", "offline", 120, 1), ("offline", "online", 121, 0)];
+        assert_eq!(site.says_all(), says(&told[..entries]), "{answer:?}");
+        assert_eq!(log.with("somebody has changed the row").len(), 0);
+    }
+}
+
 #[test]
 fn the_trouble_of_a_network_that_is_no_longer_in_the_site_ends_too() {
     let mut site = Site::new(0);

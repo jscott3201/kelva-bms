@@ -4,7 +4,9 @@
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod bodies;
+mod by_hand;
 mod closed;
+mod damage;
 mod gone;
 mod histories;
 mod looks;
@@ -18,7 +20,7 @@ use std::time::UNIX_EPOCH;
 
 use kelva_base::clock::trust::SimulatedTrust;
 use kelva_base::clock::{BootId, SimulatedClock};
-use kelva_base::id::{DeviceId, NetworkId};
+use kelva_base::id::{DeviceId, ID_LEN, NetworkId};
 use kelva_base::journal::{SHAPE as JOURNAL, SUBJECT_SHAPE};
 use kelva_base::store::{Done, Prepared, SERVICE_LIMIT, ServiceWriter, Store, StoreError};
 use kelva_drivers::contract::{DeviceHealth, DeviceState, NetworkHealth, NetworkState, Usage};
@@ -96,6 +98,11 @@ impl Told {
         let changes = self.body["changes"].as_u64().unwrap();
         (word("before"), word("after"), since, changes)
     }
+
+    fn says_owned(&self) -> (String, String, i64, u64) {
+        let (before, after, since, changes) = self.says();
+        (before.to_owned(), after.to_owned(), since, changes)
+    }
 }
 
 /// The store of a service, in a folder of its own.
@@ -114,7 +121,11 @@ fn service(store: &Store) -> ServiceWriter {
 
 impl Kept {
     fn new() -> Self {
-        let folder = Folder::new();
+        Self::open(Folder::new())
+    }
+
+    /// The store that is in this folder, or a new one.
+    fn open(folder: Folder) -> Self {
         let store = Store::open(&folder.store()).unwrap();
         let writer = service(&store);
         Self {
@@ -211,6 +222,8 @@ struct Site {
     /// How the network itself counts, and how often that has changed.
     counts_as: Option<NetworkTold>,
     changes: u64,
+    /// Whose rows somebody has made unreadable, each with the number of its newest entry at that time.
+    spoiled: BTreeSet<(String, i64)>,
     store: Answers,
     telling: Telling,
 }
@@ -232,6 +245,7 @@ impl Site {
             health: network(count, clock.clock().now()),
             counts_as: None,
             changes: 0,
+            spoiled: BTreeSet::new(),
             telling: start(&kept.store, &clock),
             store: Answers {
                 kept,
@@ -293,21 +307,43 @@ impl Site {
         self.telling = Telling::new(self.telling.by, self.telling.stamps.clone(), false);
     }
 
+    /// The network counts as this from now on, which is counted.
+    fn network_is(&mut self, state: NetworkTold) {
+        self.changes += u64::from(self.counts_as != Some(state));
+        self.counts_as = Some(state);
+    }
+
+    /// Somebody does this to the row of `subject`, if it has one, and nobody can read it then.
+    fn spoils(&mut self, subject: &str, does: &str) {
+        self.store.kept.by_hand(&format!(
+            "UPDATE node_told_health SET {does} WHERE subject = '{subject}'"
+        ));
+        let told = self.store.kept.told().into_iter().rev();
+        let newest = told.map(|it| (it.subject, it.number));
+        self.spoiled.extend({ newest }.find(|it| it.0 == subject));
+    }
+
     /// Every entry so far. Each goes on from the one before it of the same network or device, so none is there twice, and the
-    /// rows have what the last ones say.
+    /// rows have what the last ones say. After one whose row was made unreadable it is as if there had been none.
     fn told(&self) -> Vec<Told> {
         let is_best = |word: &str| ["up", "online"].contains(&word);
         let told = self.store.kept.told();
         let mut last = BTreeMap::new();
         for entry in &told {
             let (before, after, ..) = entry.says();
-            let new = (after.to_owned(), entry.number);
-            let known = last.insert(entry.subject.clone(), new);
+            let known = last.insert(entry.subject.clone(), (after.to_owned(), entry.number));
             let goes_on = known.map_or(is_best(before), |(state, _)| state == before);
             assert!(goes_on, "{told:?}");
+            if self
+                .spoiled
+                .contains(&(entry.subject.clone(), entry.number))
+            {
+                last.remove(&entry.subject);
+            }
         }
         last.retain(|_, (state, _)| !is_best(state));
-        let rows = self.store.kept.rows().into_iter();
+        let is_one = |row: &(String, String, i64)| row.0.len() == ID_LEN && row.1 != "lost";
+        let rows = self.store.kept.rows().into_iter().filter(is_one);
         let rows = rows.map(|(subject, state, entry)| (subject, (state, entry)));
         assert_eq!(rows.collect::<BTreeMap<_, _>>(), last, "{told:?}");
         told
@@ -315,12 +351,15 @@ impl Site {
 
     /// What those say.
     fn says_all(&self) -> Vec<(String, String, i64, u64)> {
-        let told = self.told().into_iter();
-        let told = told.map(|entry| {
-            let (before, after, since, changes) = entry.says();
-            (before.to_owned(), after.to_owned(), since, changes)
-        });
-        told.collect()
+        let told = self.told();
+        told.iter().map(Told::says_owned).collect()
+    }
+
+    /// What the entries of `subject` say, whatever somebody has done to its row.
+    fn says_of(&self, subject: &str) -> Vec<(String, String, i64, u64)> {
+        let mut told = self.store.kept.told();
+        told.retain(|it| it.subject == subject);
+        told.iter().map(Told::says_owned).collect()
     }
 }
 

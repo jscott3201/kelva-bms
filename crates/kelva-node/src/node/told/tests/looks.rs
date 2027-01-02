@@ -169,7 +169,11 @@ fn an_entry_is_by_the_service_of_its_own_about_the_network_or_the_device_at_the_
         text: "no such network".to_owned(),
     });
     site.look().unwrap();
-    let (service, id) = (NodeService::HealthEvents, site.telling.by);
+    let service = NodeService::HealthEvents;
+    let sql = "SELECT id FROM base_service WHERE code = 'health_events'";
+    let other = Connection::open(site.store.kept.folder.store()).unwrap();
+    let id: String = other.query_row(sql, [], |row| row.get(0)).unwrap();
+    let id = id.parse().unwrap();
     for (kind, subject, others, evidence) in [
         (
             "node.device.health_changed",

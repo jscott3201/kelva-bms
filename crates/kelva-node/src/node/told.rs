@@ -30,11 +30,24 @@
 //! | As the try wanted it, with another number, or gone as it wanted | It was stored. Its changes are not counted again, and what is told by now is held against this row |
 //! | Anything else | Somebody has changed it by hand. The log says so, and everything begins anew from the rows, as after a start |
 //!
+//! That reading shows the rows of all others too. One of them that is not as it was left was changed by hand just the same.
+//!
 //! # A row that cannot be read
 //!
 //! It is taken away, in a change of its own, before anything is told of its network or device, and the log says what stood
-//! there. That device then begins as a new one: still lost, it has one more entry. When the whole table cannot be read, nothing
-//! is taken away and nothing is told of anything. Each look tries it once again, and the log says it once until it can be read.
+//! there. That device then begins as a new one: still lost, it has one more entry. It does so at a start and when a reading
+//! finds the row while this runs, and then all others go on as they were. When the whole table cannot be read, nothing is taken
+//! away and nothing is told of anything. Each look tries it once again, and the log says it once until it can be read.
+//!
+//! # A damaged file
+//!
+//! A damaged row that can still be read counts as what it says, and no change of another network or device turns on it. The
+//! store may refuse to change it or to take it away, because its index has something else. Then each look tries that once, and
+//! all others are told.
+//!
+//! When the index itself is out of order, the store refuses each change that has to pass the damaged place. So some of the
+//! networks and devices, and in the worst case all, are told nothing until somebody builds the index anew. No entry
+//! without a row comes of that, nor the reverse, and [`look`](Telling::look) gives the error each time.
 //!
 //! The design is the troubleshooting toolbox note, `docs/design/troubleshooting-toolbox.md`, "Health events on the
 //! timeline" (AIO-1316).
@@ -56,7 +69,7 @@ use kelva_base::told_state::Damping;
 use kelva_drivers::contract::NetworkHealth;
 use tracing::{error, warn};
 
-use self::rows::{Keeps, Row, Rows};
+use self::rows::{Keeps, Row, Rows, Unreadable};
 use self::trouble::{Seen, Tells, Tried, Trouble};
 use self::words::{DeviceTold, NetworkTold, State, counts_as};
 
@@ -87,7 +100,10 @@ pub(super) struct Telling {
     /// `None` until the rows were read.
     kept: Option<Kept>,
     /// Rows that were there at the last reading, and that the store has not taken away yet.
-    unreadable: Vec<rows::Unreadable>,
+    unreadable: Vec<Unreadable>,
+    /// The row id of the one of these that the store refused to take away last. The next look begins after it, so one that the
+    /// store never lets go holds up no other.
+    kept_back: Option<i64>,
     /// Whether the log says that the table cannot be read.
     has_said_it: bool,
     /// Who is first at the next look. It is the one after the last that the store refused, so one that it never takes holds up
@@ -112,6 +128,7 @@ impl Telling {
             starts_with_the_node,
             kept: None,
             unreadable: Vec::new(),
+            kept_back: None,
             has_said_it: false,
             first: 0,
         }
@@ -121,25 +138,28 @@ impl Telling {
     /// no longer in it, and its trouble is over.
     ///
     /// It asks for the rows once at most, and when it does not get them it makes no change. It makes none after the first that
-    /// the store does not take, either, because each may wait as long as the store lets it. The removal of a row that cannot be
-    /// read is apart from that: one that the store never takes holds up nobody else.
+    /// the store does not take, either, because each may wait as long as the store lets it. The removals of rows that cannot be
+    /// read come first and are apart from that: after one that was refused there is no other removal, and the rest is told all the
+    /// same. What was refused is the last to be tried at the next look, so nothing that the store never takes holds up anything
+    /// else.
     ///
     /// # Errors
     ///
-    /// Why the store did not take the last change that was tried. Nothing is lost by that: a later look tries again.
+    /// Why the store did not take a row away, also when it took everything after that, and otherwise why it did not take what
+    /// was to be told. Nothing is lost by that: a later look tries again.
     pub(super) fn look(
         &mut self,
         store: &mut dyn Keeps,
         at: Moment,
         site: &[SeenNetwork<'_>],
     ) -> Result<(), ChangeError<NotAppended>> {
+        let (networks, devices) = (networks_of(site), devices_of(site));
         let asks = self.asks_for_the_rows();
         let rows = asks.then(|| self.rows(store)).flatten();
         let is_closed = asks && rows.is_none();
         if let Some(rows) = &rows {
-            self.settle(rows);
+            self.settle(rows, &networks, &devices);
         }
-        let (networks, devices) = (networks_of(site), devices_of(site));
         let stamps = &self.stamps;
         let kept = match (&mut self.kept, rows) {
             (Some(kept), _) => kept,
@@ -200,10 +220,16 @@ impl Telling {
 
     /// Finds out what became of the tries that had no answer. When a row was changed by hand, everything begins anew from these
     /// rows.
-    fn settle(&mut self, rows: &Rows) {
+    fn settle(
+        &mut self,
+        rows: &Rows,
+        networks: &[Seen<'_, NetworkTold>],
+        devices: &[Seen<'_, DeviceTold>],
+    ) {
         let Some(kept) = &mut self.kept else { return };
-        let by_hand = settled(&mut kept.networks, &rows.networks, &rows.unreadable)
-            .or_else(|| settled(&mut kept.devices, &rows.devices, &rows.unreadable));
+        let unreadable = &rows.unreadable;
+        let by_hand = settled(&mut kept.networks, &rows.networks, unreadable, networks)
+            .or_else(|| settled(&mut kept.devices, &rows.devices, unreadable, devices));
         if let Some(subject) = by_hand {
             self.begin_anew(&subject);
         }
@@ -220,13 +246,19 @@ impl Telling {
     /// Takes the rows away that cannot be read. Only right after they were read: one of them may be gone already, and another row
     /// may have its row id since.
     fn take_away(&mut self, store: &mut dyn Keeps) -> Result<(), ChangeError<NotAppended>> {
+        // From the last to the first, and the one that was refused before is the last of them.
+        let refused = |row: &Unreadable| Some(row.row) == self.kept_back;
+        let place = self.unreadable.iter().position(refused);
+        self.unreadable.rotate_left(place.unwrap_or_default());
         while let Some(row) = self.unreadable.last() {
+            self.kept_back = Some(row.row);
             let change = row
                 .goes()
                 .map_err(|error| ChangeError::NotStored(error.into()))?;
             store.change(&change)?;
             self.unreadable.pop();
         }
+        self.kept_back = None;
         Ok(())
     }
 
@@ -242,7 +274,7 @@ impl Telling {
         all.rotate_left(first);
         for (place, it) in all.into_iter().enumerate() {
             // As long as a row of it may still be there, another one would not go in.
-            if self.unreadable.iter().any(|row| row.is_of(it.of())) {
+            if Unreadable::is_any_of(&self.unreadable, it.of()) {
                 continue;
             }
             match it.tell(store, self.by, at) {
@@ -322,15 +354,26 @@ fn look_at<S: State>(kept: &mut Troubles<S>, at: Moment, seen: &[Seen<'_, S>], s
     });
 }
 
-/// Finds out what became of the tries of these. Gives one whose row was changed by hand, if there is any.
+/// Finds out what became of the tries of these, and lets each whose row cannot be read any more begin as a new one. Gives one
+/// whose row was changed by hand, if there is any.
 fn settled<S: State>(
     kept: &mut Troubles<S>,
     rows: &BTreeMap<S::Of, Row<S>>,
-    unreadable: &[rows::Unreadable],
+    unreadable: &[Unreadable],
+    seen: &[Seen<'_, S>],
 ) -> Option<String> {
+    if let Some(added) = rows.keys().find(|of| !kept.contains_key(of)) {
+        return Some(added.to_string());
+    }
     kept.iter_mut().find_map(|(of, trouble)| {
-        let is_garbled = trouble.is_lost() && unreadable.iter().any(|row| row.is_of(*of));
-        (is_garbled || !trouble.settles(rows.get(of).copied())).then(|| of.to_string())
+        let is_garbled = Unreadable::is_any_of(unreadable, (*of).into());
+        if is_garbled && !trouble.is_lost() {
+            let now = seen.iter().find(|it| it.of == *of);
+            trouble.loses_its_row(now.map_or(0, |it| it.changes));
+            return None;
+        }
+        let is_by_hand = is_garbled || !trouble.settles(rows.get(of).copied());
+        is_by_hand.then(|| of.to_string())
     })
 }
 

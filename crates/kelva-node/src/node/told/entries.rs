@@ -28,7 +28,8 @@ pub(in crate::node) type DeviceHealthChanged = HealthChanged<DeviceTold>;
     schemars(bound = "S: schemars::JsonSchema, S::Evidence: schemars::JsonSchema")
 )]
 pub(in crate::node) struct HealthChanged<S: State> {
-    /// The state that the entry of this network or device before this one has. For the first one it is the best state.
+    /// The state that the entry of this network or device before this one has. For the first one it is the best state, and so it
+    /// is after what the node had kept of it could not be read. After somebody changed that by hand, it is what they made of it.
     pub(super) before: S,
     /// The state that is told from here on.
     pub(super) after: S,
@@ -61,8 +62,11 @@ pub(in crate::node) trait Evidence<S>: Clone + Default + Serialize {
     /// What the driver knows of the network or the device.
     type Health: ?Sized;
 
-    /// That of `health`, for an entry from the state `before` to the state `after`.
-    fn of(health: &Self::Health, before: S, after: S) -> Self;
+    /// Everything that `health` has.
+    fn of(health: &Self::Health) -> Self;
+
+    /// What of it is in an entry from the state `before` to the state `after`.
+    fn about(&self, before: S, after: S) -> Self;
 }
 
 /// What the driver says of a network.
@@ -121,7 +125,7 @@ struct OtherDevice {
 impl Evidence<NetworkTold> for NetworkEvidence {
     type Health = NetworkHealth;
 
-    fn of(health: &NetworkHealth, _before: NetworkTold, _after: NetworkTold) -> Self {
+    fn of(health: &NetworkHealth) -> Self {
         let last_failure = health.last_failure.as_ref().map(|failure| FailureSeen {
             at_utc_us: utc_us(failure.at),
             kind: match failure.kind {
@@ -132,12 +136,16 @@ impl Evidence<NetworkTold> for NetworkEvidence {
         });
         Self { last_failure }
     }
+
+    fn about(&self, _before: NetworkTold, _after: NetworkTold) -> Self {
+        self.clone()
+    }
 }
 
 impl Evidence<DeviceTold> for DeviceEvidence {
     type Health = DeviceHealth;
 
-    fn of(health: &DeviceHealth, before: DeviceTold, after: DeviceTold) -> Self {
+    fn of(health: &DeviceHealth) -> Self {
         let last_error = |LastError { at, text }: &LastError| ErrorSeen {
             at_utc_us: utc_us(*at),
             text: cleaned(text),
@@ -149,13 +157,18 @@ impl Evidence<DeviceTold> for DeviceEvidence {
                 _ => None,
             },
         };
-        // The driver keeps the last one for good, and it says nothing about a trouble of later.
-        let is_about_it = before == DeviceTold::Replaced || after == DeviceTold::Replaced;
-        let found = health.last_replacement.as_ref();
         Self {
             last_error: health.last_error.as_ref().map(last_error),
-            other_device: found.filter(|_| is_about_it).map(other_device),
+            other_device: health.last_replacement.as_ref().map(other_device),
         }
+    }
+
+    /// The driver keeps the last replacement for good, and it says nothing about a trouble of later.
+    fn about(&self, before: DeviceTold, after: DeviceTold) -> Self {
+        let is_about_it = before == DeviceTold::Replaced || after == DeviceTold::Replaced;
+        let mut evidence = self.clone();
+        evidence.other_device = evidence.other_device.filter(|_| is_about_it);
+        evidence
     }
 }
 

@@ -102,8 +102,9 @@ move in here with the code of that release.
 - What is told and is not online or up is a row of `node_told_health`, written in one change with its entry, and only when the row
   is as it was left. Nothing is told before the rows were read. After a try without an answer the row is read first; one that
   somebody changed by hand makes everything begin anew from the rows.
-- An unreadable row is taken away by itself, right after a reading, before anything is told of its subject. An unreadable table
-  loses no row, and nothing is told.
+- An unreadable row is taken away by itself, right after a reading, before anything is told of its subject, which begins as a new
+  one. An unreadable table loses no row, and nothing is told. Each statement looks for its row in the table and not in the index,
+  so a damaged row holds up no other device.
 
 ## Later releases, in their notes
 

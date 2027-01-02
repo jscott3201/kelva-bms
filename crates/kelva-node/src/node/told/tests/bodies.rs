@@ -42,11 +42,7 @@ fn is_clean(text: &Json) {
 #[test]
 fn the_words_of_a_device_or_of_the_system_are_cleaned_and_cut_and_the_longest_entry_fits() {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH + MINUTE).clock();
-    let evidence = DeviceEvidence::of(
-        &in_trouble(&clock),
-        DeviceTold::Online,
-        DeviceTold::Replaced,
-    );
+    let evidence = DeviceEvidence::of(&in_trouble(&clock));
     let body = HealthChanged {
         before: DeviceTold::BackUnconfirmed,
         after: DeviceTold::BackUnconfirmed,
@@ -68,7 +64,7 @@ fn the_words_of_a_device_or_of_the_system_are_cleaned_and_cut_and_the_longest_en
     ] {
         let (at, text) = (clock.now(), hostile());
         network.last_failure = Some(Failure { at, kind, text });
-        let evidence = NetworkEvidence::of(&network, NetworkTold::Up, NetworkTold::Down);
+        let evidence = NetworkEvidence::of(&network).about(NetworkTold::Up, NetworkTold::Down);
         let failure = &json!(evidence)["last_failure"];
         is_clean(&failure["text"]);
         assert_eq!(failure["kind"], word);
@@ -89,12 +85,12 @@ fn the_other_device_is_in_an_entry_that_is_about_it_and_in_no_later_one() {
         (Offline, Online, &Json::Null),
         (Online, Offline, &Json::Null),
     ] {
-        let evidence = json!(DeviceEvidence::of(&health, before, after));
+        let evidence = json!(DeviceEvidence::of(&health).about(before, after));
         assert_eq!(evidence["other_device"], *expected, "{before:?} {after:?}");
     }
     // It has not said its name yet.
     health.last_replacement.as_mut().unwrap().by = None;
-    let evidence = json!(DeviceEvidence::of(&health, Online, Replaced));
+    let evidence = json!(DeviceEvidence::of(&health).about(Online, Replaced));
     assert_eq!(evidence["other_device"]["bacnet_instance"], Json::Null);
     assert_eq!(evidence["other_device"]["at_utc_us"], 60_000_000);
 }
