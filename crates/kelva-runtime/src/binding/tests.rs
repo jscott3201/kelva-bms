@@ -2,13 +2,17 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod units;
+
 use std::time::UNIX_EPOCH;
 
 use kelva_base::digest::Digest;
-use kelva_points::point::{Scale, Unit};
+use kelva_points::point::Unit;
 
 use super::*;
-use crate::tests::made_up_rule::{TEMPERATURE, Table, binding, point, rule};
+use crate::tests::made_up_rule::{
+    TEMPERATURE, Table, binding, difference, in_units, point, reading, rule,
+};
 
 /// What `bind` says of these bindings of the made-up rule.
 fn refusal(bindings: impl IntoIterator<Item = InputBinding>) -> BindingCause {
@@ -38,22 +42,22 @@ fn every_input_is_bound_once_to_a_point_that_is_there() {
 
 #[test]
 fn a_difference_does_not_fit_an_absolute_temperature_nor_a_number_without_a_unit() {
-    let difference = PointUnit {
-        scale: Scale::Difference,
-        ..TEMPERATURE
+    let difference = difference(Unit::DegreesCelsius);
+    let fahrenheit = reading(Unit::DegreesFahrenheit);
+    let wrong = |unit| BindingCause::WrongUnit {
+        bound: unit,
+        input: unit,
+        point: Some(TEMPERATURE),
     };
-    let fahrenheit = PointUnit {
-        unit: Unit::DegreesFahrenheit,
-        ..TEMPERATURE
-    };
-    for unit in [Some(difference), Some(fahrenheit), None] {
-        let cause = refusal([InputBinding { unit, ..binding() }]);
-        let wrong_unit = BindingCause::WrongUnit {
-            input: unit,
-            point: Some(TEMPERATURE),
-        };
-        assert_eq!(cause, wrong_unit);
+    for unit in [difference, fahrenheit] {
+        let cause = refusal([in_units(unit, unit, binding())]);
+        assert_eq!(cause, wrong(Some(unit)));
+        let cause = refusal([in_units(TEMPERATURE, unit, binding())]);
+        let why = Conversion::between(TEMPERATURE, unit).unwrap_err();
+        let expected = BindingCause::Units(NotConvertible::NoConversion(why));
+        assert_eq!(cause, expected);
     }
+    assert_eq!(refusal([InputBinding::new("x", point())]), wrong(None));
 }
 
 #[test]

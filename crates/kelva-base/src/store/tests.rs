@@ -12,6 +12,7 @@ mod disk_errors;
 #[cfg(feature = "fault-injection")]
 mod faults;
 mod files;
+mod follow;
 mod generations;
 mod guard;
 mod holding;

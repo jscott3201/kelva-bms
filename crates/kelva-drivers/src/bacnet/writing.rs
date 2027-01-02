@@ -132,8 +132,8 @@ impl<T: TransportPort + 'static> WriteHalf for Writer<T> {
         self.network.board.may_release(place.device, None)
     }
 
-    fn losses(&self) -> u64 {
-        self.network.board.losses()
+    fn losses(&self, device: DeviceId) -> u64 {
+        self.network.board.losses(device)
     }
 
     fn in_flight(&self) -> Duration {
