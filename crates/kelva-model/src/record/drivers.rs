@@ -53,6 +53,11 @@ pub const POINT: Record = Record {
         basis("kind", ValueType::Word),
         // `none` for a number that has no unit.
         reading("unit", ValueType::RegisterName, Presence::Optional),
+        // In place of `unit`, when a person states it for a device that does not say one. Nobody adds that unseen.
+        Field {
+            counts_on_a_new_row: true,
+            ..reading("stated_unit", ValueType::RegisterName, Presence::Optional)
+        },
         reading("scale", ValueType::Word, Presence::Optional),
         reading("lowest", ValueType::Number, Presence::Optional),
         reading("highest", ValueType::Number, Presence::Optional),

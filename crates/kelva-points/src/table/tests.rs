@@ -45,6 +45,7 @@ impl Intake {
     fn take_now(&self, value: Value) -> Result<(), NotTaken> {
         let observation = Observation {
             value: Ok(value),
+            unit_stated: false,
             flags: None,
             via: Via::Poll,
             arrived: self.0.clock.now(),
@@ -280,6 +281,7 @@ fn a_refused_answer_that_waited_for_its_turn_leaves_a_newer_down_mark_given_mean
     clock.advance(Duration::from_secs(1));
     let answer = Observation {
         value: Ok(ON),
+        unit_stated: false,
         flags: None,
         via: Via::Poll,
         arrived: intake.0.clock.now(),
@@ -361,7 +363,11 @@ fn what_a_run_publishes_is_refused_when_it_was_given_up_while_it_waited_for_its_
                 via: Via::Published,
                 flags: None,
             };
-            before.with_sample(Ok(ON), arrival)
+            let value = Ok(Passed {
+                value: ON,
+                unit_stated: false,
+            });
+            before.with_sample(value, arrival)
         },
     );
     assert_eq!(refused, Err(PublishRefused::PassIsOver));

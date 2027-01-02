@@ -85,6 +85,10 @@ pub struct Observation {
     /// device's error, or data that does not decode to any kind of value. A device that did not
     /// answer is not an observation.
     pub value: Result<Value, FieldText>,
+    /// Whether the value is a number that is taken only because a person [states](crate::point::Point::unit_is_stated) its
+    /// unit: the device did not say it. It is the node's own word and none of the flags, and the table keeps it with the
+    /// value. It says nothing when there is no value.
+    pub unit_stated: bool,
     /// What the device says about the value. `None` when it did not say.
     pub flags: Option<DeviceFlags>,
     /// How the answer came.

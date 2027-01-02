@@ -24,6 +24,7 @@ use super::finding::{At, Findings, Place, Problem};
 use super::level_table;
 use super::names::{
     DEVICE_FAULT, KINDS, OBJECT_TYPES, OUT_OF_SERVICE, ObjectType, PROPERTIES, SCALES, units,
+    units_to_state,
 };
 use super::section::{Field, Found, Section, is_one_station};
 
@@ -276,34 +277,37 @@ fn accepts(section: &Section<'_>, kind: Option<Kind>) -> Option<Accepts> {
         Some(Kind::Number) => {
             let unit = unit(section);
             let range = range(section, |field| field.number());
+            let (unit, unit_is_stated) = unit?;
             Some(Accepts::Number {
-                unit: unit?,
+                unit,
+                unit_is_stated,
                 range: Some(range?),
             })
         }
         Some(Kind::Multistate) => {
-            section.forbid("unit", "`kind = \"multistate\"`");
-            section.forbid("scale", "`kind = \"multistate\"`");
+            for key in ["unit", "stated_unit", "scale"] {
+                section.forbid(key, "`kind = \"multistate\"`");
+            }
             let range = range(section, |field| whole(field, STATES));
             Some(Accepts::Multistate {
                 range: Some(range?),
             })
         }
         Some(Kind::Boolean) => {
-            for key in ["unit", "scale", "range"] {
+            for key in ["unit", "stated_unit", "scale", "range"] {
                 section.forbid(key, "`kind = \"boolean\"`");
             }
             Some(Accepts::Boolean)
         }
         Some(Kind::Text) => {
-            for key in ["unit", "scale", "range"] {
+            for key in ["unit", "stated_unit", "scale", "range"] {
                 section.forbid(key, "`kind = \"text\"`");
             }
             Some(Accepts::Text)
         }
         None => {
             // They are keys of a point all the same.
-            for key in ["unit", "scale", "range"] {
+            for key in ["unit", "stated_unit", "scale", "range"] {
                 section.optional(key);
             }
             None
@@ -311,25 +315,35 @@ fn accepts(section: &Section<'_>, kind: Option<Kind>) -> Option<Accepts> {
     }
 }
 
-/// `None` is a mistake, and `Some(None)` a number that has no unit, which the file has to say.
-fn unit(section: &Section<'_>) -> Option<Option<PointUnit>> {
-    let unit = section
-        .required("unit")
-        .and_then(|field| field.one_of(&units()));
-    match unit.map(|found| found.value) {
-        Some(Some(unit)) => {
-            let scale = section.needed("scale", "a unit")?.one_of(SCALES)?.value;
-            Some(Some(PointUnit { unit, scale }))
-        }
-        Some(None) => {
-            section.forbid("scale", "`unit = \"none\"`");
-            Some(None)
-        }
-        None => {
-            section.optional("scale");
+/// The unit of a number, which is `None` for one that the file says has none, and whether the file states it for a device that
+/// does not say one. All of it is `None` for a mistake.
+///
+/// `stated_unit` stands in place of `unit`. Only this knows the two keys, so a point with a statement never counts as one
+/// without a unit, which would take every number.
+fn unit(section: &Section<'_>) -> Option<(Option<PointUnit>, bool)> {
+    let (read, stated) = (section.optional("unit"), section.optional("stated_unit"));
+    let unit = match (&read, &stated) {
+        (Some(_), Some(stated)) => {
+            stated.refuse(Problem::NotWith("`unit`"));
             None
         }
-    }
+        (None, Some(stated)) => stated.one_of(&units_to_state()),
+        (_, None) => section
+            .required("unit")
+            .and_then(|field| field.one_of(&units())),
+    };
+    let Some(unit) = unit else {
+        section.optional("scale");
+        return None;
+    };
+    let unit = if let Some(unit) = unit.value {
+        let scale = section.needed("scale", "a unit")?.one_of(SCALES)?.value;
+        Some(PointUnit { unit, scale })
+    } else {
+        section.forbid("scale", "`unit = \"none\"`");
+        None
+    };
+    Some((unit, stated.is_some()))
 }
 
 /// Two values, the first below the second.

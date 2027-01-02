@@ -42,6 +42,7 @@ impl MixingBox {
             name: FieldText::new(MIXED_AIR[usize::from(input)]),
             accepts: Accepts::Number {
                 unit: None,
+                unit_is_stated: false,
                 range: None,
             },
             stale_after: MINUTE * 20,
@@ -63,6 +64,7 @@ impl MixingBox {
     fn take(&self, input: u8) {
         let observation = Observation {
             value: Ok(Value::Number(20.0)),
+            unit_stated: false,
             flags: None,
             via: Via::Notification,
             arrived: self.clock.clock().now(),

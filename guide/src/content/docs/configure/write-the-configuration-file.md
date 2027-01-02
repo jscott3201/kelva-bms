@@ -311,6 +311,7 @@ One table for each point. No two points may have the same id, or the same object
 | `property` | The property that is read. | `present-value` |
 | `kind` | What its values are. | The kind that fits the object type |
 | `unit` | The unit of a number. | One from the table of units below, or `none`. Only for `number` |
+| `stated_unit` | The unit of a number, in place of `unit`, when you [state it for a device that does not say it](#state-a-unit-that-the-device-does-not-say). | One from the table of units below. Only for `number`, and never beside `unit` |
 | `scale` | Whether a temperature is a reading or a difference of two. With a unit that is no temperature, write `absolute`. At a pressure the word does not mean absolute pressure: the node does not tell it from gauge pressure. | `absolute` or `difference`. Only with a unit other than `none` |
 | `range` | The lowest and the highest value that can be true. Anything outside counts as bad. | Two rising numbers. For `multistate`, states from 1 to 4294967295. Only for `number` and `multistate` |
 | `stale_after_seconds` | How old a value may get, in seconds, before the node stops trusting it. | 13 to 900 |
@@ -355,7 +356,8 @@ These are the units:
 | `PPM` | Parts per million |
 
 Write the unit that the device itself gives for the object. The node does not convert the number, and a point whose
-device gives another unit, or none, is bad. If the unit of the device is not in the table, write `none`: the node then
+device gives another unit, or none, is bad. If the device gives none, you can
+[state the unit](#state-a-unit-that-the-device-does-not-say). If the unit of the device is not in the table, write `none`: the node then
 takes every number as it comes. It refuses a command to such a point, unless the device itself says that the object has
 no unit.
 
@@ -364,6 +366,28 @@ A device can also give relative humidity for a point in `PERCENT`, or the unit o
 
 The node reads every point each 5 seconds and waits up to 3 seconds for an answer. Below 13 seconds, one
 missed read would make a point stale.
+
+#### State a unit that the device does not say
+
+Some devices say "no units" for an object that has one, or have no property for its unit. You can state the unit for such
+a point:
+
+1. Look at the number first, and compare it with the real value at the equipment. A share from 0 to 1 rightly has no unit.
+   Stated as percent, 0.47 would read as 0.47 %.
+2. Write `stated_unit = "DEG_C"` in place of the line with `unit`. Keep `scale`.
+3. Take the statement out once the device names a unit: write `unit` again.
+
+State a unit only where the device says none. The node then uses the number, and the API marks it with
+[`unit_stated`](/api/read-points-and-follow-the-stream/#read-a-point). A device that names another unit still makes the
+point bad, and so does a read of the unit that fails.
+
+- **A statement can hide a fault.** A device that lost its setup often says "no units" too. A statement that was left on
+  the point then hides that.
+- **The node writes to no such point.** It refuses a command with `device_unit_differs` until the device names the unit
+  itself.
+- **The statement holds for the whole entry as it stands,** also after you change its scale, its object or its device.
+- **The node does not notice another device** that answers at the address with the same instance. The statement then holds
+  for that one too.
 
 ### `[rule]`
 

@@ -41,6 +41,11 @@ fn found(alter: impl FnOnce(&mut Value)) -> Vec<String> {
     findings.collect()
 }
 
+/// The same after these fields of a point were set.
+pub fn found_at_a_point(number: u16, fields: Value) -> Vec<String> {
+    found(set("point", &point(number), fields))
+}
+
 fn point(number: u16) -> String {
     id::<kind::Point>(number).to_string()
 }

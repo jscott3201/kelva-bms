@@ -3,15 +3,16 @@
 use super::*;
 
 /// The analog inputs from 101 on, which the device has only as far as a test says what it answers for them.
-fn input(number: u8) -> ObjectIdentifier {
+pub(super) fn input(number: u8) -> ObjectIdentifier {
     ObjectIdentifier::new(ObjectType::ANALOG_INPUT, 100 + u32::from(number)).unwrap()
 }
 
 /// A point that takes any number in the unit `name`, and the address of its input.
-fn point_in(number: u8, name: &str, scale: Scale) -> (Accepts, PointAddress) {
+pub(super) fn point_in(number: u8, name: &str, scale: Scale) -> (Accepts, PointAddress) {
     let unit = Unit::from_code(name).unwrap();
     let accepts = Accepts::Number {
         unit: Some(PointUnit { unit, scale }),
+        unit_is_stated: false,
         range: None,
     };
     let object = input(number);
@@ -21,7 +22,7 @@ fn point_in(number: u8, name: &str, scale: Scale) -> (Accepts, PointAddress) {
 }
 
 /// Has the device give `value` in the unit `code` for the input `number`.
-fn answer(device: &SimulatedDevice, number: u8, value: f32, code: u32) {
+pub(super) fn answer(device: &SimulatedDevice, number: u8, value: f32, code: u32) {
     for (property, value) in [
         (
             PropertyIdentifier::PRESENT_VALUE,
@@ -35,7 +36,7 @@ fn answer(device: &SimulatedDevice, number: u8, value: f32, code: u32) {
 
 impl Node {
     /// What the point `number` holds, or why it is bad.
-    fn number(&self, number: u8) -> Result<f64, String> {
+    pub(super) fn number(&self, number: u8) -> Result<f64, String> {
         match self.latest.read(id(number)).unwrap().state() {
             PointState::Ok {
                 value: Value::Number(number),

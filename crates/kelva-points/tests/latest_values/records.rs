@@ -116,7 +116,13 @@ fn a_restarted_node_starts_every_point_as_never_read_under_its_new_start() {
 fn a_record_that_could_never_give_a_usable_value_is_refused_by_name() {
     let number = |range| Accepts::Number {
         unit: None,
+        unit_is_stated: false,
         range: Some(range),
+    };
+    let stated_without_a_unit = Accepts::Number {
+        unit: None,
+        unit_is_stated: true,
+        range: None,
     };
     let unusable = InvalidPoint::UnusableRange(id(2));
     let mut never_fresh = point(2, TEMPERATURE);
@@ -125,8 +131,13 @@ fn a_record_that_could_never_give_a_usable_value_is_refused_by_name() {
         clippy::reversed_empty_ranges,
         reason = "ranges with their ends swapped are what is refused"
     )]
-    let cases: [(Point, InvalidPoint); 8] = [
+    let cases: [(Point, InvalidPoint); 9] = [
         (point(1, TEMPERATURE), InvalidPoint::DuplicateId(id(1))),
+        // It would take every number, and say of none in which unit it is.
+        (
+            point(2, stated_without_a_unit),
+            InvalidPoint::NoUnitToState(id(2)),
+        ),
         (never_fresh, InvalidPoint::NeverUsable(id(2))),
         (point(2, number(80.0..=-40.0)), unusable),
         (point(2, number(f64::NAN..=80.0)), unusable),
@@ -146,6 +157,7 @@ fn a_record_that_could_never_give_a_usable_value_is_refused_by_name() {
         let (InvalidPoint::DuplicateId(named)
         | InvalidPoint::UnusableRange(named)
         | InvalidPoint::NeverUsable(named)
+        | InvalidPoint::NoUnitToState(named)
         | InvalidPoint::AgeOutOfBounds(named)) = refused;
         assert!(refused.to_string().contains(&named.to_string()));
     }
@@ -158,6 +170,7 @@ fn a_range_of_one_value_is_a_range() {
             1,
             Accepts::Number {
                 unit: None,
+                unit_is_stated: false,
                 range: Some(1.0..=1.0),
             },
         ),

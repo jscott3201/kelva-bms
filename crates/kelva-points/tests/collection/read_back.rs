@@ -83,6 +83,7 @@ impl Node {
                     unit: Unit::DegreesCelsius,
                     scale: Scale::Absolute,
                 }),
+                unit_is_stated: false,
                 range: Some(-40.0..=80.0),
             },
             stale_after: 15 * SECOND,

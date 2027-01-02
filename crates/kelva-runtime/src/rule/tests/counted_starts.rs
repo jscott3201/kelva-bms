@@ -90,6 +90,7 @@ fn frames(offset_of: impl Fn(u32) -> i32) -> Vec<Frame> {
         let take = || {
             let observation = Observation {
                 value: Ok(Value::Boolean(runs_at(u64::from(number) * 60))),
+                unit_stated: false,
                 flags: None,
                 via: Via::Poll,
                 arrived: clock.clock().now(),
