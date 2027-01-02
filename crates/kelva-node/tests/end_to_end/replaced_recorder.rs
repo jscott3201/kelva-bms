@@ -7,7 +7,6 @@ use std::time::Duration;
 use kelva_base::journal::StoredEntry;
 use kelva_base::supervision::faults::{Fault, put_into};
 use kelva_node::node::Part;
-use kelva_runtime::frame::Answer;
 
 use crate::building::Building;
 use crate::outside_checker::{body, check, entries};
@@ -53,12 +52,10 @@ async fn a_start_after_the_recorder_was_replaced_keeps_the_events_of_both_record
     building.is_synchronised();
     building.start("first").await;
     building.until_the_engine_is_made();
-    building
-        .until_it_says("clear", |answer| *answer == Answer::Clear)
-        .await;
+    until_an_event(&building, 1, 1).await;
 
-    // The recorder dies while the clock stands before a frame. Nobody records that frame, and the next recorder runs a
-    // second later at the earliest.
+    // The recorder dies while the clock stands before a frame. No recorder is there when that frame runs. It waits in the
+    // queue, and the next recorder, which runs a second later at the earliest, stores it.
     building.hold_the_frames().await;
     let fault = put_into(Part::Recorder.code(), Fault::Panic);
     let is_down = "part=event recorder before=running after=";
@@ -77,7 +74,6 @@ async fn a_start_after_the_recorder_was_replaced_keeps_the_events_of_both_record
 
     building.clock.advance(Duration::from_secs(1));
     building.start_between_frames("first").await;
-    building.until_the_engine_is_made();
     building.until_the_first_frame().await;
     until_an_event(&building, 2, 0).await;
     stop(&mut building).await;
