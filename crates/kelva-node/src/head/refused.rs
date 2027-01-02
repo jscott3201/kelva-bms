@@ -75,9 +75,9 @@ const NO_MORE_CHANGES: &str = or_a_copy!(
     "If no node has ever run with this store, name a new one as `path` in `[store]`. If nobody has the node file any more \
      with which the node ran last, take back what was changed in it since. If the node ran last in another version, start \
      that one. If the change was to keep the node from writing to a point, or from writing some values to it, take the \
-     point out of the `allow_list` of that file before you start the node. The allow list and the levels can still be \
-     changed. Put back the node file with which the node ran last. With it the node goes on as before, but nothing of the \
-     site can be changed in this store any more. Before something has to be changed: "
+     point out of the `allow_list` of the file that you start the node with, before you start it. The allow list and the \
+     levels can still be changed. Put back the node file with which the node ran last. With it the node goes on as before, \
+     but nothing of the site can be changed in this store any more. Before something has to be changed: "
 );
 
 /// Why a start does not make the head say what the node file does, and so does not run the node.
