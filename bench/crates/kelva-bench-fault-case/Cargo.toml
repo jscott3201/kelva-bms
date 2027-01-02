@@ -1,0 +1,25 @@
+[package]
+name = "kelva-bench-fault-case"
+description = "Reads a fault case of the bench: which faults a simulated building has, and when."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The strict reader of JSON, the classes of characters, and the time zones with their bundled data.
+kelva-base = { path = "../../../crates/kelva-base", features = ["time-zone"] }
+# The point dictionaries, for the units of points.
+open-control-library.workspace = true
+# The dictionaries alone are read with these. A case goes through the strict reader.
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true
