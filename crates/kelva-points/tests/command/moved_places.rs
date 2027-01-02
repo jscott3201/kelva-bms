@@ -238,6 +238,38 @@ async fn a_rounded_value_of_a_write_at_another_place_has_a_claim_that_ends_it_al
     }
 }
 
+/// The slot is known at the second device, and another system has 19 there. For a moment the point and the name are at the
+/// first device, and an order takes its place there. Its read after the write gets lost, so the node does not know what
+/// the first device made of 21. It was not 19: to take that as its own would empty the slot of the other system later.
+#[tokio::test(start_paused = true)]
+async fn a_number_at_the_device_that_has_the_name_now_is_not_taken_for_what_another_made_of_the_write()
+ {
+    let moves_with_the_name = |state: &mut State| {
+        state.moved.insert(1, (1, 2));
+        state.are_swapped = true;
+    };
+    let (building, commands, _) = with_one_point(false).await;
+    building.devices.put(&place(1, 2), 19.0);
+    moves_with_the_name(&mut building.devices.state());
+    building.pass(A_WHILE).await;
+    assert_eq!(building.devices.looked_at(), [place(1, 2).to_string()]);
+
+    building.devices.state().moved.clear();
+    building.devices.state().are_swapped = false;
+    building.devices.state().rounds_unseen = true;
+    building.devices.then(Call::AsSent, moves_with_the_name);
+    let write = commands.write(request(1, AskedEnd::Default));
+    let outcome = building.answer(write).await.outcome;
+    assert_eq!(outcome, Outcome::Unknown);
+    building.pass(A_WHILE).await;
+    assert!(states(&commands).is_empty());
+    let held = building.devices.slots.held.lock().unwrap().clone();
+    let held: Vec<_> = held.into_keys().collect();
+    let both = [place(1, 1), place(1, 2)].map(|place| place.to_string());
+    assert_eq!(held, both, "the order went to the first device");
+    assert_eq!(left(&commands), [Slot::Holds(Value::Number(19.0))]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_loss_of_a_device_without_a_slot_costs_a_claim_that_is_made_there_later_no_read() {
     for is_lost in [false, true] {
