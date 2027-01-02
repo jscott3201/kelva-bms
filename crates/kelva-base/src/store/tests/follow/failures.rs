@@ -191,7 +191,7 @@ fn a_row_with_a_value_of_another_type_is_not_retired_and_the_error_says_so() {
     assert_eq!(follow(&mut writer, ZONES, &both[..1], 2), Ok([1, 0, 0, 0]));
 }
 
-/// A number of a revision that no column holds.
+/// A number of a revision that no column holds. It is not for the table to find out.
 #[test]
 fn a_number_that_does_not_fit_is_refused() {
     let (folder, _store, mut writer) = made();
@@ -200,7 +200,7 @@ fn a_number_that_does_not_fit_is_refused() {
     let highest = u64::try_from(i64::MAX).unwrap();
     let refused = follow(&mut writer, PUMPS, &[], highest + 1);
     assert!(
-        matches!(&refused, Err(ChangeError::NotStored(NotFollowed::Store(_)))),
+        matches!(&refused, Err(ChangeError::NotStored(NotFollowed::Store(StoreError::Sqlite(why)))) if !why.contains("CHECK")),
         "{refused:?}"
     );
     assert_eq!(stored(&folder, PUMPS), before);
