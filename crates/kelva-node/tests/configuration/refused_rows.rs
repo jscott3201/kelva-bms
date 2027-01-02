@@ -10,7 +10,7 @@ use proptest::prelude::*;
 use proptest::sample::Index;
 use serde_json::{Value, json};
 
-use crate::fixture::{COMMAND, RULE, STATUS, accepted, good, id, line_of, name_of};
+use crate::fixture::{COMMAND, RULE, STATUS, accepted, edit, good, id, line_of, name_of};
 use crate::rows::{as_json, from_json, read, through_a_revision};
 
 static GOOD: LazyLock<Configuration> = LazyLock::new(|| accepted(&good()));
@@ -18,6 +18,12 @@ static GOOD: LazyLock<Configuration> = LazyLock::new(|| accepted(&good()));
 fn rows() -> SiteRows {
     rows_of(GOOD.site()).unwrap()
 }
+
+/// The same rows, but that the unit of the temperature is stated.
+static STATED: LazyLock<SiteRows> = LazyLock::new(|| {
+    let text = edit(&good(), "\nunit = \"DEG_C\"", "\nstated_unit = \"DEG_C\"");
+    rows_of(accepted(&text).site()).unwrap()
+});
 
 /// What is wrong with the rows of the good file after `alter` has changed them: the record and the field, or the line of
 /// the file, and the name of the problem.
@@ -477,7 +483,7 @@ proptest! {
     fn altered_rows_are_refused_or_say_what_the_site_does(
         changes in proptest::collection::vec((any::<Index>(), any::<Index>(), any::<Index>(), value(), 0..4), 1..4),
     ) {
-        let mut rows = rows();
+        let mut rows = STATED.clone();
         for (row, field, other, value, how) in changes {
             let ids: Vec<_> = rows.keys().cloned().collect();
             let (row, other) = (&ids[row.index(ids.len())], &ids[other.index(ids.len())]);

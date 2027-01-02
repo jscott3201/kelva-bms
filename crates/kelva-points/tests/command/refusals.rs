@@ -367,6 +367,33 @@ async fn a_stated_unit_is_good_for_no_write_until_the_device_names_the_unit_itse
     assert_eq!(site.sent(), (1, 0));
 }
 
+/// A number without a unit fits a device that says "no-units", so nothing behind this check would stop it.
+#[tokio::test(start_paused = true)]
+async fn a_write_without_a_unit_is_refused_at_a_point_whose_unit_is_stated() {
+    let site = Site::new().await;
+    let (point, request) = setpoint_in("DEG_C", true);
+    let settings = CommandSettings {
+        allowed: vec![point],
+        ..settings(boot("first", false))
+    };
+    let node = site.start_node_on(settings, &[SETPOINT]).await.unwrap();
+    let no_units = Instead::Value(PropertyValue::Enumerated(95));
+    let object = SETPOINT.object();
+    site.device
+        .answer_with(object, PropertyIdentifier::UNITS, no_units);
+    let request = WriteRequest {
+        unit: None,
+        ..request
+    };
+    let answer = site.write(&node, request).await;
+    assert_eq!(refusal(&answer).0, "wrong_unit");
+    check_row(&site, &node, &answer).await;
+    site.pass(MINUTE).await;
+    assert_eq!(node.commands.open_claims(), []);
+    assert_eq!(site.slots(SETPOINT).await, []);
+    assert_eq!(site.sent(), (0, 0));
+}
+
 /// There "no-units" is the unit, and the device has named it.
 #[tokio::test(start_paused = true)]
 async fn a_point_without_a_dimension_takes_a_write_on_a_device_that_says_no_units_stated_or_not() {

@@ -30,8 +30,9 @@ code of that release.
   that was ok stays visible, with its own age.
 - After lost time every value is stale until a read that was made after the loss was reported.
 - A person may state that a device gives a value in the point's unit (`stated_unit`, in place of `unit`). It cures
-  only silence: "no-units", unknown-property, or a unit not asked for. Another unit or a failed read stays bad. It
-  sets a mark kept with the value, allows no write, and holds for the file's entry as it stands.
+  only silence: "no-units" (but at a `UNITLESS` point that is the unit itself), unknown-property, or a unit not
+  asked for. Another unit or a failed read stays bad. It sets a mark kept with the value, allows no write, and
+  holds for the file's entry as it stands.
 - Every change that a reader of the table would see goes on the stream, after the table, under its lock.
 - A published point has no device. One run of its service writes it, through a handle: look at the pass inside the
   table's lock and keep that lock until the value is in, make no second handle while the last one's pass is good, and

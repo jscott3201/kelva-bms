@@ -22,6 +22,27 @@ fn stated(mut point: Point) -> Point {
     point
 }
 
+/// The site whose supply air temperature has a unit that is stated.
+fn site_with_a_statement() -> Site {
+    let declared = |it: Point| match it.id == point(SUPPLY_AIR) {
+        true => stated(it),
+        false => it,
+    };
+    Site::of(records().into_iter().map(declared).collect())
+}
+
+/// Takes in a supply air temperature, whose unit the device said or did not say.
+fn take(site: &Site, number: f64, unit_stated: bool) {
+    let observation = Observation {
+        value: Ok(Value::Number(number)),
+        unit_stated,
+        flags: None,
+        via: Via::Poll,
+        arrived: site.clock.clock().now(),
+    };
+    site.intake.take(point(SUPPLY_AIR), observation).unwrap();
+}
+
 /// How many fields of this name are anywhere in an answer.
 fn count(answer: &Json, name: &str) -> usize {
     match answer {
@@ -37,22 +58,9 @@ fn count(answer: &Json, name: &str) -> usize {
 #[tokio::test(start_paused = true)]
 async fn a_stated_unit_is_marked_at_the_ok_value_and_at_the_last_good_one_until_the_device_names_it()
  {
-    let declared = |it: Point| match it.id == point(SUPPLY_AIR) {
-        true => stated(it),
-        false => it,
-    };
-    let site = Site::of(records().into_iter().map(declared).collect());
+    let site = site_with_a_statement();
     let mut api = Api::new(&site);
-    let take = |number: f64, unit_stated| {
-        let observation = Observation {
-            value: Ok(Value::Number(number)),
-            unit_stated,
-            flags: None,
-            via: Via::Poll,
-            arrived: site.clock.clock().now(),
-        };
-        site.intake.take(point(SUPPLY_AIR), observation).unwrap();
-    };
+    let take = |number, unit_stated| take(&site, number, unit_stated);
     let path = format!("/api/v0/points/{}", point(SUPPLY_AIR));
     let never = api.get(&path).await.json();
     assert_eq!(count(&never, "unit_stated"), 0, "{never}");
@@ -91,6 +99,31 @@ async fn a_stated_unit_is_marked_at_the_ok_value_and_at_the_last_good_one_until_
         let down = api.get(&path).await.json();
         assert_eq!(down["state"]["quality"], "down");
         assert_eq!(down["state"]["last_good"], value(14.5, 15_000));
+    }
+}
+
+/// Nothing but the mark changes: the device begins to name the unit, and stops again.
+#[tokio::test(start_paused = true)]
+async fn the_next_message_of_the_stream_says_it_when_only_the_mark_has_changed() {
+    let site = site_with_a_statement();
+    let mut api = Api::new(&site);
+    take(&site, 14.5, true);
+    let mut follower = Follower::open(&mut api, None).await;
+    let id = json!(point(SUPPLY_AIR).to_string());
+    let snapshot = follower.expect("snapshot").await;
+    let of_all = snapshot["points"].as_array().unwrap();
+    let begun = of_all.iter().find(|it| it["id"] == id).unwrap();
+    assert_eq!(begun["state"]["unit_stated"], true);
+    for is_stated in [false, true] {
+        take(&site, 14.5, is_stated);
+        let changes = follower.expect("changes").await;
+        let [told] = changes["points"].as_array().unwrap().as_slice() else {
+            panic!("{changes}");
+        };
+        let state = &told["state"];
+        assert_eq!((&told["id"], &state["quality"]), (&id, &json!("ok")));
+        assert_eq!(state["value"], begun["state"]["value"]);
+        assert_eq!(state["unit_stated"], is_stated);
     }
 }
 

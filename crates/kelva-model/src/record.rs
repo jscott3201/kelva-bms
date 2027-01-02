@@ -115,7 +115,8 @@ pub struct Record {
     pub(crate) section: Section,
     /// What a row is found by. It is none of the fields.
     pub(crate) key: KeyType,
-    /// The class of a change that brings a new one.
+    /// The class of a change that brings a new one. Each field that [counts on a new row](Field::counts_on_a_new_row) and is
+    /// there adds its own.
     pub(crate) added: ChangeClass,
     /// The class of a change that takes one away.
     pub(crate) removed: ChangeClass,

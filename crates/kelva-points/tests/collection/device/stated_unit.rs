@@ -26,7 +26,9 @@ impl Node {
     }
 }
 
-/// A device rejects or aborts a whole request and never one unit in it, so those two are with the samples that are made up.
+/// A device can reject or abort the read of one unit only when it is read one property at a time, because it does not know
+/// ReadPropertyMultiple. By the code, that is a refusal like any other, and the point is bad. The simulated device answers no
+/// single read so, and both are with the samples that are made up.
 #[tokio::test(start_paused = true)]
 async fn only_a_device_that_says_nothing_of_the_unit_leaves_it_to_the_statement() {
     let unit = |code| Instead::Value(PropertyValue::Enumerated(code));
