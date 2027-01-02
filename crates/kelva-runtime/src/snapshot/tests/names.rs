@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
+use kelva_points::point::{Accepts, Point, PointUnit, Unit};
 use kelva_points::table::Intake;
 use kelva_points::text::FieldText;
 
@@ -12,17 +12,13 @@ use crate::author::Author;
 use crate::binding::{BoundRule, DeviceFault, InputBinding, OutOfService};
 use crate::offset::Offset;
 use crate::rule::FaultRule;
-use crate::tests::made_up_rule::{self as made_up, TEMPERATURE, binding, other_point, point};
-
-const DIFFERENCE: PointUnit = PointUnit {
-    unit: Unit::DegreesCelsius,
-    scale: Scale::Difference,
+use crate::tests::made_up_rule::{
+    self as made_up, TEMPERATURE, binding, difference, other_point, point, reading,
 };
 
-const FAHRENHEIT: PointUnit = PointUnit {
-    unit: Unit::DegreesFahrenheit,
-    scale: Scale::Absolute,
-};
+const DIFFERENCE: PointUnit = difference(Unit::DegreesCelsius);
+
+const FAHRENHEIT: PointUnit = reading(Unit::DegreesFahrenheit);
 
 /// Does something to the binding of `x` and to what its point declares.
 type Changes = fn(&mut InputBinding, &mut Point);
@@ -54,6 +50,16 @@ fn number(unit: Option<PointUnit>, range: Option<RangeInclusive<f64>>) -> Accept
     }
 }
 
+/// The point has its numbers in `from`, between 0 and `highest`, and the program takes them in `to`.
+fn converts(
+    (it, point): (&mut InputBinding, &mut Point),
+    (from, to): (PointUnit, PointUnit),
+    highest: f64,
+) {
+    (it.point_unit, it.unit) = (Some(from), Some(to));
+    point.accepts = number(it.point_unit, Some(0.0..=highest));
+}
+
 /// The input passes a fault of its device, for this reason and because of whoever has that for a node file.
 fn passes_a_fault(it: &mut InputBinding, reason: &str) {
     it.device_fault = DeviceFault::Pass {
@@ -62,19 +68,18 @@ fn passes_a_fault(it: &mut InputBinding, reason: &str) {
     };
 }
 
-const DIFFERENCES: [(&str, Changes); 13] = [
+const DIFFERENCES: [(&str, Changes); 16] = [
     ("nothing", |_, _| {}),
     ("the point", |it, _| it.point = other_point()),
     ("the unit", |it, point| {
-        (it.unit, point.accepts) = (None, number(None, Some(0.0..=100.0)));
+        (it.point_unit, it.unit) = (None, None);
+        point.accepts = number(None, Some(0.0..=100.0));
     }),
     ("the scale", |it, point| {
-        it.unit = Some(DIFFERENCE);
-        point.accepts = number(it.unit, Some(0.0..=100.0));
+        converts((it, point), (DIFFERENCE, DIFFERENCE), 100.0);
     }),
     ("another unit", |it, point| {
-        it.unit = Some(FAHRENHEIT);
-        point.accepts = number(it.unit, Some(0.0..=100.0));
+        converts((it, point), (FAHRENHEIT, FAHRENHEIT), 100.0);
     }),
     ("a shorter age limit", |it, _| {
         it.max_age = Some(Duration::from_secs(14));
@@ -93,6 +98,17 @@ const DIFFERENCES: [(&str, Changes); 13] = [
     ("a device fault", |it, _| passes_a_fault(it, "a reason")),
     ("out of service", |it, _| {
         it.out_of_service = OutOfService::Hold;
+    }),
+    // It differs from "the scale" in nothing else: a difference of 1 K is one of 1 °C, so the range is the same.
+    ("the unit of the point", |it, point| {
+        let kelvins = difference(Unit::Kelvins);
+        converts((it, point), (kelvins, DIFFERENCE), 100.0);
+    }),
+    ("a converted unit", |it, point| {
+        converts((it, point), (FAHRENHEIT, TEMPERATURE), 212.0);
+    }),
+    ("the range of a point that is converted", |it, point| {
+        converts((it, point), (FAHRENHEIT, TEMPERATURE), 213.0);
     }),
 ];
 
@@ -187,4 +203,9 @@ fn another_reason_and_approver_or_the_limits_of_the_point_written_out_is_the_sam
         (it.max_age, it.range) = (Some(Duration::from_secs(15)), Some(0.0..=100.0));
     });
     assert_eq!(written_out, named(&own, |_, _| {}));
+    let converted = named(&own, |it, point| {
+        DIFFERENCES[14].1(it, point);
+        it.range = Some(-17.77777777777778..=100.0);
+    });
+    assert_eq!(converted, named(&own, DIFFERENCES[14].1));
 }

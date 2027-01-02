@@ -1,6 +1,5 @@
 //! That whoever reads a binding learns when it is not the one that was saved.
 
-use rusqlite::params;
 use rusqlite::types::Value as Sql;
 
 use super::*;
@@ -58,6 +57,8 @@ fn whatever_is_altered_in_a_binding_is_an_error_that_names_it() {
     for column in [
         "input",
         "point",
+        "point_unit",
+        "point_scale",
         "unit",
         "scale",
         "device_fault",
@@ -80,7 +81,11 @@ fn whatever_is_altered_in_a_binding_is_an_error_that_names_it() {
         ("range_high", "9e999"),
         ("fault_approved_by_file", "zeroblob(32)"),
         ("chosen_by_file", "zeroblob(32)"),
+        ("point_unit", "NULL"),
+        ("point_scale", "NULL"),
         ("unit", "NULL"),
+        // Another one that converts as well.
+        ("point_unit", "'K'"),
     ] {
         cases.push(format!(
             "UPDATE runtime_binding_input SET {column} = {value} WHERE binding = ID AND ordinal = 1"
@@ -416,35 +421,85 @@ fn no_more_inputs_of_a_binding_are_read_than_there_can_be() {
     assert_eq!(node.newest(), Err(altered(2)));
 }
 
+/// The same as [`after`], and then somebody has worked the digest of the newest binding out again.
+fn after_with_its_digest(does: &str) -> Node {
+    let (id, mut node) = (binding_id(2), after(does));
+    let digest = node.read(|moment| {
+        let mut head = BINDINGS.rows(moment, "WHERE id = ?", [&id], 1)?.remove(0);
+        head.pop();
+        let mut inputs = inputs_of(moment, id.clone().into())?;
+        for input in &mut inputs {
+            input.remove(0);
+        }
+        Ok(digest(&head, &inputs))
+    });
+    let digest = digest.unwrap();
+    node.folder.by_hand(&format!(
+        "UPDATE runtime_binding SET digest = x'{digest}' WHERE id = '{id}'"
+    ));
+    node.restarted()
+}
+
+/// Such a row is never read as one without units or without a range. The start goes on with a new binding.
+#[test]
+fn a_part_of_a_unit_or_a_range_and_a_pair_without_a_conversion_are_altered_though_the_digest_is_right()
+ {
+    let with_units =
+        "point_unit = 'DEG_F', point_scale = 'difference', unit = 'K', scale = 'difference'";
+    for (input, sets, is_whole) in [
+        ("TSup", "max_age_ns = 2", true),
+        ("uSta", with_units, true),
+        // One unit alone.
+        ("TSup", "point_unit = NULL, point_scale = NULL", false),
+        ("TSup", "unit = NULL, scale = NULL", false),
+        // A half of one, and of both at once.
+        ("TSup", "point_unit = NULL", false),
+        ("TSup", "point_scale = NULL", false),
+        ("TSup", "unit = NULL", false),
+        ("TSup", "scale = NULL", false),
+        ("TSup", "point_unit = NULL, unit = NULL", false),
+        ("TSup", "point_scale = NULL, scale = NULL", false),
+        ("TSup", "point_unit = NULL, scale = NULL", false),
+        ("TSup", "point_scale = NULL, unit = NULL", false),
+        ("uSta", "point_unit = 'K', unit = 'K'", false),
+        // No such unit or scale, no such pair, and a reading beside a difference.
+        ("TSup", "point_unit = 'x'", false),
+        ("TSup", "point_scale = 'x', scale = 'x'", false),
+        ("TSup", "point_unit = 'PPM'", false),
+        ("TSup", "point_scale = 'absolute'", false),
+        ("TSup", "point_unit = unit, point_scale = 'absolute'", false),
+        // A half of a range.
+        ("TSup", "range_low = NULL", false),
+        ("TSup", "range_high = NULL", false),
+        ("uSta", "range_low = 1.0", false),
+    ] {
+        let mut node = after_with_its_digest(&format!(
+            "UPDATE runtime_binding_input SET {sets} WHERE binding = '{}' AND input = '{input}'",
+            binding_id(2)
+        ));
+        assert_eq!(node.newest().is_ok(), is_whole, "{sets}");
+        if is_whole {
+            continue;
+        }
+        assert_eq!(node.newest(), Err(altered(2)), "{sets}");
+        assert_eq!(node.binding(2), Err(altered(2)), "{sets}");
+        let (before, file) = (node.all_but(8), node_file(b"a node file"));
+        assert_eq!(node.saves(&content(), &file, 8), Ok(saved(8)), "{sets}");
+        let (_, body) = node.entries().pop().unwrap();
+        assert_eq!(body["previous_unreadable"], true);
+        let node = &mut node.restarted();
+        assert_eq!(node.newest().unwrap().unwrap().content, content());
+        assert_eq!(node.all_but(8), before, "{sets}");
+    }
+}
+
 /// So whoever works the digest out again gets no pass in that nobody could have saved.
 #[test]
 fn a_pass_without_a_real_reason_is_no_binding_even_when_the_digest_is_right() {
-    let reason = "It judges the sensor";
     for (other, is_whole) in [("It judges the sensors", true), ("-", false)] {
-        let (id, mut node) = (binding_id(2), after("SELECT 1"));
-        let digest = node.read(|moment| {
-            let mut head = BINDINGS.rows(moment, "WHERE id = ?", [&id], 1)?.remove(0);
-            head.pop();
-            let mut inputs = inputs_of(moment, id.clone().into())?;
-            for input in &mut inputs {
-                input.remove(0);
-                for value in input
-                    .iter_mut()
-                    .filter(|it| **it == Sql::Text(reason.into()))
-                {
-                    *value = Sql::Text(other.into());
-                }
-            }
-            Ok(digest(&head, &inputs))
-        });
-        let by_hand = Connection::open(node.folder.file()).unwrap();
-        let sql =
-            "UPDATE runtime_binding_input SET fault_reason = ? WHERE fault_reason IS NOT NULL";
-        by_hand.execute(sql, [other]).unwrap();
-        let sql = "UPDATE runtime_binding SET digest = ? WHERE id = ?";
-        by_hand
-            .execute(sql, params![digest.unwrap().as_bytes(), id])
-            .unwrap();
+        let mut node = after_with_its_digest(&format!(
+            "UPDATE runtime_binding_input SET fault_reason = '{other}' WHERE fault_reason IS NOT NULL"
+        ));
         assert_eq!(node.binding(2).is_ok(), is_whole, "{other}");
         assert_eq!(node.newest().is_ok(), is_whole, "{other}");
     }

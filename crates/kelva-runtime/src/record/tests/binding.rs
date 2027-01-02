@@ -7,15 +7,16 @@ use std::ops::RangeInclusive;
 
 use kelva_base::id::EquipmentId;
 use kelva_base::store::open_to_read;
-use kelva_points::point::{PointUnit, Scale, Unit};
+use kelva_points::point::{Conversion, PointUnit, Unit};
 use kelva_points::text::FieldText;
 
 use super::*;
-use crate::binding::{InputBinding, OutOfService};
+use crate::binding::{InputBinding, NotConvertible, OutOfService};
 use crate::record::binding::{
     BindingContent, BindingRevision, ChosenInput, Found, InForce, MAX_INPUTS, Newest, NotABinding,
     binding, save_if_new,
 };
+use crate::tests::made_up_rule::{difference, reading};
 
 const PERSON: &str = "Ada Example";
 
@@ -40,6 +41,7 @@ fn plain(input: &str, point: u8) -> ChosenInput {
         binding: InputBinding {
             input: input.to_owned(),
             point: id(point),
+            point_unit: None,
             unit: None,
             max_age: None,
             range: None,
@@ -56,10 +58,8 @@ fn full(input: &str, point: u8) -> ChosenInput {
         binding: InputBinding {
             input: input.to_owned(),
             point: id(point),
-            unit: Some(PointUnit {
-                unit: Unit::DegreesCelsius,
-                scale: Scale::Difference,
-            }),
+            point_unit: Some(difference(Unit::DegreesFahrenheit)),
+            unit: Some(difference(Unit::DegreesCelsius)),
             max_age: Some(Duration::from_nanos(1)),
             range: Some(-0.0..=f64::MAX),
             device_fault: DeviceFault::Pass {
@@ -331,6 +331,31 @@ fn what_cannot_be_stored_as_it_is_is_no_binding() {
         let names_it = matches!(why, NotABinding::Name | NotABinding::TooManyInputs);
         assert!(names_it || text.contains("TSup"), "{text}");
     }
+    let [celsius, fahrenheit] = [Unit::DegreesCelsius, Unit::DegreesFahrenheit].map(reading);
+    let between = difference(Unit::DegreesCelsius);
+    for (point, unit) in [
+        (None, Some(celsius)),
+        (Some(celsius), None),
+        (Some(celsius), Some(fahrenheit)),
+        (Some(fahrenheit), Some(between)),
+        (Some(celsius), Some(between)),
+    ] {
+        let mut input = full("TSup", 2);
+        (input.binding.point_unit, input.binding.unit) = (point, unit);
+        let why = match (point, unit) {
+            (Some(from), Some(to)) => {
+                NotConvertible::NoConversion(Conversion::between(from, to).unwrap_err())
+            }
+            (point, input) => NotConvertible::OneUnit { point, input },
+        };
+        let refused = BindingContent::new(MADE.key(), equipment(), [input]).unwrap_err();
+        assert_eq!(refused, NotABinding::Units(name(), why));
+        let words = refused.to_string();
+        let code = |it: Option<PointUnit>| it.map_or("no unit", |it| it.unit.code());
+        for named in ["\"TSup\"", code(point), code(unit)] {
+            assert!(words.contains(named), "{words}");
+        }
+    }
     for reason in ["", " ", "-", "\u{fffd}", &"r".repeat(257)] {
         let mut input = plain("TSup", 2);
         input.binding.device_fault = pass(reason);
@@ -377,13 +402,23 @@ fn the_tables_take_no_id_twice_and_no_pass_without_a_reason_and_one_approver() {
         "device_fault = 'hold'",
         "chosen_by = NULL, chosen_by_name = NULL",
         "chosen_by_file = zeroblob(32)",
+        "point_unit = NULL",
+        "point_scale = NULL",
+        "point_scale = 'x'",
         "unit = NULL",
+        "scale = NULL",
+        "point_unit = NULL, point_scale = NULL",
+        "unit = NULL, scale = NULL",
+        "point_unit = NULL, unit = NULL",
         "range_low = NULL",
         "max_age_ns = 0",
     ] {
         assert!(!is_taken(refused), "{refused}");
     }
     assert!(is_taken("fault_reason = 'Another one'"));
+    assert!(is_taken(
+        "point_unit = NULL, point_scale = NULL, unit = NULL, scale = NULL"
+    ));
     let columns = "program_key, equipment, saved_utc_us, saved_by_file, digest";
     let second = |id: &str| {
         let head = format!("INSERT INTO runtime_binding (id, {columns})");
@@ -432,6 +467,9 @@ fn only_what_somebody_decided_anew_makes_two_contents_differ() {
     };
     let base = changed(&|_| {});
     let range = |range: RangeInclusive<f64>| changed(&|it| it.binding.range = Some(range.clone()));
+    let units = |point: Option<PointUnit>, unit: Option<PointUnit>| {
+        changed(&|it| (it.binding.point_unit, it.binding.unit) = (point, unit))
+    };
     let reason = "It judges the sensor";
     let fault = |fault: DeviceFault| changed(&|it| it.binding.device_fault = fault.clone());
     let chosen = |by: Author| changed(&|it| it.chosen_by = by.clone());
@@ -439,13 +477,20 @@ fn only_what_somebody_decided_anew_makes_two_contents_differ() {
     for other in [
         changed(&|it| it.binding.input.push('2')),
         changed(&|it| it.binding.point = id(3)),
-        changed(&|it| it.binding.unit = None),
-        changed(&|it| {
-            it.binding.unit = Some(PointUnit {
-                unit: Unit::DegreesCelsius,
-                scale: Scale::Absolute,
-            });
-        }),
+        units(None, None),
+        units(
+            Some(reading(Unit::DegreesFahrenheit)),
+            Some(reading(Unit::DegreesCelsius)),
+        ),
+        // The one of the two alone, and the other.
+        units(
+            Some(difference(Unit::Kelvins)),
+            Some(difference(Unit::DegreesCelsius)),
+        ),
+        units(
+            Some(difference(Unit::DegreesFahrenheit)),
+            Some(difference(Unit::Kelvins)),
+        ),
         changed(&|it| it.binding.max_age = None),
         changed(&|it| it.binding.max_age = Some(Duration::from_nanos(2))),
         changed(&|it| it.binding.range = None),
