@@ -531,9 +531,13 @@ impl Supervisor {
     /// Takes away what stores the entries, for the end of the journal. `None` when there is no journal. No change after
     /// this has an entry, and neither has one that is held back now. What the scan threads have told since the last look
     /// still gets its entry, when their minute allows it, and so does what has become of the clock since then.
+    ///
+    /// This [calls the stop](Entries::call_the_stop) of what stores them, before it makes those. So they ask the store itself,
+    /// also when its disk has failed a moment ago.
     pub(super) fn take_entries(&self) -> Option<Entries> {
         let now = self.clock.now().monotonic();
         let mut children = lock(&self.children);
+        children.entries.iter().for_each(Entries::call_the_stop);
         children.read_the_scans(now);
         let Children { clock, entries, .. } = &mut *children;
         if let Some(clock) = clock
