@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use proptest::prelude::*;
-use proptest::test_runner::TestRunner;
+use proptest::test_runner::{RngSeed, TestRunner};
 
 use super::*;
 use crate::draft::NotAChange;
@@ -155,11 +155,25 @@ struct Ends {
 
 #[test]
 fn a_rollback_takes_back_what_the_rules_say_and_names_the_rest() {
-    let config = ProptestConfig {
-        cases: 100,
+    any_run_is_rolled_back_by_the_rules(false);
+}
+
+#[test]
+fn a_rollback_goes_by_the_same_rules_when_somebody_has_altered_a_draft_by_hand() {
+    any_run_is_rolled_back_by_the_rules(true);
+}
+
+/// Tries 50 cases. In each of them somebody has altered one of the drafts, or in none.
+fn any_run_is_rolled_back_by_the_rules(is_altered: bool) {
+    let mut config = ProptestConfig {
+        cases: 50,
         failure_persistence: None,
         ..ProptestConfig::default()
     };
+    // With one seed for both tests, they would try the same publications.
+    if let (true, RngSeed::Fixed(seed)) = (is_altered, &mut config.rng_seed) {
+        *seed = !*seed;
+    }
     let ends = Ends::default();
     let index = any::<prop::sample::Index>;
     // Often the first revision alone, which has brought what most grants need.
@@ -167,22 +181,31 @@ fn a_rollback_takes_back_what_the_rules_say_and_names_the_rest() {
         3 => (index(), index()).prop_map(Some),
         1 => Just(None),
     ];
-    // Which of the drafts since then somebody has altered.
-    let altered = prop::option::of(index());
-    let run = TestRunner::new(config).run(&(acts(), range, altered), |(acts, range, altered)| {
-        one_run(&acts, range, altered, &ends)
-    });
-    run.unwrap();
-    // So that this does not go quiet one day.
-    let Ends {
-        nothing_left,
-        published,
-        not_valid,
-        left_out,
-        in_vain,
-    } = &ends;
-    let found = [nothing_left, published, not_valid, left_out, in_vain].map(Cell::get);
-    assert!(found.iter().all(|count| *count > 0), "{found:?}");
+    // The last one is which of the drafts somebody has altered.
+    let any_case = (acts(), range, index());
+    let mut runner = TestRunner::new(config.clone());
+    // So that this does not go quiet one day, each end has to come. The rarest comes in one case of seven, and 50 cases
+    // are without one of them once in about 2,000 runs. Then 50 more are tried, and once more 50.
+    let mut found = [0; 5];
+    for _ in 0..3 {
+        let run = runner.run(&any_case, |(acts, range, altered)| {
+            one_run(&acts, range, is_altered.then_some(altered), &ends)
+        });
+        run.unwrap();
+        let Ends {
+            nothing_left,
+            published,
+            not_valid,
+            left_out,
+            in_vain,
+        } = &ends;
+        found = [nothing_left, published, not_valid, left_out, in_vain].map(Cell::get);
+        if found.iter().all(|count| *count > 0) {
+            return;
+        }
+        runner = TestRunner::new_with_rng(config.clone(), runner.new_rng());
+    }
+    panic!("{found:?}");
 }
 
 fn one_run(
