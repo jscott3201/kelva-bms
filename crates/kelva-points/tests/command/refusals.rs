@@ -2,12 +2,12 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use bacnet_types::enums::PropertyIdentifier;
+use bacnet_types::enums::{ErrorClass, ErrorCode, PropertyIdentifier};
 use bacnet_types::primitives::PropertyValue;
 use kelva_bench_device::{Instead, Point as Simulated};
 use kelva_points::command::{
-    Answer, AskedEnd, Claim, ClaimState, CommandSettings, Level, LevelTable, Outcome, Sent,
-    WriteRequest,
+    Answer, AskedEnd, Claim, ClaimState, CommandSettings, Level, LevelTable, Outcome, RequestKey,
+    Sent, WriteRequest,
 };
 use kelva_points::point::{Accepts, Point, PointUnit, Scale, Unit};
 use kelva_points::sample::Value;
@@ -206,6 +206,7 @@ async fn what_the_device_cannot_take_is_refused_before_it_is_sent() {
         id: id(number),
         accepts: Accepts::Number {
             unit: Some(CELSIUS),
+            unit_is_stated: false,
             range: Some(10.0..=last),
         },
         ..setpoint()
@@ -251,7 +252,11 @@ async fn a_write_lands_only_on_a_device_that_names_the_unit_by_its_plain_code() 
         let unit = Some(PointUnit { unit, scale });
         let range = Some(10.0..=30.0);
         let point = Point {
-            accepts: Accepts::Number { unit, range },
+            accepts: Accepts::Number {
+                unit,
+                unit_is_stated: false,
+                range,
+            },
             ..setpoint()
         };
         let site = Site::new().await;
@@ -290,6 +295,122 @@ async fn a_write_lands_only_on_a_device_that_names_the_unit_by_its_plain_code() 
         assert_eq!(answer.outcome, Outcome::Applied, "{plain} at {name}");
         let held = vec![(8, PropertyValue::Real(21.0))];
         assert_eq!(site.slots(SETPOINT).await, held);
+        assert_eq!(site.sent(), (1, 0));
+    }
+}
+
+/// The setpoint in this unit, and a request for it.
+fn setpoint_in(unit: &str, unit_is_stated: bool) -> (Point, WriteRequest) {
+    let unit = Some(PointUnit {
+        unit: Unit::from_code(unit).unwrap(),
+        scale: Scale::Absolute,
+    });
+    let point = Point {
+        accepts: Accepts::Number {
+            unit,
+            unit_is_stated,
+            range: Some(10.0..=30.0),
+        },
+        ..setpoint()
+    };
+    (
+        point,
+        WriteRequest {
+            unit,
+            ..set("key", 21.0)
+        },
+    )
+}
+
+/// A person states in which unit the device gives a value. Nobody states what it would make of one that it is given, so a
+/// write needs the unit from the device itself (AIO-633).
+#[tokio::test(start_paused = true)]
+async fn a_stated_unit_is_good_for_no_write_until_the_device_names_the_unit_itself() {
+    let site = Site::new().await;
+    let (point, request) = setpoint_in("DEG_C", true);
+    let settings = CommandSettings {
+        allowed: vec![point],
+        ..settings(boot("first", false))
+    };
+    let node = site.start_node_on(settings, &[SETPOINT]).await.unwrap();
+    let write_while_it_says = async |key: &str, instead| {
+        let (object, units) = (SETPOINT.object(), PropertyIdentifier::UNITS);
+        site.device.answer_with(object, units, instead);
+        let request = WriteRequest {
+            key: RequestKey::new(key).unwrap(),
+            ..request.clone()
+        };
+        site.write(&node, request).await
+    };
+    let unit = |code| Instead::Value(PropertyValue::Enumerated(code));
+    let no_such_property = Instead::Error(ErrorClass::PROPERTY, ErrorCode::UNKNOWN_PROPERTY);
+    for (key, instead) in [
+        ("no-units", unit(95)),
+        ("no-such-property", no_such_property),
+        ("left-out", Instead::Nothing),
+        ("another-unit", unit(64)),
+    ] {
+        let answer = write_while_it_says(key, instead).await;
+        assert_eq!(refusal(&answer).0, "device_unit_differs", "{key}");
+        check_row(&site, &node, &answer).await;
+    }
+    // Nor does anything of them come later.
+    site.pass(MINUTE).await;
+    assert_eq!(node.commands.open_claims(), []);
+    assert_eq!(site.slots(SETPOINT).await, []);
+    assert_eq!(site.sent(), (0, 0));
+
+    let answer = write_while_it_says("its-unit", unit(62)).await;
+    assert_eq!(answer.outcome, Outcome::Applied);
+    let held = vec![(8, PropertyValue::Real(21.0))];
+    assert_eq!(site.slots(SETPOINT).await, held);
+    assert_eq!(site.sent(), (1, 0));
+}
+
+/// A number without a unit fits a device that says "no-units", so nothing behind this check would stop it.
+#[tokio::test(start_paused = true)]
+async fn a_write_without_a_unit_is_refused_at_a_point_whose_unit_is_stated() {
+    let site = Site::new().await;
+    let (point, request) = setpoint_in("DEG_C", true);
+    let settings = CommandSettings {
+        allowed: vec![point],
+        ..settings(boot("first", false))
+    };
+    let node = site.start_node_on(settings, &[SETPOINT]).await.unwrap();
+    let no_units = Instead::Value(PropertyValue::Enumerated(95));
+    let object = SETPOINT.object();
+    site.device
+        .answer_with(object, PropertyIdentifier::UNITS, no_units);
+    let request = WriteRequest {
+        unit: None,
+        ..request
+    };
+    let answer = site.write(&node, request).await;
+    assert_eq!(refusal(&answer).0, "wrong_unit");
+    check_row(&site, &node, &answer).await;
+    site.pass(MINUTE).await;
+    assert_eq!(node.commands.open_claims(), []);
+    assert_eq!(site.slots(SETPOINT).await, []);
+    assert_eq!(site.sent(), (0, 0));
+}
+
+/// There "no-units" is the unit, and the device has named it.
+#[tokio::test(start_paused = true)]
+async fn a_point_without_a_dimension_takes_a_write_on_a_device_that_says_no_units_stated_or_not() {
+    for is_stated in [false, true] {
+        let site = Site::new().await;
+        let (point, request) = setpoint_in("UNITLESS", is_stated);
+        let settings = CommandSettings {
+            allowed: vec![point],
+            ..settings(boot("first", false))
+        };
+        let node = site.start_node_on(settings, &[SETPOINT]).await.unwrap();
+        let no_units = Instead::Value(PropertyValue::Enumerated(95));
+        let object = SETPOINT.object();
+        site.device
+            .answer_with(object, PropertyIdentifier::UNITS, no_units);
+        let answer = site.write(&node, request).await;
+        assert_eq!(answer.outcome, Outcome::Applied, "{is_stated}");
         assert_eq!(site.sent(), (1, 0));
     }
 }

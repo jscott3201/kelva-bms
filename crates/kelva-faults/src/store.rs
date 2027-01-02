@@ -34,8 +34,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use kelva_base::journal::{self, NoEntry, NotAnEntry, NotAppended};
-use kelva_base::store::{self, SERVICE_LIMIT, ServiceWriter, Shape, Store};
-use rusqlite::Connection;
+use kelva_base::store::{self, Reader, SERVICE_LIMIT, ServiceWriter, Shape, Store};
 
 pub(crate) use self::newest::{Newest, ending, insertion};
 use crate::journal::bounded;
@@ -78,8 +77,8 @@ pub(crate) fn open_to_record(store: &Store) -> Result<ServiceWriter, StoreError>
 }
 
 /// Opens the file for a reader, which can change nothing.
-pub(crate) fn open_to_read(path: &Path) -> Result<Connection, StoreError> {
-    Ok(store::open_to_read(path, &SHAPES)?)
+pub(crate) fn open_to_read(path: &Path) -> Result<Reader, StoreError> {
+    Ok(store::open_to_read(path, "faults", &SHAPES)?)
 }
 
 /// Why something could not be stored or read.

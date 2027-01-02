@@ -83,6 +83,7 @@ impl Fan {
     pub fn take(&self, input: &str, on: bool, flags: Option<DeviceFlags>) {
         let observation = Observation {
             value: Ok(Value::Boolean(on)),
+            unit_stated: false,
             flags,
             via: Via::Poll,
             arrived: self.clock().now(),

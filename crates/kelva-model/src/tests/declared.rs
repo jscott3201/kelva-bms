@@ -15,6 +15,7 @@ const fn configured(name: &'static str, value: ValueType, change: ChangeClass) -
         value,
         presence: Presence::Optional,
         class: FieldClass::Configured(change),
+        counts_on_a_new_row: false,
     }
 }
 
@@ -54,6 +55,7 @@ pub(crate) const POINT: Record = Record {
             // It is in no revision, so no revision misses it.
             presence: Presence::Needed,
             class: FieldClass::Operated,
+            counts_on_a_new_row: false,
         },
     ],
 };

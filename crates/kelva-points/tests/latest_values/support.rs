@@ -23,6 +23,7 @@ pub const TEMPERATURE: Accepts = Accepts::Number {
         unit: Unit::DegreesCelsius,
         scale: Scale::Absolute,
     }),
+    unit_is_stated: false,
     range: None,
 };
 
@@ -51,6 +52,7 @@ pub fn point(number: u8, accepts: Accepts) -> Point {
 pub fn polled(value: Value, arrived: Moment) -> Observation {
     Observation {
         value: Ok(value),
+        unit_stated: false,
         flags: None,
         via: Via::Poll,
         arrived,

@@ -1,24 +1,55 @@
 //! What the plant is given: where it starts, and the commands and the water of each inner step.
 
 use crate::refusal::{OutOfRange, opening, temperature};
-use crate::{Params, ZONES, lagged};
+use crate::{ActuatorOverrides, Overrides, Params, ZONES, lagged};
 
 /// How far each damper and each valve is open, from 0 (closed) to 1 (fully open).
 ///
 /// The same 13 are the commands of a step ([`StepInput::commands`]) and the actual positions
-/// ([`crate::State::positions`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Openings {
+/// ([`crate::State::positions`]). With another type than a number it is that for each of them, such as their overrides
+/// ([`Overrides::actuators`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Openings<T = f64> {
     /// The outdoor air damper: the part of the mixed air that comes from outdoors.
-    pub outdoor_damper: f64,
+    pub outdoor_damper: T,
     /// The valve of the heating coil.
-    pub heating_valve: f64,
+    pub heating_valve: T,
     /// The valve of the cooling coil.
-    pub cooling_valve: f64,
+    pub cooling_valve: T,
     /// The damper of each box.
-    pub box_dampers: [f64; ZONES],
+    pub box_dampers: [T; ZONES],
     /// The reheat valve of each box.
-    pub reheat_valves: [f64; ZONES],
+    pub reheat_valves: [T; ZONES],
+}
+
+impl<T> Openings<T> {
+    /// What `of` makes of each actuator's number in `numbers` and of what it has here.
+    fn each(&self, numbers: &Openings, of: impl Fn(&T, f64) -> f64) -> Openings {
+        Openings {
+            outdoor_damper: of(&self.outdoor_damper, numbers.outdoor_damper),
+            heating_valve: of(&self.heating_valve, numbers.heating_valve),
+            cooling_valve: of(&self.cooling_valve, numbers.cooling_valve),
+            box_dampers: each_zone(|i| of(&self.box_dampers[i], numbers.box_dampers[i])),
+            reheat_valves: each_zone(|i| of(&self.reheat_valves[i], numbers.reheat_valves[i])),
+        }
+    }
+}
+
+impl Openings<ActuatorOverrides> {
+    /// The commands that are served, when `given` are those that were given.
+    pub(crate) fn served(&self, given: &Openings) -> Openings {
+        self.each(given, ActuatorOverrides::served)
+    }
+
+    /// Where the actuators are, without a floor, when their lags bring them to `lagged`.
+    pub(crate) fn underneath(&self, lagged: &Openings) -> Openings {
+        self.each(lagged, ActuatorOverrides::underneath)
+    }
+
+    /// Where the actuators are, when they are at `underneath` without a floor.
+    pub(crate) fn positions(&self, underneath: &Openings) -> Openings {
+        self.each(underneath, ActuatorOverrides::position)
+    }
 }
 
 impl Openings {
@@ -76,7 +107,14 @@ pub struct Water {
 }
 
 impl Water {
-    pub(crate) fn check(&self) -> Result<(), OutOfRange> {
+    /// Refuses water that the plant does not take, the hot one first. Every step makes this check of the water that it is
+    /// given, and of the water that the coils get with its overrides. So who has the water of many steps can ask it for
+    /// each of them before the first one runs.
+    ///
+    /// # Errors
+    ///
+    /// When a temperature is no number, below -273.15 °C or above 1,000 °C.
+    pub fn check(&self) -> Result<(), OutOfRange> {
         temperature("hot water", None, self.hot)?;
         temperature("chilled water", None, self.chilled)
     }
@@ -89,17 +127,39 @@ pub struct StepInput {
     pub fan: bool,
     /// Where the 13 actuators are commanded to.
     pub commands: Openings,
-    /// The water that the coils have.
+    /// The water that is given. The coils have it unless an override gives them another.
     pub water: Water,
+    /// The faults of this step. They go before the fields above, which are checked all the same, as if there were no
+    /// override: a wrong number under one still refuses the step ([`crate::Plant::advance_to`]).
+    pub overrides: Overrides,
 }
 
 impl StepInput {
-    /// What a step is given when nothing but the commands and the water is asked of it.
+    /// What a step is given when nothing but the commands and the water is asked of it: it has no override.
     pub fn new(fan: bool, commands: Openings, water: Water) -> Self {
         Self {
             fan,
             commands,
             water,
+            overrides: Overrides::default(),
+        }
+    }
+
+    /// The command of the fan as it is served: a held one when it is held.
+    pub(crate) fn served_fan(&self) -> bool {
+        self.overrides.fan.held.unwrap_or(self.fan)
+    }
+
+    /// The commands of the actuators as they are served: a held one where it is held.
+    pub(crate) fn served_commands(&self) -> Openings {
+        self.overrides.actuators.served(&self.commands)
+    }
+
+    /// The water that the coils have in the step.
+    pub(crate) fn water_of_the_coils(&self) -> Water {
+        Water {
+            hot: self.overrides.hot_water.of(self.water.hot),
+            chilled: self.overrides.chilled_water.of(self.water.chilled),
         }
     }
 }

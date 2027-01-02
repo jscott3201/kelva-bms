@@ -38,6 +38,7 @@ fn table(names: &[&str]) -> Intake {
 fn take(intake: &Intake, value: Result<Value, FieldText>) {
     let observation = Observation {
         value,
+        unit_stated: false,
         flags: None,
         via: Via::Poll,
         arrived: intake.0.clock.now(),

@@ -269,6 +269,7 @@ impl Table {
             name: FieldText::new("Supply air temperature"),
             accepts: Accepts::Number {
                 unit: Some(TEMPERATURE),
+                unit_is_stated: false,
                 range: Some(0.0..=100.0),
             },
             stale_after: Duration::from_secs(15),
@@ -308,6 +309,7 @@ impl Table {
     pub fn take_of(&self, point: PointId, x: f64, flags: Option<DeviceFlags>) {
         let observation = Observation {
             value: Ok(Value::Number(x)),
+            unit_stated: false,
             flags,
             via: Via::Poll,
             arrived: self.now(),

@@ -373,7 +373,7 @@ fn an_entry_is_found_by_its_kind_or_its_subject_without_a_walk_through_the_journ
     assert_eq!(newest_seen(&mut writer, "base.example"), Ok(None));
 
     let plan = |question: &str| {
-        let reader = read(&folder);
+        let reader = plain(&folder);
         let mut plan = reader
             .prepare(&format!("EXPLAIN QUERY PLAN {question}"))
             .unwrap();

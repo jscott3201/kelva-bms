@@ -19,6 +19,7 @@ mod look;
 mod measures;
 mod prepared;
 mod queue;
+mod reads;
 mod start;
 mod thread_orders;
 mod trips;
@@ -141,8 +142,14 @@ fn insert(connection: &Connection, words: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// A plain connection that only reads, for a test that looks at the tables itself.
+pub(crate) fn plain(folder: &Folder, shapes: &[Shape]) -> Connection {
+    let reader = open_to_read(&folder.file(), "base", shapes).unwrap();
+    reader.into_connection()
+}
+
 fn notes(folder: &Folder) -> Vec<String> {
-    let connection = open_to_read(&folder.file(), &[NOTES]).unwrap();
+    let connection = plain(folder, &[NOTES]);
     notes_of(&connection).unwrap()
 }
 
@@ -188,7 +195,7 @@ fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
 #[test]
 fn what_one_writer_stores_is_there_for_the_next() {
     let folder = Folder::new();
-    let missing = open_to_read(&folder.file(), &[NOTES]).map(drop);
+    let missing = open_to_read(&folder.file(), "base", &[NOTES]).map(drop);
     assert_eq!(missing, Err(StoreError::Gone));
     assert!(!folder.file().exists());
     for words in ["one", "two"] {
@@ -198,11 +205,14 @@ fn what_one_writer_stores_is_there_for_the_next() {
     assert_eq!(notes(&folder), ["one", "two"]);
     // A table that is added later is made beside the others, and a reader says that it is missing.
     let both = [NOTES, LETTERS];
-    let missing = open_to_read(&folder.file(), &both).map(drop);
+    let missing = open_to_read(&folder.file(), "base", &both).map(drop);
     assert_eq!(missing, Err(StoreError::NoTable));
     let store = Store::open(&folder.file()).unwrap();
     drop(store.writer(&both).unwrap());
-    assert_eq!(open_to_read(&folder.file(), &both).map(drop), Ok(()));
+    assert_eq!(
+        open_to_read(&folder.file(), "base", &both).map(drop),
+        Ok(())
+    );
     assert_eq!(notes(&folder), ["one", "two"]);
 }
 
@@ -254,7 +264,7 @@ fn every_connection_has_the_settings_that_keep_what_was_stored() {
     writer.read(|moment| assert_set(moment)).unwrap();
     // With this one the store moves the log into the database at the end.
     assert_set(&store.0.connection.lock().unwrap()).unwrap();
-    assert_guarded(&open_to_read(&folder.file(), &[NOTES]).unwrap());
+    assert_guarded(&plain(&folder, &[NOTES]));
 }
 
 /// Holds that a schema which somebody else has written can do no harm on `connection`, and neither can a statement to
@@ -316,7 +326,7 @@ fn a_database_of_another_program_is_refused_and_left_as_it_is() {
                 let before = folder.files();
                 let refused = Store::open(&folder.file()).map(drop);
                 assert_eq!(refused, Err(StoreError::OtherProgram), "{what}");
-                let refused = open_to_read(&folder.file(), &[NOTES]).map(drop);
+                let refused = open_to_read(&folder.file(), "base", &[NOTES]).map(drop);
                 assert_eq!(refused, Err(StoreError::OtherProgram), "{what}");
                 assert!(folder.files() == before, "the file changed: {what}");
             }
@@ -381,7 +391,7 @@ fn a_table_of_another_shape_is_refused_and_the_file_is_left_as_it_is() {
         let expected = Err(StoreError::OtherShape("base_note"));
         assert_eq!(store.check(&shapes), expected, "{what}");
         assert_eq!(store.writer(&shapes).map(drop), expected, "{what}");
-        let refused = open_to_read(&folder.file(), &shapes).map(drop);
+        let refused = open_to_read(&folder.file(), "base", &shapes).map(drop);
         assert_eq!(refused, expected, "{what}");
         drop(store);
         assert!(folder.files() == before, "the file changed: {what}");
@@ -397,7 +407,7 @@ fn a_check_of_the_tables_misses_none_and_makes_none() {
     assert!(folder.files() == before);
     drop(store.writer(&[NOTES]).unwrap());
     assert_eq!(store.check(&[LETTERS, NOTES]), Ok(()));
-    let missing = open_to_read(&folder.file(), &[LETTERS]).map(drop);
+    let missing = open_to_read(&folder.file(), "base", &[LETTERS]).map(drop);
     assert_eq!(missing, Err(StoreError::NoTable));
 }
 
@@ -428,7 +438,7 @@ fn a_store_with_a_table_that_no_crate_has_any_more_is_refused_by_its_name_and_le
 fn a_statement_that_fails_on_a_table_that_was_altered_since_names_the_table() {
     let folder = Folder::new();
     let (_store, mut writer) = open(&folder);
-    let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+    let reader = plain(&folder, &[NOTES]);
     let words = "SELECT words FROM base_note";
     let why = |connection: &Connection| {
         // SQLite finds out only when the statement runs.
@@ -471,7 +481,7 @@ fn a_statement_that_fails_on_a_table_that_was_altered_since_names_the_table() {
 fn only_an_error_of_a_statement_or_a_row_is_put_down_to_an_altered_table() {
     let folder = Folder::new();
     let (_store, _writer) = open(&folder);
-    let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+    let reader = plain(&folder, &[NOTES]);
     let error = |code| rusqlite::Error::SqliteFailure(ffi::Error::new(code), None);
     let own = |code| StoreError::from(error(code));
     let of_the_statement = [
@@ -630,7 +640,7 @@ fn a_file_that_is_no_database_is_an_error_and_stays_as_it_is() {
     fs::write(folder.file(), &text).unwrap();
     for refused in [
         Store::open(&folder.file()).map(drop),
-        open_to_read(&folder.file(), &[NOTES]).map(drop),
+        open_to_read(&folder.file(), "base", &[NOTES]).map(drop),
         Store::open(&folder.0).map(drop),
         Store::open(&folder.0.join("missing/node.db")).map(drop),
     ] {
@@ -667,7 +677,7 @@ fn a_reader_changes_nothing_also_when_it_is_the_last_to_close() {
     drop((store, writer));
     for folder in [folder, left] {
         let before = folder.files();
-        let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+        let reader = plain(&folder, &[NOTES]);
         assert_eq!(notes_of(&reader).unwrap(), ["one"]);
         for refused in ["INSERT INTO base_note VALUES (7, 'no')", "VACUUM"] {
             let refused = reader.execute(refused, []).unwrap_err();
@@ -685,7 +695,7 @@ fn a_reader_refuses_a_file_without_a_write_ahead_log_and_the_store_gives_it_one(
     let copy = format!("PRAGMA application_id = {APPLICATION_ID}; {TABLE}; {INDEX}");
     drop(other(&folder, &copy));
     let before = folder.files();
-    let refused = open_to_read(&folder.file(), &[NOTES]).map(drop);
+    let refused = open_to_read(&folder.file(), "base", &[NOTES]).map(drop);
     assert_eq!(refused, Err(StoreError::Setting("journal_mode")));
     assert!(folder.files() == before);
     let (_store, mut writer) = open(&folder);

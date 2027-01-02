@@ -28,7 +28,8 @@ use std::path::Path;
 
 pub use kelva_base::journal::PageEnd;
 use kelva_base::journal::{self, Body, PageOfKind, StoredEntry};
-use rusqlite::{Connection, Transaction};
+use kelva_base::store::Reader;
+use rusqlite::Transaction;
 
 use crate::event::StoredEvent;
 use crate::journal::{RuleAnswered, read};
@@ -45,7 +46,7 @@ const KIND: &str = RuleAnswered::KIND.name();
 ///
 /// One thread at a time can use it. Open one for each that reads.
 #[derive(Debug)]
-pub struct EventReader(Connection);
+pub struct EventReader(Reader);
 
 /// Some events that follow one another, oldest first.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,7 +79,7 @@ impl EventReader {
     }
 
     #[cfg(test)]
-    pub(crate) const fn connection_mut(&mut self) -> &mut Connection {
+    pub(crate) const fn reader_mut(&mut self) -> &mut Reader {
         &mut self.0
     }
 
@@ -93,12 +94,12 @@ impl EventReader {
     /// [`StoreError::Unreadable`] with its number: ask for those after it to go on without it.
     pub fn after(&self, sequence: u64, limit: NonZeroUsize) -> Result<Page, StoreError> {
         // Everything is of one moment.
-        let moment = self.0.unchecked_transaction()?;
+        let page = |moment: &Transaction<'_>| journal::page_of_kind(moment, KIND, sequence, limit);
         let PageOfKind {
             entries,
             newest,
             mut end,
-        } = journal::page_of_kind(&moment, KIND, sequence, limit)?;
+        } = self.0.read(page)?;
         let mut events = Vec::with_capacity(entries.len());
         for entry in &entries {
             match event(entry) {
@@ -123,9 +124,10 @@ impl EventReader {
     ///
     /// [`StoreError`].
     pub fn newest(&self) -> Result<u64, StoreError> {
-        let moment = self.0.unchecked_transaction()?;
         // Nothing comes after it, and the page says all the same which one is the newest.
-        Ok(journal::page_of_kind(&moment, KIND, u64::MAX, NonZeroUsize::MIN)?.newest)
+        let (last, one) = (u64::MAX, NonZeroUsize::MIN);
+        let page = |moment: &Transaction<'_>| journal::page_of_kind(moment, KIND, last, one);
+        Ok(self.0.read(page)?.newest)
     }
 
     /// The last event with a number that is not above `sequence`. `None` when there is none, so whoever goes back from event
@@ -136,8 +138,8 @@ impl EventReader {
     /// [`StoreError`]. When that event cannot be read this is [`StoreError::Unreadable`] with its number: ask from the number
     /// before it to go on without it.
     pub fn up_to(&self, sequence: u64) -> Result<Option<StoredEvent>, StoreError> {
-        let moment = self.0.unchecked_transaction()?;
-        let entry = journal::last_of_kind(&moment, KIND, sequence)?;
+        let last = |moment: &Transaction<'_>| journal::last_of_kind(moment, KIND, sequence);
+        let entry = self.0.read(last)?;
         entry.as_ref().map(event).transpose()
     }
 
@@ -152,9 +154,10 @@ impl EventReader {
     /// [`StoreError`], and nothing of the list. It is [`StoreError::Unreadable`] when one of the events is damaged, missing or
     /// another one than the file says that it is.
     pub fn latest(&self) -> Result<Vec<StoredEvent>, StoreError> {
-        let moment = self.0.unchecked_transaction()?;
-        let rows = Newest::all(&moment)?.into_iter();
-        rows.map(|row| latest(&moment, row)).collect()
+        self.0.read(|moment| {
+            let rows = Newest::all(moment)?.into_iter();
+            rows.map(|row| latest(moment, row)).collect()
+        })
     }
 }
 
