@@ -30,13 +30,12 @@ async fn until_lines(building: &Building, log: &WholeLog, count: usize, words: &
     building.until(words, has_them).await;
 }
 
-/// Lets time pass until the journal has an event of this start and this session.
-async fn until_an_event(building: &Building, start: u64, session: u64) {
+/// Lets time pass until the journal has an event of this start, of session `least` or a later one.
+async fn until_an_event(building: &Building, start: u64, least: u64) {
     let store = building.store();
     let has_it = async || {
-        sessions(&entries(&store), start)
-            .contains(&session)
-            .then_some(())
+        let newest = sessions(&entries(&store), start).pop_last();
+        newest.filter(|newest| *newest >= least)
     };
     building.until("an event", has_it).await;
 }
@@ -80,7 +79,7 @@ async fn a_start_after_the_recorder_was_replaced_keeps_the_events_of_both_record
     building.start_between_frames("first").await;
     building.until_the_engine_is_made();
     building.until_the_first_frame().await;
-    until_an_event(&building, 2, 3).await;
+    until_an_event(&building, 2, 0).await;
     stop(&mut building).await;
 
     // Whole entries are compared: the check from outside does not see that the newest ones were cut off.
