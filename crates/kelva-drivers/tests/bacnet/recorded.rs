@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use bacnet_encoding::apdu::{Apdu, decode_apdu};
+use bacnet_encoding::npdu::decode_npdu;
 use bacnet_types::enums::{ConfirmedServiceChoice, UnconfirmedServiceChoice};
 use kelva_drivers::bacnet::Limits;
 use kelva_drivers::contract::{
@@ -208,6 +210,62 @@ async fn an_answer_in_segments_is_one_record_with_what_went_over_the_wire() {
     let ended = request.ended.monotonic();
     let took = ended.checked_duration_since(request.began.monotonic());
     assert!(took.unwrap() >= round_trip, "{took:?}");
+}
+
+/// What each request holds is compared with its frame, in the order in which they went out.
+#[tokio::test(start_paused = true)]
+async fn a_record_has_the_number_and_the_size_of_its_own_request_and_a_size_only_of_an_answer() {
+    let limits = Limits {
+        poll_interval: 600 * SECOND,
+        longest_probe_wait: 600 * SECOND,
+        ..Limits::default()
+    };
+    let (bench, device, _updates) = collecting_with(limits).await;
+    let order = bench.write.apply(write(&bench, 21.0));
+    finished(&bench, order).await.unwrap();
+    device.refuse_multiple();
+    finished(&bench, bench.reading(&[1, 3])).await.unwrap();
+    device.stop_answering();
+    let read = finished(&bench, bench.reading(&[1])).await;
+    assert_eq!(read, Err(CallError::NoAnswer));
+
+    let frames = bench.link.sent_by_node().into_iter();
+    let of_a_frame = |frame| match decode_apdu(decode_npdu(frame).unwrap().payload).unwrap() {
+        Apdu::ConfirmedRequest(one) => (u32::from(one.invoke_id), one.service_request.len()),
+        other => panic!("{other:?}"),
+    };
+    let sent: Vec<_> = frames.map(of_a_frame).collect();
+    let requests: Vec<_> = bench.requests().into_iter().map(|(_, one)| one).collect();
+    let wires = requests.iter().map(|one| one.wire);
+    let told = wires.map(|wire| {
+        let octets = wire.request_octets.unwrap();
+        (wire.transaction.unwrap(), octets as usize)
+    });
+    assert_eq!(told.collect::<Vec<_>>(), sent);
+
+    let (mut refused, mut unanswered, mut read) = (0, 0, 0);
+    let write = Some(of(ConfirmedServiceChoice::WRITE_PROPERTY));
+    for one in &requests {
+        let wire = one.wire;
+        match one.outcome {
+            Outcome::Refused(_) => refused += 1,
+            Outcome::NoAnswer => unanswered += 1,
+            // The answer to a write holds nothing.
+            Outcome::Answered if wire.service == write => {
+                assert_eq!(wire.answer_octets, Some(0));
+                continue;
+            }
+            // The answer to a read repeats the question and adds the value.
+            Outcome::Answered => {
+                assert!(wire.answer_octets > wire.request_octets, "{one:?}");
+                read += 1;
+                continue;
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(wire.answer_octets, None, "{one:?}");
+    }
+    assert!(refused > 0 && unanswered == 1 && read > 3);
 }
 
 /// What came of a run with a queue of some size.

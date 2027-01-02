@@ -92,8 +92,10 @@ pub struct Exchange {
     /// What it was for. A request has the operation of its call. One that no call made has none, and its
     /// [`Origin`] says what it was for.
     pub operation: Option<Operation>,
-    /// When it began, before any wait for the request limits. When a call has several requests under way at once,
-    /// that of a request can be too early, but never before its call: their waits are not told apart.
+    /// When it began, before any wait for the request limits.
+    ///
+    /// The waits of several requests that one call has under way at once could not be told apart: the first that
+    /// ends would begin too early, though never before its call, and the others too late. No call does that today.
     pub began: Moment,
     /// When it ended: the answer arrived, or nobody waited for one any more.
     pub ended: Moment,
@@ -121,8 +123,9 @@ pub enum Covers {
         call: CallId,
         /// How many requests were sent. 0 when the call failed before it sent any. The log can hold another
         /// number of records for them: the oldest go first, one that found no room was
-        /// [dropped](super::NetworkHealth::unrecorded), and the question for the number of the node's own network has
-        /// a record and does not count here.
+        /// [dropped](super::NetworkHealth::unrecorded). The question for the number of the node's own network
+        /// and a question to a whole network that the link refused have a record and do not count here. One that
+        /// was given up while the link still sent it counts and has none.
         requests: u32,
         /// How long they waited for the request limits, all together.
         waited: Duration,
@@ -205,7 +208,8 @@ pub enum Outcome {
     LinkFailed,
     /// It went out, and no answer is waited for.
     Sent,
-    /// It never left the node.
+    /// It never left the node. Of a write that is certain. A read that the link refused is called so too, and
+    /// nobody knows whether the link had sent it all the same.
     NotSent,
     /// The driver sent nothing of what was to change the device: what it read before spoke against it, or
     /// something that happened meanwhile.
@@ -229,7 +233,8 @@ pub struct Wire {
     pub transaction: Option<u32>,
     /// The size of the request in octets. BACnet counts the data of the service only, without any header.
     pub request_octets: Option<u32>,
-    /// The size of the answer in octets, counted in the same way. `None` when there was none.
+    /// The size of the answer in octets, counted in the same way. `None` when there was none, and
+    /// when the device refused: that is an answer too, and its size is not known.
     pub answer_octets: Option<u32>,
     /// From the moment the request was ready to go to its end: the arrival of its answer, or when nobody waited any more.
     pub round_trip: Option<Duration>,
@@ -336,7 +341,7 @@ impl ExchangeLog {
     }
 
     /// Puts the record of a request into the queue, or drops it and counts it when there is no place. This takes
-    /// no lock and waits for nobody.
+    /// no lock and never waits for a place.
     pub(crate) fn queue(&self, ended: Ended) {
         if self.queue.try_send(ended).is_err() {
             self.dropped.fetch_add(1, Ordering::Relaxed);

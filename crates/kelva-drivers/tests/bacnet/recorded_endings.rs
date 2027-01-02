@@ -237,3 +237,22 @@ async fn a_request_began_before_it_waited_for_the_limits() {
     assert!(took.unwrap() > SECOND / 2, "{took:?}");
     assert!(request.wire.round_trip.unwrap() < SECOND / 10);
 }
+
+/// The stack makes the record of a question to the whole network when the link has said what it did with it.
+#[tokio::test(start_paused = true)]
+async fn a_question_that_the_link_refused_has_a_record_and_one_given_up_in_the_send_only_counts() {
+    for (is_refused, count, outcomes) in [(true, 0, vec![Outcome::NotSent]), (false, 1, vec![])] {
+        let (bench, _device, _updates) = collecting().await;
+        if is_refused {
+            bench.link.cut_off_node();
+        } else {
+            bench.stuck.store(true, Ordering::Relaxed);
+        }
+        let read = Arc::clone(&bench.read);
+        let scope = ScanScope::BacnetInstances(7..=7);
+        let scan = async move { read.scan(scope, Cause::Collection).await };
+        assert!(finished(&bench, Box::pin(scan)).await.is_err());
+        let scan = bench.only(Operation::Scan);
+        assert_eq!((scan.told(), scan.outcomes()), (count, outcomes));
+    }
+}

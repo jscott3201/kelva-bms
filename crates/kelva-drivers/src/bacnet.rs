@@ -158,7 +158,7 @@
 //! health, or for a second at the most. One that finds the queue full is dropped and counted in
 //! [`NetworkHealth::unrecorded`]. Some frames of the stack's own tasks have no record at all: queries about
 //! routers and routes, and the question for the network's number outside of a scan. They are rare, and no
-//! point waits for them.
+//! point waits for them. Nor has the question of a scan that is given up while the link still sends it.
 //!
 //! [`Covers::Call`]: crate::contract::Covers::Call
 //! [`Covers::Request`]: crate::contract::Covers::Request

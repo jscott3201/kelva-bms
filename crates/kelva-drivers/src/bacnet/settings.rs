@@ -363,6 +363,14 @@ mod tests {
         }
     }
 
+    /// The user guide names how many records there are.
+    #[test]
+    fn the_exchange_log_keeps_20_000_records_and_has_room_for_1_024_that_wait() {
+        let limits = Limits::default();
+        let found = (limits.exchanges_kept, limits.exchanges_waiting);
+        assert_eq!(found, (20_000, 1_024));
+    }
+
     #[test]
     fn a_limit_out_of_its_range_is_refused_by_name() {
         type Change = fn(&mut Limits);

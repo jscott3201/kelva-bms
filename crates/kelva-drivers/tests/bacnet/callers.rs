@@ -277,7 +277,7 @@ async fn a_call_that_is_kept_ends_with_the_driver_and_sends_nothing_after_it() {
         let abandoned = records
             .iter()
             .filter(|one| one.outcome == Outcome::Abandoned);
-        let mut abandoned: Vec<_> = abandoned.filter_map(|one| one.operation).collect();
+        let mut abandoned: Vec<_> = abandoned.map(|one| one.operation.unwrap()).collect();
         abandoned.retain(|one| *one != Operation::Poll);
         abandoned.sort_by_key(|one| *one == Operation::Scan);
         assert_eq!(abandoned, [Operation::Inventory, Operation::Scan]);

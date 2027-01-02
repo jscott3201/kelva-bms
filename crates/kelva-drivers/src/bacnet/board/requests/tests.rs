@@ -2,8 +2,8 @@
 
 use std::time::UNIX_EPOCH;
 
-use bacnet_ops::PropertyRef;
 use bacnet_ops::limits::{RequestLimits, charged};
+use bacnet_ops::{Device, PropertyRef};
 use bacnet_types::enums::{AbortReason, ErrorClass, ErrorCode, PropertyIdentifier, RejectReason};
 use kelva_base::clock::SimulatedClock;
 use kelva_bench_device::{DeviceOptions, Flaw, InMemoryLink, Point, SimulatedDevice};
@@ -78,25 +78,94 @@ fn every_ending_of_the_stack_has_its_word_in_the_log() {
         (failed(FailureCause::Link), Outcome::LinkFailed),
         (failed(FailureCause::Other), Outcome::Other),
     ] {
-        for may_be_out in [false, true] {
-            assert_eq!(outcome_of(ended, true, may_be_out), expected, "{ended:?}");
+        for is_handed in [false, true] {
+            for service in [READ_PROPERTY, WRITE_PROPERTY] {
+                let word = outcome_of(ended, service, Some(0), is_handed);
+                assert_eq!(word, expected, "{ended:?} {service:?}");
+            }
         }
     }
-    // Only the gate knows whether the link had the frame of a write. With a transaction number a request that was given
-    // up may be out too.
-    for (ended, has_transaction, may_be_out, expected) in [
-        (stack::Outcome::NotSent, true, false, Outcome::NotSent),
-        (stack::Outcome::NotSent, false, false, Outcome::NotSent),
-        (stack::Outcome::NotSent, true, true, Outcome::LinkFailed),
-        (stack::Outcome::NotSent, false, true, Outcome::LinkFailed),
-        (stack::Outcome::Cancelled, false, false, Outcome::NotSent),
-        (stack::Outcome::Cancelled, false, true, Outcome::LinkFailed),
-        (stack::Outcome::Cancelled, true, false, Outcome::Abandoned),
-        (stack::Outcome::Cancelled, true, true, Outcome::Abandoned),
+    // Only the gate knows whether the link had the frame of a write, and it says nothing of a read. With a transaction
+    // number a request that was given up may be out too. The number 0 is one.
+    let (not_sent, cancelled) = (stack::Outcome::NotSent, stack::Outcome::Cancelled);
+    for (ended, transaction, is_handed, a_write, a_read) in [
+        (not_sent, Some(0), false, Outcome::NotSent, Outcome::NotSent),
+        (not_sent, None, false, Outcome::NotSent, Outcome::NotSent),
+        (
+            not_sent,
+            Some(0),
+            true,
+            Outcome::LinkFailed,
+            Outcome::NotSent,
+        ),
+        (not_sent, None, true, Outcome::LinkFailed, Outcome::NotSent),
+        (cancelled, None, false, Outcome::NotSent, Outcome::NotSent),
+        (cancelled, None, true, Outcome::LinkFailed, Outcome::NotSent),
+        (
+            cancelled,
+            Some(0),
+            false,
+            Outcome::Abandoned,
+            Outcome::Abandoned,
+        ),
+        (
+            cancelled,
+            Some(0),
+            true,
+            Outcome::Abandoned,
+            Outcome::Abandoned,
+        ),
     ] {
-        let word = outcome_of(ended, has_transaction, may_be_out);
-        assert_eq!(word, expected, "{ended:?} {has_transaction} {may_be_out}");
+        let of = |service| outcome_of(ended, service, transaction, is_handed);
+        let words = (of(WRITE_PROPERTY), of(READ_PROPERTY));
+        assert_eq!(
+            words,
+            (a_write, a_read),
+            "{ended:?} {transaction:?} {is_handed}"
+        );
     }
+}
+
+#[test]
+fn a_request_took_its_round_trip_and_both_of_its_waits() {
+    let (one, two, four) = (Some(SECOND), Some(2 * SECOND), 4 * SECOND);
+    for (waited, round_trip, limits_waited, took) in [
+        (four, one, two, 7 * SECOND),
+        (four, None, None, four),
+        (Duration::ZERO, one, None, SECOND),
+        (Duration::ZERO, None, two, 2 * SECOND),
+        (Duration::MAX, one, two, Duration::MAX),
+    ] {
+        assert_eq!(took_by(waited, round_trip, limits_waited), took);
+    }
+}
+
+#[test]
+fn a_station_is_the_device_only_with_its_address_on_its_network() {
+    let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
+    let here = InMemoryLink::DEVICE_MAC;
+    let mut neighbour = here;
+    neighbour[5] ^= 1;
+    let device = Some(board.settings.device);
+    for (network, mac, expected) in [
+        (0, here, device),
+        (0, neighbour, None),
+        (7, here, None),
+        (7, neighbour, None),
+    ] {
+        let destination = stack::Destination::Station {
+            network,
+            mac: mac.as_slice().into(),
+            router: None,
+        };
+        assert_eq!(
+            board.requests.device_at(&destination),
+            expected,
+            "{destination:?}"
+        );
+    }
+    let everybody = stack::Destination::LocalBroadcast;
+    assert_eq!(board.requests.device_at(&everybody), None);
 }
 
 #[test]
@@ -246,6 +315,22 @@ fn a_full_queue_changes_neither_the_signs_of_a_hub_nor_the_records_and_costs_of_
     assert_eq!(calls, [true, false, false, true]);
 }
 
+#[test]
+fn whoever_reads_the_health_makes_room_in_the_queue() {
+    let limits = Limits {
+        exchanges_waiting: 2,
+        ..Limits::default()
+    };
+    let board = board_with(&SimulatedClock::starting_at(UNIX_EPOCH), limits);
+    for _ in 0..3 {
+        for _ in 0..2 {
+            board.requests.heard(heard(&board, None, Outcome::Answered));
+        }
+        assert_eq!(board.health().unrecorded, 0);
+    }
+    assert_eq!(records(&board).len(), 6);
+}
+
 /// The task of the network goes on without the lock of the board, and the copy of the health has the count.
 #[tokio::test(start_paused = true)]
 async fn the_task_of_the_network_empties_the_queue_once_a_second_whoever_has_the_board() {
@@ -323,6 +408,34 @@ impl HubOnALink {
         let _ = timeout(longest, charged(Arc::clone(&self.hub), asked)).await;
         records(&self.board).split_off(before)
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_signs_tell_a_read_of_one_property_and_leave_out_another_station() {
+    let bench = HubOnALink::new().await;
+    let air = Point::SupplyAirTemperature.object();
+    let value = PropertyRef::new(air, PropertyIdentifier::PRESENT_VALUE);
+    let on_the_hub = async |device: &Device<_>| {
+        let asked = charged(Arc::clone(&bench.hub), device.read(value));
+        timeout(60 * SECOND, asked).await.unwrap().is_ok()
+    };
+    assert!(on_the_hub(&bench.connection.device).await);
+    assert!(bench.signs.last().unwrap().reads_one);
+    assert_eq!(bench.ask(5 * SECOND).await[0].outcome, Outcome::Answered);
+    assert!(!bench.signs.last().unwrap().reads_one);
+
+    // Nobody is at the other station.
+    let (before, mut neighbour) = (bench.signs.last(), InMemoryLink::DEVICE_MAC);
+    neighbour[5] ^= 1;
+    let client = &bench.connection.client;
+    client.low_level().add_device(77, &neighbour).await.unwrap();
+    let neighbour = DeviceAddress::local(&neighbour).unwrap();
+    let neighbour = client.device(neighbour).await.unwrap();
+    assert!(!on_the_hub(&neighbour).await);
+    let record = records(&bench.board).pop().unwrap();
+    assert_eq!((record.outcome, record.device), (Outcome::NoAnswer, None));
+    assert_eq!(bench.signs.last(), before);
+    assert_eq!(bench.signs.unanswered(), Unanswered::default());
 }
 
 #[tokio::test(start_paused = true)]

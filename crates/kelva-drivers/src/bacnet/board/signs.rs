@@ -3,6 +3,9 @@
 //! The hub of the stack sends its requests by itself and does not tell the driver how each of them ended. The sink
 //! of the [records](super::requests) notes it here, beside the queue of the log, so that a full queue drops nothing
 //! of it. All times are the stack's own, because they are held against the time that the hub gives a sample.
+//!
+//! A renewal of a subscription is not among them. The stack makes it in a task of its own, for no account, so nobody can
+//! tell here which hub it was for.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -81,8 +84,8 @@ struct Noted {
 }
 
 impl Signs {
-    /// Notes a request that ended at `at`. The caller is the task of the request, and one at a time goes to a device, so
-    /// they come in the order of time.
+    /// Notes a request that ended at `at`. The caller is the task of the request. They come in the order of time as long
+    /// as one request at a time goes to a device, and everything here relies on that.
     pub(super) fn note(&self, at: Instant, outcome: Outcome, reads_one: bool) {
         let Some(word) = Word::of(outcome) else {
             return;
