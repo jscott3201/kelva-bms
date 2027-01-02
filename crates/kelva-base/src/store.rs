@@ -46,6 +46,7 @@ mod checkpoint;
 #[cfg(feature = "fault-injection")]
 pub mod faults;
 mod files;
+pub mod follow;
 mod guard;
 mod holding;
 mod locks;
