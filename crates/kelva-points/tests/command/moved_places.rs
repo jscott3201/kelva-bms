@@ -169,14 +169,18 @@ async fn what_the_driver_reports_counts_also_when_the_place_changes_while_the_or
 }
 
 /// The look for losses of the order comes after it has its place. What the order writes at the first device is where its
-/// claim is, unless the other device has the name by then.
+/// claim is. When the other device has the point and the name by then, the claim is there for the node, and nothing but
+/// the place of the order tells that its slot was not read.
 #[tokio::test(start_paused = true)]
 async fn a_claim_is_in_doubt_at_the_next_look_when_its_order_went_to_a_place_that_the_slot_had_left()
  {
     type Change = fn(&mut State);
     let moves: Change = |state| _ = state.moved.insert(1, (1, 2));
-    let swaps: Change = |state| state.are_swapped = true;
-    for (change, on) in [(moves, 1), (swaps, 2)] {
+    let moves_with_the_name: Change = |state| {
+        state.moved.insert(1, (1, 2));
+        state.are_swapped = true;
+    };
+    for (change, on) in [(moves, 1), (moves_with_the_name, 2)] {
         let (building, commands, _) = with_one_point(false).await;
         building.devices.then(Call::AsSent, change);
         building.devices.then(Call::Apply, |state| state.lose(1, 1));
