@@ -99,6 +99,9 @@ impl SimulatedDevice {
     /// Starts the device on `link` at `address`, beside the devices at other addresses. It takes the place
     /// of the device there, if any, as [`Self::start_on`] does at the first place.
     ///
+    /// Do not give the node's own address, 127.0.0.1 and port 47808: a device there gets the frames for the node
+    /// too.
+    ///
     /// # Errors
     ///
     /// [`DeviceError::Bacnet`] when the stack refuses `options`.

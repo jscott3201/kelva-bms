@@ -109,8 +109,8 @@ pub struct CommandPath {
     in_flight: Duration,
     /// The calls that the driver makes for an order.
     calls: Calls,
-    /// How often the driver had lost each device when every slot on it last heard of that. A device that no
-    /// point was on yet is not in here.
+    /// How often the driver had lost each device that a slot was on at the last look for losses. Every slot on it
+    /// has heard of these.
     losses: BTreeMap<DeviceId, u64>,
     orders: mpsc::Receiver<Order>,
     releases: mpsc::Receiver<Release>,
@@ -151,7 +151,10 @@ struct Spot {
     due: Option<MonotonicTime>,
     /// How long to wait after the next try that fails.
     wait: Duration,
-    /// Whether the slots were not read since the start or since the device was lost.
+    /// Where its slots were at the last look for losses, if the driver knew that.
+    place: Option<WritePlace>,
+    /// Whether the slots were not read at `place` since the start, since the device was lost, or since they came
+    /// to `place`.
     is_unread: bool,
     /// How its device could be reached when that was last looked at.
     reach: Reach,
@@ -177,6 +180,7 @@ impl Spot {
             held,
             due: Some(now),
             wait: FIRST_WAIT,
+            place: None,
             is_unread: true,
             reach: Reach::Nothing,
         }
@@ -309,7 +313,11 @@ impl CommandPath {
             first: None,
             turns: [Turn::First, Turn::End, Turn::Read],
         };
-        path.losses = path.losses_at(&path.places());
+        let places = path.places();
+        path.losses = path.losses_at(&places);
+        for (spot, (_, place)) in path.spots.values_mut().zip(places) {
+            spot.place = place;
+        }
         Ok((path, commands))
     }
 
@@ -500,7 +508,9 @@ impl CommandPath {
     /// The slots of a point without a claim are to be read again as well, because something may be left there. A
     /// slot is read, or released, as soon as its device is back.
     ///
-    /// Nothing of it touches another device. The first count of a device is no loss.
+    /// The same goes for a point whose slots are at another place than the last time, or at one again. So nothing
+    /// has to be known of the losses that its device had before, and the count of a device without a slot is not
+    /// kept. Nothing of it touches another device.
     async fn notice_losses(&mut self, now: Moment) {
         let places = self.places();
         // Before any slot hears of it: what is lost from here on is for the next time.
@@ -513,12 +523,16 @@ impl CommandPath {
         let mut changed = Vec::new();
         for (point, place) in places {
             let reach = self.reach_at(point, place.as_ref());
-            let is_lost = place.is_some_and(|place| lost.contains(&place.device));
+            let is_lost = place
+                .as_ref()
+                .is_some_and(|place| lost.contains(&place.device));
             let Some(spot) = self.spots.get_mut(&point) else {
                 continue;
             };
+            let has_moved = place.is_some() && place != spot.place;
+            spot.place = place;
             let was = std::mem::replace(&mut spot.reach, reach);
-            if is_lost || reach != was {
+            if is_lost || has_moved || reach != was {
                 spot.is_unread = true;
                 spot.hurry(now.monotonic());
             }
@@ -530,7 +544,7 @@ impl CommandPath {
             }
         }
         // Every slot on these devices has heard of it.
-        self.losses.extend(losses);
+        self.losses = losses;
         self.record(changed).await;
     }
 
@@ -629,7 +643,8 @@ impl CommandPath {
 
     /// Reads the slots of `point`, and takes what that means for its claim.
     async fn look(&mut self, point: PointId) {
-        let levels = match self.place(point) {
+        let place = self.place(point);
+        let levels = match place.clone() {
             Ok(place) => self.answer(self.device.inspect(place)).await,
             Err(error) => Err(error),
         };
@@ -646,7 +661,8 @@ impl CommandPath {
             }
             (None, Err(_)) => ((None, Vec::new()), None),
         };
-        self.take(point, step, levels.as_ref(), now).await;
+        let read_at = place.ok().filter(|_| levels.is_some());
+        self.take(point, step, read_at, levels.as_ref(), now).await;
     }
 
     /// Tries to release the slot of the claim on `point`, whose end is decided.
@@ -678,7 +694,7 @@ impl CommandPath {
         }
         let order = ReleaseOrder {
             claim: claim.id,
-            place,
+            place: place.clone(),
             level: claim.hold.as_ref().map(|hold| hold.slot),
             ours: held.ours(),
         };
@@ -697,7 +713,8 @@ impl CommandPath {
         };
         let levels = levels.cloned();
         let step = held.released(result, was, self.in_flight, now);
-        self.take(point, step, levels.as_ref(), now).await;
+        let read_at = levels.is_some().then_some(place);
+        self.take(point, step, read_at, levels.as_ref(), now).await;
     }
 
     /// Waits for what the driver says to an order, or to a look. It shows that the path is alive for as long as each call
@@ -717,8 +734,16 @@ impl CommandPath {
         self.ledger.view().shown(claim.id).unwrap_or(claim)
     }
 
-    /// Takes over what became of the claim on `point`, and records it. `levels` is what was read last.
-    async fn take(&mut self, point: PointId, step: Step, levels: Option<&Levels>, now: Moment) {
+    /// Takes over what became of the claim on `point`, and records it. `levels` is what was read last. `read_at` is
+    /// where the driver has read the slots for this, if it did, also when its read after a write got lost.
+    async fn take(
+        &mut self,
+        point: PointId,
+        step: Step,
+        read_at: Option<WritePlace>,
+        levels: Option<&Levels>,
+        now: Moment,
+    ) {
         let (held, changed) = step;
         let orphans = levels.map(|levels| self.orphans(point, levels, held.as_ref(), now));
         // A write that nobody saw may still be on its way, for longer than the driver says, also when its claim
@@ -727,7 +752,8 @@ impl CommandPath {
             .iter()
             .any(|claim| !claim.is_open() && matches!(claim.outcome, Outcome::Failed(_)));
         if let Some(spot) = self.spots.get_mut(&point) {
-            spot.is_unread &= levels.is_none();
+            let is_elsewhere = read_at.is_some() && read_at != spot.place;
+            spot.is_unread = is_elsewhere || (spot.is_unread && read_at.is_none());
             let is_settled = held.as_ref().is_none_or(Held::is_in_force);
             let has_orphans = orphans.as_ref().is_some_and(|found| !found.is_empty());
             let waits_until = held.as_ref().zip(levels);
@@ -743,6 +769,11 @@ impl CommandPath {
             } else {
                 spot.due = None;
                 spot.wait = FIRST_WAIT;
+            }
+            if is_elsewhere {
+                // That says nothing of the slots at the place that is kept, also when the point is back there at the
+                // next look for losses.
+                spot.hurry(now.monotonic());
             }
             spot.held = held;
         }
