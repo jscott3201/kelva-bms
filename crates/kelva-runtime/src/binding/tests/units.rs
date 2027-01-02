@@ -63,7 +63,9 @@ fn a_binding_has_the_unit_of_its_point_and_another_one_only_when_the_register_ha
         (fahrenheits, fahrenheit, temperature),
         (temperature, None, None),
         (None, temperature, temperature),
-        // One alone.
+        // The same, and there is no such pair either.
+        (temperature, percent, temperature),
+        // One alone. Where it is not that of the point, the refusal is about the point.
         (temperature, None, temperature),
         (temperature, temperature, None),
         (percent, None, fraction),
@@ -81,16 +83,16 @@ fn a_binding_has_the_unit_of_its_point_and_another_one_only_when_the_register_ha
             ..binding()
         };
         let refused = bind(point, None, binding).unwrap_err();
-        let expected = if bound.is_some() != input.is_some() {
-            one_alone(bound, input)
-        } else if point == bound {
-            no_pair(bound, input)
-        } else {
+        let expected = if point != bound {
             BindingCause::WrongUnit {
                 bound,
                 input,
                 point,
             }
+        } else if bound.is_some() != input.is_some() {
+            one_alone(bound, input)
+        } else {
+            no_pair(bound, input)
         };
         assert_eq!(refused.cause, expected);
         let words = refused.to_string();
@@ -101,6 +103,45 @@ fn a_binding_has_the_unit_of_its_point_and_another_one_only_when_the_register_ha
         let is_about_the_point = matches!(refused.cause, BindingCause::WrongUnit { .. });
         assert!(!is_about_the_point || names(&words, point), "{words}");
     }
+}
+
+#[test]
+fn a_refusal_says_which_unit_is_whose() {
+    for (bound, input, says) in [
+        (
+            Some(TEMPERATURE),
+            Some(reading(Unit::Kelvins)),
+            "it takes K (absolute) from a point in DEG_C (absolute), and the point gives DEG_F (absolute)",
+        ),
+        (
+            Some(FAHRENHEIT),
+            None,
+            "it takes no unit from a point in DEG_F (absolute), and needs both units or none",
+        ),
+    ] {
+        let binding = InputBinding {
+            point_unit: bound,
+            unit: input,
+            ..binding()
+        };
+        let refused = bind(Some(FAHRENHEIT), None, binding).unwrap_err();
+        let expected = format!("the input \"x\" cannot be bound: {says}");
+        assert_eq!(refused.to_string(), expected);
+    }
+}
+
+/// 32 to 212 °F are 0 to 100 °C.
+#[test]
+fn a_range_that_would_fit_in_the_unit_of_the_point_is_refused_with_words_that_name_the_programs() {
+    let binding = in_units(FAHRENHEIT, TEMPERATURE, binding());
+    let refused = bind(
+        Some(FAHRENHEIT),
+        Some(32.0..=212.0),
+        within(50.0..=150.0, binding),
+    );
+    let expected = "the input \"x\" cannot be bound: its range is not one of finite numbers inside the point's \
+                    declared range, in the unit of the program";
+    assert_eq!(refused.unwrap_err().to_string(), expected);
 }
 
 #[test]

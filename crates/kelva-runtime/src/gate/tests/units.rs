@@ -108,6 +108,9 @@ fn a_number_that_is_not_finite_in_the_unit_of_the_program_holds_the_input_and_no
     assert!(admit(largest).is_ok() && admit(-largest).is_ok());
     for x in [largest.next_up(), f64::MAX, f64::MIN] {
         assert_eq!(admit(x), Err(HoldCause::NotFinite), "{x:e}");
+        // The unit is looked at first: nobody knows what such a number of a point in another one is.
+        let in_another = number(input.admit(&Value::Number(x), Some(TEMPERATURE)));
+        assert_eq!(in_another, Err(HoldCause::WrongUnit), "{x:e}");
     }
     for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert_eq!(admit(x), Err(HoldCause::NotFinite), "{x}");

@@ -68,7 +68,7 @@ fn passes_a_fault(it: &mut InputBinding, reason: &str) {
     };
 }
 
-const DIFFERENCES: [(&str, Changes); 16] = [
+const DIFFERENCES: [(&str, Changes); 17] = [
     ("nothing", |_, _| {}),
     ("the point", |it, _| it.point = other_point()),
     ("the unit", |it, point| {
@@ -109,6 +109,11 @@ const DIFFERENCES: [(&str, Changes); 16] = [
     }),
     ("the range of a point that is converted", |it, point| {
         converts((it, point), (FAHRENHEIT, TEMPERATURE), 213.0);
+    }),
+    // Like "the unit of the point": nothing else differs from "the scale".
+    ("the unit of the program", |it, point| {
+        let kelvins = difference(Unit::Kelvins);
+        converts((it, point), (DIFFERENCE, kelvins), 100.0);
     }),
 ];
 

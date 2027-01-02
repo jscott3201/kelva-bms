@@ -416,6 +416,8 @@ fn the_tables_take_no_id_twice_and_no_pass_without_a_reason_and_one_approver() {
         assert!(!is_taken(refused), "{refused}");
     }
     assert!(is_taken("fault_reason = 'Another one'"));
+    // No rule of the table stops this one. Whoever reads the binding does.
+    assert!(is_taken("fault_reason = '-'"));
     assert!(is_taken(
         "point_unit = NULL, point_scale = NULL, unit = NULL, scale = NULL"
     ));

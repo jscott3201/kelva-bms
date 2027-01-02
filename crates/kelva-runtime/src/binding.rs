@@ -271,7 +271,6 @@ fn convert(
             input,
         });
     }
-    let conversion = binding.conversion().map_err(BindingCause::Units)?;
     if point.unit() != bound {
         return Err(BindingCause::WrongUnit {
             bound,
@@ -279,6 +278,7 @@ fn convert(
             point: point.unit(),
         });
     }
+    let conversion = binding.conversion().map_err(BindingCause::Units)?;
     let declared = match &point.accepts {
         Accepts::Number { range, .. } => range.as_ref(),
         _ => None,
@@ -483,7 +483,7 @@ impl fmt::Display for BindingError {
             ),
             BindingCause::Range => write!(
                 f,
-                "its range is not one of finite numbers inside the point's declared range"
+                "its range is not one of finite numbers inside the point's declared range, in the unit of the program"
             ),
             BindingCause::NoReason => write!(f, "it passes a device fault without a reason"),
         }
