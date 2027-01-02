@@ -22,6 +22,7 @@ import tomllib
 from pathlib import Path
 
 from nextest_report import GOOD, Unusable, results_of
+from tests_at_once import cores
 
 ROOT = Path(__file__).resolve().parent.parent
 # In seconds. A test that took just this long is not slow.
@@ -71,6 +72,7 @@ def judge(report: Path) -> int:
 STAND_IN = """#!/usr/bin/env bash
 echo "$*" >> asked
 [ "$1" = nextest ] || exit "$DOCTESTS"
+printf '%s' "${NEXTEST_TEST_THREADS-not set}" > at-once
 [ -z "$REPORT" ] || printf '%s' "$REPORT" > target/nextest/ci/junit.xml
 exit "$NEXTEST"
 """
@@ -105,14 +107,18 @@ def self_test() -> None:
         report, summary, asked = tree / "target/nextest/ci/junit.xml", tree / "summary", tree / "asked"
         for made in (report.parent, tree / "bin", tree / "scripts", tree / ".agents"):
             made.mkdir(parents=True)
-        for name in (".agents/gate.sh", "scripts/slow-tests.py", "scripts/nextest_report.py"):
+        modules = ("scripts/nextest_report.py", "scripts/tests_at_once.py")
+        for name in (".agents/gate.sh", "scripts/slow-tests.py", *modules):
             (tree / name).write_bytes((ROOT / name).read_bytes())
         (tree / "bin/cargo").write_text(STAND_IN)
         (tree / "bin/cargo").chmod(0o755)
-        # The run that this is a part of has an event and a summary of its own, and no case may see them.
-        outside = {name: value for name, value in os.environ.items() if not name.startswith("GITHUB_")}
+        # The run that this is a part of has an event, a summary and a number of its own, and no case may see them.
+        own = ("GITHUB_", "NEXTEST_TEST_THREADS")
+        outside = {name: value for name, value in os.environ.items() if not name.startswith(own)}
         # Bash would complain about a language that this system does not have.
         outside |= {"PATH": f"{tree / 'bin'}{os.pathsep}{os.environ['PATH']}", "LC_ALL": "C"}
+
+        command = ["bash", str(tree / ".agents/gate.sh"), "test"]
 
         def gate(
             case: str, want: int, lines: list[str], text: str, event: str | None, nextest: int = 0, doctests: int = 0
@@ -125,13 +131,16 @@ def self_test() -> None:
             environment = outside | {"REPORT": text, "NEXTEST": str(nextest), "DOCTESTS": str(doctests)}
             if event is not None:
                 environment |= {"GITHUB_EVENT_NAME": event, "GITHUB_STEP_SUMMARY": str(summary)}
-            command = ["bash", str(tree / ".agents/gate.sh"), "test"]
+            at_once, origin = outside.get("NEXTEST_TEST_THREADS"), "set by a person in NEXTEST_TEST_THREADS"
+            if at_once is None:
+                at_once, origin = str(3 * cores()), f"worked out for {cores()} core(s)"
             pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
             done = subprocess.run(command, env=environment, **pipes)
             # Without what a green gate says at its end, and the words of Python and the system for a broken report.
             said = [line for line in done.stdout.splitlines() if not line.startswith(("As root:", "Not ", "Gate OK"))]
             said = [re.sub(r" \(.*\)", "", line) for line in said]
-            expect(case, (done.returncode, said), (want, lines))
+            expect(case, (done.returncode, said), (want, [f"gate: tests at once: '{at_once}', {origin}", *lines]))
+            expect(f"{case}, and how many at once", (tree / "at-once").read_text(), at_once)
             # The doctests run when nextest was green, and only then.
             expected = [TESTS, DOCTESTS] if nextest == 0 else [TESTS]
             expect(f"{case}, and what ran", asked.read_text().splitlines(), expected)
@@ -191,6 +200,19 @@ def self_test() -> None:
         # It ran no test and has said why, so nobody asks for a report.
         for case, status in {"the_build_failed": 101, "a_wrong_configuration": 96, "no_test_matches": 4}.items():
             gate(case, status, [], "", "schedule", nextest=status)
+
+        for case, at_once in {"a_number": "5", "a_text": "abc", "an_empty_text": ""}.items():
+            outside["NEXTEST_TEST_THREADS"] = at_once
+            gate(f"{case}_that_a_person_set", 0, [none], quiet, None)
+        del outside["NEXTEST_TEST_THREADS"]
+        if hasattr(os, "sched_setaffinity"):
+            # As `taskset` does it. What this starts from here on is held to the one core too.
+            os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+            gate("held_to_one_core", 0, [none], quiet, None)
+        asked.unlink()
+        (tree / "scripts/tests_at_once.py").write_text("raise SystemExit(7)\n")
+        failed = subprocess.run(command, env=outside, capture_output=True).returncode
+        expect("without_a_number_no_test_runs", (failed, asked.exists()), (7, False))
     if failures:
         sys.exit("\n".join(failures))
     print("Rules for slow tests hold.")

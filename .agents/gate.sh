@@ -16,7 +16,8 @@
 #                                   secret or a personal value, the place of the files that only tests use,
 #                                   the list of the design notes, the guide's list of the settings, what the part
 #                                   `repeat` says and that nothing of it stays, which tests are named as slow
-#                                   and when that is red; needs no toolchain and no network
+#                                   and when that is red, how many tests run at once; needs no toolchain and
+#                                   no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -28,7 +29,9 @@
 #                                   steps and the faults that it puts into a part. All of it is about
 #                                   the target it runs on, so the ARM64 run has it too.
 #   bash .agents/gate.sh test       nextest, doctests (full test builds), then the name of each test that
-#                                   took longer than a test may (docs/testing.md, "How long a test may take")
+#                                   took longer than a test may (docs/testing.md, "How long a test may take").
+#                                   Three tests run at once for each core that it may use, or as many as
+#                                   NEXTEST_TEST_THREADS says. The part `coverage` does the same.
 #   bash .agents/gate.sh web        typecheck, lint and format check, build and tests of the web
 #                                   workspace, and the user guide's check and build (a broken
 #                                   internal link fails it); then each one's npm licences. It names
@@ -93,6 +96,7 @@ hygiene() {
   python3 scripts/coverage-table.py --self-test
   python3 scripts/repeat-tests.py --self-test
   python3 scripts/slow-tests.py --self-test
+  python3 scripts/tests_at_once.py --self-test
   python3 scripts/check-test-modules.py
   python3 scripts/check-journal-kinds.py
   python3 scripts/check-design-index.py
@@ -174,12 +178,27 @@ release_build() {
     python3 scripts/check-shipped-build.py "$2"
 }
 
+# Sets how many tests nextest runs at once, and says so, because nextest does not. What a person has set stays as it is,
+# also an empty text, and nextest judges it. A flag for nextest would win over the variable, so there is none.
+set_tests_at_once() {
+  local numbers cores origin='set by a person in NEXTEST_TEST_THREADS'
+  if [ -z "${NEXTEST_TEST_THREADS+set}" ]; then
+    # A step of its own: an `export` of `$(...)` would go on when the script fails.
+    numbers=$(python3 scripts/tests_at_once.py)
+    read -r NEXTEST_TEST_THREADS cores <<< "$numbers"
+    export NEXTEST_TEST_THREADS
+    origin="worked out for $cores core(s)"
+  fi
+  echo "gate: tests at once: '$NEXTEST_TEST_THREADS', $origin"
+}
+
 # nextest ends with 0 when every test was green and with 100 when one was red. Then there is a report, and the time of
 # each test is judged from it. With any other status nextest has said why it has no result, and nobody asks for a
 # report. `||` switches `set -e` off for the command in front of it, so each status is kept, and the part ends with the
 # first that is red.
 rust_test() {
   local report=target/nextest/ci/junit.xml ran=0 docs=0 late=0
+  set_tests_at_once
   # Never the report of an earlier run.
   rm -f "$report"
   cargo nextest run --workspace --locked --profile ci --no-tests=fail || ran=$?
@@ -211,6 +230,7 @@ coverage() {
   # ones this run built. A binary left from older source would count lines that are no longer there.
   # This removes the workspace's crates and keeps the dependencies.
   cargo llvm-cov clean --workspace
+  set_tests_at_once
   # Every feature, so that a crate measured alone is the crate the whole workspace builds:
   # kelva-base alone has no node store. A crate with code and no test has 0 % and is no failure.
   cargo llvm-cov nextest "${selected[@]}" --all-features --locked --profile ci --no-tests=warn \

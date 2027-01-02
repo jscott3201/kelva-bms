@@ -5,12 +5,16 @@ nextest-version = { required = "0.9.143", recommended = "0.9.154" }
 # A test that must hold a fixed resource (a well-known port such as BACnet/IP 47808 or Modbus 502,
 # a file outside its temporary directory) runs alone. Prefer port 0 and a temporary directory;
 # put `fixed_port` in a test's name only when the fixed resource is the thing under test.
+# The group keeps its tests apart from each other, and `threads-required` keeps every other test from them.
+# A test that has to run alone for another reason, such as one that measures, gets an override of its own with the same
+# two lines: `package(...) and test(=...)` with the whole name of the test, and the reason in a comment above it.
 [test-groups]
 fixed-resource = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = 'test(/fixed_port/)'
 test-group = 'fixed-resource'
+threads-required = 'num-test-threads'
 
 # On Linux this test starts itself again in a time namespace, and says whether the system let it. So its output
 # is shown when it passes too.
