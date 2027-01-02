@@ -90,7 +90,7 @@ impl Board {
     /// Leaves a copy of `state`, which the caller has the lock of. So no copy ever takes the place of a newer one.
     fn leave(&self, state: &State) {
         let copy = HealthCopy {
-            health: health_of(&self.settings, state),
+            health: health_of(&self.settings, state, self.log.dropped()),
             at: self.clock.now(),
         };
         let before = mem::replace(&mut *self.left.lock(), Arc::new(copy));
@@ -98,9 +98,11 @@ impl Board {
         drop(before);
     }
 
-    /// Leaves a copy now and then, for as long as this is polled. Nothing is lost when it is dropped.
+    /// Leaves a copy now and then, for as long as this is polled, and writes down the requests that ended since the
+    /// last one. Nothing is lost when it is dropped.
     pub(in crate::bacnet) async fn leave_copies(&self) -> Infallible {
         loop {
+            self.log.take_in();
             self.leave_one_if_free();
             sleep(EVERY).await;
         }

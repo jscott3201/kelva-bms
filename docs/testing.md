@@ -116,6 +116,15 @@ hide: timing, ordering or a shared resource is wrong.
   at an address of its own. A frame reaches the station that it names and no other.
   `bench/crates/kelva-bench-load` serves hundreds of plain ones whose points change all the time, for runs
   that measure the node, not for a test of what one device does ("Design loads" below).
+  The bench's tests have these sockets that are wider than loopback:
+  - The BACnet stack puts a second socket beside one that binds 127.0.0.1 itself, for broadcasts, at the same
+    port: for the simulated device, its test clients, and the devices and clients of `kelva-bench-load`. On
+    Linux it is at 255.255.255.255, and a broadcast to that address reaches it. On macOS and the BSDs it is at
+    0.0.0.0: any broadcast reaches it, and a unicast to another address of the machine at that port. The stack
+    drops, before it reads the frame, what was not sent to a broadcast address, and what came in on another
+    interface when the host tells both interfaces.
+  - Two tests look up another address of this machine with a socket on 0.0.0.0 that sends nothing
+    (`loopback_udp.rs` of the device, `run/tests.rs` of the load): on Linux, bound to 127.0.0.1, it finds no way.
 - **Integration test binaries.** Every file directly under a crate's `tests/` is linked as its own
   binary, and linking dominates a small test's cost. Put a crate's integration tests in one binary:
   `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of
@@ -575,7 +584,7 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   what counts.
 - **npm licences.** [`scripts/check-npm-licences.py`](../scripts/check-npm-licences.py) holds every
   package in the lockfiles of `web/` and `guide/` to the licence list in `deny.toml`, except the
-  packages [`npm-licences.toml`](../npm-licences.toml) names build-only, each with a reason, which
+  packages [`npm-licences.json`](../npm-licences.json) names build-only, each with a reason, which
   may also use the licences listed there. The web part builds each workspace once more with source
   maps, outside `dist/`, and a build-only package whose files the maps name fails. CSS and files
   written outside the bundler have no maps, so a person classifies the packages behind them.

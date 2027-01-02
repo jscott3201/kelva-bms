@@ -166,7 +166,7 @@ async fn an_order_whose_reads_are_always_too_old_ends_with_nothing_sent() {
     // The slot was read all right, both times.
     assert_eq!(done, Err(NotSent::Outdated));
     let mut records = bench.exchanges().into_iter();
-    let release = records.find(|one| one.operation == Operation::Release);
+    let release = records.find(|one| one.operation == Some(Operation::Release));
     assert_eq!(release.unwrap().outcome, Outcome::Withheld);
     assert_eq!(slots(&device).await.0, OURS);
     assert_eq!(written(&bench.link), []);

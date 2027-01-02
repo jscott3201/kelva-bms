@@ -2,11 +2,18 @@
 """Check the licences of the npm packages of the web workspace and the user guide.
 
 Code that ships in a workspace's built output, what the node serves, passes deny.toml's
-[licenses] allow list exactly. A build-only package, one that runs only while building or checking,
-may also use a licence from npm-licences.toml's [build-only-licences], each there with its reason
-(owner, 2026-12-21). Every package in a lockfile counts as shipped unless npm-licences.toml names it
-build-only for that workspace, by name pattern and with a reason (build lead, 2026-12-21). A
-licence in neither list fails until a person adds it.
+[licenses] allow list exactly. A build-only package, one that runs only while building or checking
+and whose code is not in the output, may also use a licence from npm-licences.json's
+build-only-licences, each there with its reason (owner, 2026-12-21). Every package in a lockfile
+counts as shipped unless npm-licences.json names it build-only for that workspace, by name pattern
+and with a reason (build lead, 2026-12-21). A licence in neither list fails until a person adds it
+there, with its reason.
+
+npm-licences.json holds `build-only-licences`, each licence with its reason, and for each workspace
+`<workspace>.build-only`: each entry is a name pattern with its reason, or with an object of
+`reason` and `wide`. A pattern matches the package's own name (for an alias, the package it stands
+for, not the folder) in the way Python's fnmatch does, and begins with at least two characters of
+the names it stands for.
 
     python3 scripts/check-npm-licences.py <workspace> <maps>   check <workspace>/package-lock.json
                                                                (gate web part)
@@ -15,14 +22,19 @@ licence in neither list fails until a person adds it.
 
 <maps> is a folder that holds a build of the workspace with source maps, written outside dist/. A
 package named build-only whose files a map names fails: its code is in the build. Only JavaScript
-has maps; npm-licences.toml's header says what that leaves to a person.
+has maps. CSS, and files that a tool writes outside the bundler (the guide's search files from
+pagefind, Expressive Code's script and styles), have no evidence check: a person classifies the
+packages behind them, and names one build-only only when none of its code reaches the output.
 
-It fails closed. A lockfile, source map, deny.toml or npm-licences.toml it cannot read fails, and
+It fails closed. A lockfile, source map, deny.toml or npm-licences.json it cannot read fails, and
 so does a package with no licence or one it cannot parse, a file under node_modules that a map names
 but no package in the lockfile holds, a build that wrote no map or whose maps name no file of the
-workspace or no package under node_modules, and a build-only entry that names no package. So does a
-pattern that starts with a wildcard, and one that matches more than WIDE packages without a `wide`
-reason saying why. The check prints what each build-only entry matches.
+workspace or no package under node_modules, and a build-only entry that names no package, so that
+the list cannot outlive what it names. So does a pattern that starts with a wildcard, and one that
+matches more than WIDE packages without a `wide` reason saying why. In npm-licences.json a key that
+is there twice fails at every level, as does a lone surrogate or a DEL in a key or a text. So does a
+key, a value or a type that is not described above, in any workspace's entries. The check prints
+what each build-only entry matches.
 """
 
 from __future__ import annotations
@@ -39,7 +51,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-POLICY = "npm-licences.toml"
+POLICY = "npm-licences.json"
 # Bounds on what the check reads, since a lockfile and a source map are files it did not write.
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_EXPRESSION = 512
@@ -49,6 +61,9 @@ WIDE = 16
 WILDCARD = re.compile(r"[*?\[]")
 IDENTIFIER = re.compile(r"[A-Za-z0-9.+-]+")
 WORKSPACE = re.compile(r"[a-z][a-z0-9-]*")
+# What JSON lets a string of the list hold and no text of ours may: a lone surrogate, which cannot
+# be printed, and DEL.
+UNWRITABLE = re.compile(r"[\x7f\ud800-\udfff]")
 
 
 class Refused(Exception):
@@ -79,6 +94,33 @@ def read_json(path: Path, what: str) -> object:
         return json.loads(read_bytes(path, what))
     except (ValueError, UnicodeDecodeError, RecursionError):
         raise Refused(f"{what} is not JSON") from None
+
+
+def read_list(path: Path, what: str) -> object:
+    """A JSON file of ours, in UTF-8 without a BOM. Refused, unlike read_json, when an object at any
+    level has a key twice, which Python's json would take in silence, or a key or a text that is
+    UNWRITABLE. A syntax error names its line."""
+
+    def once(pairs: list[tuple[str, object]]) -> dict:
+        table: dict[str, object] = {}
+        for key, value in pairs:
+            if UNWRITABLE.search(key):
+                raise Refused(f"{what} has the key {key!r}, with a lone surrogate or a DEL")
+            if isinstance(value, str) and UNWRITABLE.search(value):
+                raise Refused(f"{what} gives {key!r} a text with a lone surrogate or a DEL")
+            if key in table:
+                raise Refused(f"{what} has the key {key!r} twice in one object")
+            table[key] = value
+        return table
+
+    try:
+        return json.loads(read_bytes(path, what).decode("utf-8"), object_pairs_hook=once)
+    except json.JSONDecodeError as error:
+        raise Refused(f"{what} is not JSON (line {error.lineno}: {error.msg})") from None
+    except RecursionError:
+        raise Refused(f"{what} nests too deeply to be read") from None
+    except ValueError as error:  # not UTF-8, or a number longer than the interpreter reads
+        raise Refused(f"{what} is not JSON ({error})") from None
 
 
 # Licence expressions --------------------------------------------------------------------------
@@ -238,7 +280,7 @@ def evidence(maps: Path, workspace: Path) -> dict[str, str]:
 
 @dataclass(frozen=True)
 class BuildOnly:
-    """One [<workspace>.build-only] entry: why the packages it names run only while the workspace
+    """One <workspace>.build-only entry: why the packages it names run only while the workspace
     is built or checked, and, for a pattern allowed to match more than WIDE packages, why."""
 
     reason: str
@@ -292,7 +334,7 @@ def failures_of(
         if not fits and named:
             failures.append(
                 f"FAIL: {name} is under {licence}, which neither deny.toml nor "
-                f"[build-only-licences] in {POLICY} allows"
+                f"build-only-licences in {POLICY} allows"
             )
         elif not fits and fits_build_only:
             failures.append(
@@ -325,9 +367,9 @@ def failures_of(
 
 
 def reasons(table: object, what: str) -> dict[str, str]:
-    """A table of names, each with a reason that is not empty."""
+    """An object of names, each with a reason that is not empty."""
     if not isinstance(table, dict):
-        raise Refused(f"{what} is missing")
+        raise Refused(f"{what} is missing or no object")
     for name, reason in table.items():
         if not isinstance(reason, str) or not reason.strip():
             raise Refused(f"{what} gives {name!r} no reason")
@@ -338,16 +380,17 @@ Policy = tuple[frozenset[str], frozenset[str], dict[str, BuildOnly]]
 
 
 def build_only_entries(table: object, what: str) -> dict[str, BuildOnly]:
-    """A [<workspace>.build-only] table: each pattern gives a reason, or a table of `reason` and
+    """A <workspace>.build-only object: each pattern gives a reason, or an object of `reason` and
     `wide`."""
     if not isinstance(table, dict):
-        raise Refused(f"{what} is missing")
+        raise Refused(f"{what} is missing or no object")
     entries = {}
     for pattern, value in table.items():
         fields = {"reason": value} if isinstance(value, str) else value
         shaped = isinstance(fields, dict) and "reason" in fields
         if not shaped or set(fields) - {"reason", "wide"}:
-            raise Refused(f"{what} gives {pattern!r} neither a reason nor a table of reason, wide")
+            asked = "neither a reason nor an object of reason, wide"
+            raise Refused(f"{what} gives {pattern!r} {asked}")
         for field, text in fields.items():
             if not isinstance(text, str) or not text.strip():
                 raise Refused(f"{what} gives {pattern!r} no {field}")
@@ -361,15 +404,21 @@ def read_policy(root: Path, workspace: str) -> Policy:
     allow = licenses.get("allow") if isinstance(licenses, dict) else None
     if not isinstance(allow, list) or not allow or not all(isinstance(a, str) for a in allow):
         raise Refused("deny.toml has no [licenses] allow list")
-    policy = read_toml(root / POLICY, POLICY)
-    for table, value in policy.items():
-        if table == "build-only-licences":
+    policy = read_list(root / POLICY, POLICY)
+    if not isinstance(policy, dict):
+        raise Refused(f"{POLICY} is not an object")
+    extra = reasons(policy.get("build-only-licences"), f"build-only-licences in {POLICY}")
+    sections = {}
+    for name, value in policy.items():
+        if name == "build-only-licences":
             continue
         if not isinstance(value, dict) or set(value) != {"build-only"}:
-            raise Refused(f"{POLICY} has a table [{table}] that is not [<workspace>.build-only]")
-    extra = reasons(policy.get("build-only-licences"), f"[build-only-licences] in {POLICY}")
-    section = policy.get(workspace, {}).get("build-only")
-    build_only = build_only_entries(section, f"[{workspace}.build-only] in {POLICY}")
+            raise Refused(f"{POLICY} has a key {name!r} that is not <workspace>.build-only")
+        what = f"{name}.build-only in {POLICY}"
+        sections[name] = build_only_entries(value["build-only"], what)
+    build_only = sections.get(workspace)
+    if build_only is None:
+        raise Refused(f"{workspace}.build-only in {POLICY} is missing")
     return frozenset(allow), frozenset(extra), build_only
 
 
@@ -411,7 +460,7 @@ def packages_named(prefix: str, count: int) -> list[Package]:
     return [package(f"{prefix}{n}", "MIT") for n in range(count)]
 
 
-# A build-only table is written as it is in npm-licences.toml and read by the same parser.
+# A build-only table is written as it is in npm-licences.json and read by the same parser.
 RULE_CASES: dict[str, tuple[list[Package], dict[str, object], dict[str, str], list[str]]] = {
     "a_shipped_package_under_a_strict_licence_passes": (
         [package("react", "MIT")], {}, {"node_modules/react": "a.js.map"}, []),
@@ -425,7 +474,7 @@ RULE_CASES: dict[str, tuple[list[Package], dict[str, object], dict[str, str], li
         ["x is under SSPL-1.0, which deny.toml does not allow"]),
     "a_build_only_package_under_an_unknown_licence_fails": (
         [package("x", "SSPL-1.0")], {"x": "a tool"}, {},
-        ["x is under SSPL-1.0, which neither deny.toml nor [build-only-licences]"]),
+        ["x is under SSPL-1.0, which neither deny.toml nor build-only-licences in"]),
     "a_build_only_package_the_maps_name_fails": (
         [package("lightningcss", "MPL-2.0")], {"lightningcss": "a compiler"},
         {"node_modules/lightningcss": "a.js.map"},
@@ -560,11 +609,19 @@ def program_failures() -> list[str]:
         def source(path: str) -> str:
             return os.path.relpath(workspace / path, maps / "assets")
 
+        def policy(licences: object = None, **workspaces: object) -> str:
+            licences = {"MPL-2.0": "a tool"} if licences is None else licences
+            return json.dumps({"build-only-licences": licences, **workspaces})
+
+        def entries(table: object) -> dict[str, object]:
+            return {"build-only": table}
+
+        good = policy(ws=entries({"tool": "a build tool"}))
+
         def lay_out(files: dict[str, object] | None = None) -> None:
             texts: dict[str, object] = {
                 "deny.toml": '[licenses]\nallow = ["MIT", "ISC"]\n',
-                POLICY: '[build-only-licences]\n"MPL-2.0" = "a tool"\n'
-                '[ws.build-only]\n"tool" = "a build tool"\n',
+                POLICY: good,
                 "ws/package-lock.json": json.dumps(lock),
                 "maps/assets/a.js.map": json.dumps(
                     {"sources": [source("src/main.ts"), source("node_modules/lib/index.js")]}),
@@ -605,11 +662,64 @@ def program_failures() -> list[str]:
         run("an_alias_folder_in_the_maps_is_its_package", 1, "tool (node_modules/alias) is named")
         lay_out({MAP: json.dumps({"sources": [source("src/main.ts")]})})
         run("maps_that_name_no_package_fail", 1, "name no package under node_modules")
-        lay_out({POLICY: '[build-only-licences]\n"MPL-2.0" = "a tool"\n'})
-        run("a_missing_build_only_table_fails", 1, f"[ws.build-only] in {POLICY} is missing")
-        lay_out({POLICY: '[build-only-licences]\n"MPL-2.0" = "a tool"\n'
-                 '[ws.build-only]\n"tool" = { reason = "a tool", broad = "x" }\n'})
-        run("an_entry_with_an_unknown_field_fails", 1, "neither a reason nor a table")
+        lay_out({POLICY: policy()})
+        run("a_missing_build_only_table_fails", 1, f"ws.build-only in {POLICY} is missing")
+        lay_out({POLICY: policy(ws=entries({"tool": {"reason": "a tool", "broad": "x"}}))})
+        run("an_entry_with_an_unknown_field_fails", 1, "neither a reason nor an object")
+        # Each would be a good list to a reader that keeps the last of two keys.
+        licences = '"build-only-licences": {"MPL-2.0": "a tool"}'
+        section = '"build-only": {"tool": "a tool"}'
+        for case, key, twice in (
+            ("at_the_top", "ws", f'{licences}, "ws": {{{section}}}, "ws": {{{section}}}'),
+            ("in_a_workspace", "build-only", f'{licences}, "ws": {{{section}, {section}}}'),
+            ("in_an_entry", "reason",
+             f'{licences}, "ws": {{"build-only": {{"tool": {{"reason": "a", "reason": "b"}}}}}}'),
+        ):
+            lay_out({POLICY: "{" + twice + "}"})
+            run(f"a_key_twice_{case}_fails", 1, f"has the key {key!r} twice")
+        for case, text, says in (
+            ("a_null_reason", policy(ws=entries({"tool": None})), "gives 'tool' neither"),
+            ("a_null_wide", policy(ws=entries({"tool": {"reason": "a", "wide": None}})),
+             "gives 'tool' no wide"),
+            ("a_null_in_another_workspace", policy(ws=entries({"tool": "a"}), other=entries(None)),
+             "other.build-only in"),
+            ("a_list_for_the_file", "[]", "is not an object"),
+            ("a_text_for_the_licences", policy("MPL-2.0"), "is missing or no object"),
+            ("a_text_for_a_workspace", policy(ws="tool"), "has a key 'ws' that is not"),
+            ("a_list_for_a_workspace", policy(ws=["build-only"]), "has a key 'ws' that is not"),
+            ("an_unknown_key_in_a_workspace", policy(ws={**entries({"tool": "a"}), "also": "x"}),
+             "has a key 'ws' that is not"),
+            ("a_list_for_build_only", policy(ws=entries(["tool"])), "is missing or no object"),
+            ("a_list_for_an_entry", policy(ws=entries({"tool": ["a"]})), "gives 'tool' neither"),
+            ("a_top_key_with_a_text_value", '{"build-only-licences": {}, "$schema": "x"}',
+             "a key '$schema'"),
+            ("a_surrogate_in_a_pattern", policy(ws=entries({"to\ud800": "a"})),
+             "has the key 'to\\ud800', with"),
+            ("a_surrogate_in_a_reason", policy(ws=entries({"tool": "a \udfff"})),
+             "gives 'tool' a text"),
+            ("a_del_in_a_pattern", '{"to\x7f": 1}', "has the key 'to\\x7f', with"),
+            ("a_del_in_a_reason", '{"tool": "a \x7f"}', "gives 'tool' a text"),
+            ("null_licences", '{"build-only-licences": null}', "is missing or no object"),
+            ("a_null_licence_reason", policy({"MPL-2.0": None}, ws=entries({})),
+             "gives 'MPL-2.0' no reason"),
+            ("a_blank_reason", policy(ws=entries({"tool": "  "})), "gives 'tool' no reason"),
+            ("an_entry_without_a_reason", policy(ws=entries({"tool": {"wide": "w"}})),
+             "gives 'tool' neither"),
+            ("an_empty_workspace", policy(ws={}), "has a key 'ws' that is not"),
+            ("a_number_past_the_limit", '{"ws": ' + "1" * 5000 + "}",
+             "is not JSON (Exceeds the limit"),
+            ("a_file_that_is_no_json", '{\n  "ws": x\n}\n', "is not JSON (line 2:"),
+            ("a_file_that_nests_too_deeply", "[" * 1_000_000, "nests too deeply"),
+        ):
+            lay_out({POLICY: text})
+            run(f"{case}_fails", 1, says)
+        lay_out()
+        (tree / POLICY).write_bytes(good.encode("utf-16"))
+        run("a_file_that_is_not_utf_8_fails", 1, f"{POLICY} is not JSON")
+        (tree / POLICY).write_bytes(b"\xef\xbb\xbf" + good.encode("utf-8"))
+        run("a_file_with_a_bom_fails", 1, f"{POLICY} is not JSON (line 1:")
+        (tree / POLICY).write_bytes(good.encode("utf-8").replace(b"a build", b"a \xff"))
+        run("a_byte_that_is_no_utf_8_fails", 1, "can't decode")
         lay_out({LOCK: None})
         run("a_missing_lockfile_fails", 1, "ws/package-lock.json cannot be read")
         lay_out({LOCK: "{"})
@@ -632,10 +742,10 @@ def program_failures() -> list[str]:
         run("maps_whose_paths_lead_nowhere_fail", 1, "name no file in the workspace")
         lay_out({"deny.toml": '[licenses]\nallow = []\n'})
         run("an_empty_deny_list_fails", 1, "deny.toml has no [licenses] allow list")
-        lay_out({POLICY: '[build-only-licences]\n"MPL-2.0" = ""\n[ws.build-only]\n'})
+        lay_out({POLICY: policy({"MPL-2.0": " "}, ws=entries({}))})
         run("a_licence_without_a_reason_fails", 1, "gives 'MPL-2.0' no reason")
-        lay_out({POLICY: '[build-only-licences]\n[ws.buildonly]\n"tool" = "a tool"\n'})
-        run("a_misspelt_table_fails", 1, "[ws] that is not [<workspace>.build-only]")
+        lay_out({POLICY: policy(ws={"buildonly": {"tool": "a tool"}})})
+        run("a_misspelt_table_fails", 1, "a key 'ws' that is not <workspace>.build-only")
         lay_out()
         run("a_workspace_name_that_is_a_path_fails", 1, "is no workspace name", "../ws")
     return failures
