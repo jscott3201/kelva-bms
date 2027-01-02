@@ -95,7 +95,7 @@ send a command and release it. Nothing in this touches a building. You need a Li
 git, curl, a C compiler and [rustup](https://rustup.rs), which installs the right version of Rust.
 
 ```bash
-git clone https://github.com/jscott3201/kelva-bms.git
+git clone --branch v0.2.0 https://github.com/jscott3201/kelva-bms.git
 cd kelva-bms
 cargo run -p kelva-bench-device          # the simulated fan controller; Ctrl+C stops it
 ```

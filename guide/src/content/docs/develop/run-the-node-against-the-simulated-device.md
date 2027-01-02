@@ -14,7 +14,14 @@ machine.
 
 ## Before you start
 
-- Install the toolchain from [Build from source](/develop/build-from-source/), and [curl](https://curl.se).
+- Install git, a C compiler, curl and `uuidgen`. On Debian and Ubuntu, this line installs them:
+
+  ```bash
+  sudo apt update && sudo apt install git build-essential curl uuid-runtime
+  ```
+
+- Install the toolchain and [fetch the source](/develop/build-from-source/#fetch-the-source), as
+  [Build from source](/develop/build-from-source/) says.
 - Open four terminals, each in the root of the repository. They are for the device, the node, the stream
   and your requests.
 - Make sure that nothing else uses UDP ports 47809 and 47810 or TCP port 8470 on `127.0.0.1`.

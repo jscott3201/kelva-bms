@@ -22,7 +22,7 @@ fn a_change_of_the_ledger_waits_for_its_turn_for_less_than_anybody_waits_for_the
     assert!(COMMAND_LIMIT + Duration::from_millis(100) < LONGEST_WAIT);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_claim_that_finds_the_store_busy_is_not_stored_and_the_next_one_is_tried_at_once() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -43,7 +43,7 @@ async fn a_claim_that_finds_the_store_busy_is_not_stored_and_the_next_one_is_tri
 }
 
 /// Eight writes that end together would wait for 6 s, one after another, before the last is let go.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_end_waits_once_for_a_busy_store_and_the_next_ones_do_not() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -76,7 +76,7 @@ async fn an_end_waits_once_for_a_busy_store_and_the_next_ones_do_not() {
 
 /// The disk had failed for a long time, and is asked again after the pause. That the store is busy then says nothing of
 /// the disk.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_busy_store_leaves_the_pause_after_the_next_failure_as_long_as_it_was() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -95,7 +95,7 @@ async fn a_busy_store_leaves_the_pause_after_the_next_failure_as_long_as_it_was(
     assert_eq!((ledger.pause, ledger.rests_until), (FIRST_PAUSE, None));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn after_a_panic_in_a_call_the_next_claim_after_the_pause_is_stored() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -129,7 +129,7 @@ async fn after_a_panic_in_a_call_the_next_claim_after_the_pause_is_stored() {
 }
 
 /// Some seconds of waiting are left over from a time when no end was due.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_end_is_stored_first_unless_the_ends_that_are_due_have_waited_for_a_second() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -166,7 +166,7 @@ async fn an_end_is_stored_first_unless_the_ends_that_are_due_have_waited_for_a_s
     assert_eq!(unrecorded(&ledger), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn quick_calls_bring_no_rest_however_many_there_are_and_long_ones_do_after_a_second() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
