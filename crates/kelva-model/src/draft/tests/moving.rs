@@ -248,13 +248,13 @@ fn a_change_on_a_revision_that_there_is_not_or_that_is_altered_is_refused() {
     };
     let of_the_first = "WHERE document LIKE '%\"Pump\"%'";
     let fan = "SET document = replace(document, 'Fan', 'Van')";
-    let drivers = Part::Section(Section::Drivers);
+    let drivers = Part::OfSection(Section::Drivers, PartName::WITHOUT_ID);
     alter(
-        &format!("UPDATE model_section_document {fan} {of_the_first}"),
+        &format!("UPDATE model_section_part {fan} {of_the_first}"),
         drivers,
     );
     alter(
-        &format!("DELETE FROM model_section_document {of_the_first}"),
+        &format!("DELETE FROM model_section_part {of_the_first}"),
         drivers,
     );
     let summary = "UPDATE model_revision SET summary = 'nothing' WHERE number = 1";
@@ -269,10 +269,10 @@ fn a_section_that_is_not_made_of_rows_is_altered() {
     for text in ["[]", "1", r#"{"point":[]}"#, r#"{"point":{"pt_1":"Fan"}}"#] {
         let mut site = Site::new();
         let draft = site.open(1);
-        let section = SectionDocument::with(Section::Drivers, text.to_owned());
+        let section = of_text(Section::Drivers, text);
         publish_on(&mut site.writer, Some(1), &[section]).unwrap();
         let add = site.prepared(draft, &[point("pt_1", Some(&blower))]);
-        let part = Part::Section(Section::Drivers);
+        let part = Part::OfSection(Section::Drivers, PartName::WITHOUT_ID);
         let altered = Unreadable::Altered { revision: 2, part };
         assert_eq!(unprepared(add), DraftRefused::Revision(altered), "{text}");
     }

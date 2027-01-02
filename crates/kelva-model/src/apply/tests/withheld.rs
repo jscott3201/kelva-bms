@@ -9,7 +9,7 @@ fn what_could_not_be_given_is_tried_again_and_is_a_gap_after_60_s() {
         lock(&node.applier.work).start_one = if is_broken { |_, _| false } else { start };
     };
     let no_table: fn(&Node, &Site, bool) = |_, site, is_broken| {
-        let table = "model_section_document";
+        let table = "model_section_part";
         let (from, to) = if is_broken {
             (table, "elsewhere")
         } else {
@@ -123,7 +123,7 @@ fn a_revision_that_somebody_has_altered_is_given_to_nobody() {
     let mut site = site_with(1);
     let node = node(&site, vec![part(&site, "points")]);
     node.publishes_past_them(&mut site);
-    let alters = "UPDATE model_section_document SET document = '{ }'";
+    let alters = "UPDATE model_section_part SET document = '{ }'";
     by_hand(&site.folder, alters);
     assert_eq!(node.applier.step(), None);
     node.settles(&site);

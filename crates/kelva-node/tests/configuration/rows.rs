@@ -92,13 +92,15 @@ pub fn from_json(records: &Value) -> SiteRows {
     all
 }
 
-/// The rows after a revision has held them: as the text of each section, read again. `None` when none can.
+/// The rows after a revision has held them: as the texts of the parts of each section, read again. `None` when none can.
 pub fn through_a_revision(rows: &SiteRows) -> Option<SiteRows> {
     let mut all = SiteRows::new();
     for section in Section::ALL {
         let document = as_json(rows, |it| it == section);
         let document = SectionDocument::new(section, &document).ok()?;
-        all.append(&mut from_json(&canonical::read(document.text()).unwrap()));
+        for part in document.parts().parts().values() {
+            all.append(&mut from_json(&canonical::read(part.text()).unwrap()));
+        }
     }
     Some(all)
 }

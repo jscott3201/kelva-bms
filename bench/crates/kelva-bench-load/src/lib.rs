@@ -17,9 +17,9 @@
 //! Nothing here knows of a socket, a clock or a task. The program `kelva-bench-load` serves the devices and makes each
 //! change when it is due.
 
-mod json;
+mod fields;
 pub mod mix;
 pub mod plan;
 pub mod rate;
 
-pub use json::Mistake;
+pub use fields::Mistake;

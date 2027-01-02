@@ -257,7 +257,7 @@ fn a_head_that_cannot_be_read_refuses_the_start_and_an_older_one_only_leaves_its
     drop(node(&site, vec![part(&site, "drivers")]));
     publish_on(&mut site.writer, Some(1), &documents(&fan("Blower"))).unwrap();
     let alters = |name: &str| {
-        let sql = "UPDATE model_section_document SET document = '{ }' WHERE document LIKE";
+        let sql = "UPDATE model_section_part SET document = '{ }' WHERE document LIKE";
         by_hand(&site.folder, &format!("{sql} '%{name}%'"));
     };
     let refuses = || {
@@ -274,7 +274,7 @@ fn a_head_that_cannot_be_read_refuses_the_start_and_an_older_one_only_leaves_its
     let refused = try_start(&site, refuses(), HeadBy::ADraft).err();
     let altered = Unreadable::Altered {
         revision: 2,
-        part: revision::Part::Section(crate::section::Section::Drivers),
+        part: revision::Part::OfSection(crate::section::Section::Drivers, PartName::of_key(&pt(1))),
     };
     assert_eq!(refused, Some(NotStarted::Unreadable(altered)));
     // This can pass, and the same start is tried again.
