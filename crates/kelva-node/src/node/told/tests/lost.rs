@@ -4,7 +4,6 @@ use std::fs;
 
 use DeviceState::{Offline, Online, Replaced};
 use kelva_base::store::faults::At;
-use kelva_drivers::contract::{DeviceIdentity, Replacement};
 
 use super::*;
 
@@ -112,16 +111,12 @@ fn an_answer_that_the_store_itself_has_lost_makes_no_second_entry() {
     assert_eq!(site.says_all(), says(&[("online", "offline", 120, 1)]));
 }
 
-/// Nobody knows that the beginning of it is stored when the end is told.
+/// Nobody knows that the beginning of it is stored when the end is told. A trouble of later is not about the other one.
 #[test]
 fn the_end_of_a_replaced_device_names_the_other_one_also_when_its_beginning_had_no_answer() {
     let mut site = Site::new(1);
     site.run(2 * MINUTE, SECOND);
-    site.says(0, Replaced);
-    site.health.devices[0].last_replacement = Some(Replacement {
-        at: site.clock.clock().now(),
-        by: Some(DeviceIdentity::Bacnet(77)),
-    });
+    site.is_replaced();
     site.store.next = Answer::LostButStored;
     site.look().unwrap_err();
     site.store.cannot_read = Some(StoreError::Busy);
@@ -129,11 +124,9 @@ fn the_end_of_a_replaced_device_names_the_other_one_also_when_its_beginning_had_
     site.store.cannot_read = None;
     site.store.next = Answer::Stored;
     site.look().unwrap();
-    let told = site.told();
-    assert_eq!(told[1].says().1, "online");
-    for entry in &told {
-        assert_eq!(entry.body["other_device"]["bacnet_instance"], 77);
-    }
+    assert_eq!(site.says_all()[1].1, "online");
+    site.becomes(Offline);
+    assert_eq!(site.others(), [Json::from(77), Json::from(77), Json::Null]);
 }
 
 /// The same as for a device. Once the answer is found out, nobody reads the rows again.

@@ -23,7 +23,9 @@ use kelva_base::clock::{BootId, SimulatedClock};
 use kelva_base::id::{DeviceId, ID_LEN, NetworkId};
 use kelva_base::journal::{SHAPE as JOURNAL, SUBJECT_SHAPE};
 use kelva_base::store::{Done, Prepared, SERVICE_LIMIT, ServiceWriter, Store, StoreError};
-use kelva_drivers::contract::{DeviceHealth, DeviceState, NetworkHealth, NetworkState, Usage};
+use kelva_drivers::contract::{
+    DeviceHealth, DeviceIdentity, DeviceState, NetworkHealth, NetworkState, Replacement, Usage,
+};
 use rusqlite::Connection;
 use serde_json::Value as Json;
 
@@ -263,6 +265,22 @@ impl Site {
         let device = &mut self.health.devices[number];
         device.changes += u64::from(device.state != state);
         device.state = state;
+    }
+
+    /// Another device answers for the device 0 from now on. The driver never forgets that.
+    fn is_replaced(&mut self) {
+        self.says(0, DeviceState::Replaced);
+        self.health.devices[0].last_replacement = Some(Replacement {
+            at: self.clock.clock().now(),
+            by: Some(DeviceIdentity::Bacnet(77)),
+        });
+    }
+
+    /// The other device that each entry names.
+    fn others(&self) -> Vec<Json> {
+        let told = self.told().into_iter();
+        told.map(|it| it.body["other_device"]["bacnet_instance"].clone())
+            .collect()
     }
 
     fn look(&mut self) -> Result<(), ChangeError<NotAppended>> {

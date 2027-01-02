@@ -72,6 +72,29 @@ fn one_whose_row_nobody_can_read_any_more_is_told_again_and_ends_and_all_others_
     }
 }
 
+/// Its end is told and the store has not taken it yet.
+#[test]
+fn one_that_is_well_when_nobody_can_read_its_row_any_more_has_no_further_entry_and_the_others_go_on()
+ {
+    let (device, other) = (device_id(0).to_string(), device_id(1).to_string());
+    for answer in [Answer::LostAndNotStored, Answer::LostButStored] {
+        let log = Log::new();
+        let mut site = in_trouble();
+        site.says(0, Online);
+        site.store.next = Answer::NotStored;
+        site.run(11 * MINUTE, SECOND);
+        site.spoils(&device, "state = 'lost'");
+        loses_a_try(&mut site, answer);
+        site.run(11 * MINUTE, SECOND);
+        let once = [("online", "offline", 30, 1)];
+        assert_eq!(site.says_of(&device), says(&once), "{answer:?}");
+        let of_other = [once[0], ("offline", "replaced", 900 + 660, 5)];
+        assert_eq!(site.says_of(&other), says(&of_other), "{answer:?}");
+        let lines = (log.with(CHANGED).len(), log.with(SPOILED).len());
+        assert_eq!(lines, (0, 1), "{answer:?}");
+    }
+}
+
 /// Taken away, with another state, or put in for one that had none: a device of the site, and one that it does not have.
 #[test]
 fn a_row_that_is_gone_or_another_one_makes_everything_go_on_from_the_rows_with_one_line() {

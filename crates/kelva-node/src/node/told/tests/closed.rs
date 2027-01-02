@@ -56,6 +56,27 @@ fn a_trouble_that_ends_and_comes_back_while_the_store_is_closed_has_no_entry_and
     );
 }
 
+/// The one entry goes from replaced to online, so it is about the other device.
+#[test]
+fn the_end_of_a_replaced_device_that_was_lost_while_the_store_is_closed_names_the_other_one() {
+    let mut site = Site::new(1);
+    site.run(2 * MINUTE, SECOND);
+    site.is_replaced();
+    site.look().unwrap();
+    site.store.next = Answer::NotStored;
+    site.becomes(Offline);
+    site.becomes(Online);
+    site.store.next = Answer::Stored;
+    site.look().unwrap();
+    // It was no longer replaced from the first look on that saw it lost.
+    let expected = [
+        ("online", "replaced", 120, 1),
+        ("replaced", "online", 150, 2),
+    ];
+    assert_eq!(site.says_all(), says(&expected));
+    assert_eq!(site.others(), [77, 77]);
+}
+
 /// What was told in between is only in the log. A worse state has the time of its own. A better one has that at which the one of
 /// the row, or one as bad, was last over.
 #[test]
