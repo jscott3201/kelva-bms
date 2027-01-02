@@ -26,6 +26,14 @@ fn ends_once(site: &Site, at: i64) {
     assert!(told[..2].iter().all(|it| it.body.get("reason").is_none()));
 }
 
+/// The last entry of a device.
+fn names_no_network(site: &mut Site) {
+    let kind = "node.device.health_changed";
+    let writer = &mut site.store.kept.writer;
+    let entry = writer.read(|moment| last_of_kind(moment, kind, u64::MAX));
+    assert_eq!(entry.unwrap().unwrap().others, []);
+}
+
 #[test]
 fn the_trouble_of_a_device_that_is_no_longer_in_the_site_ends_once_whatever_the_store_answers() {
     for answer in [
@@ -40,13 +48,7 @@ fn the_trouble_of_a_device_that_is_no_longer_in_the_site_ends_once_whatever_the_
         site.store.next = Answer::Stored;
         site.run(3 * SECOND, SECOND);
         ends_once(&site, 660);
-        let kind = "node.device.health_changed";
-        let entry = site
-            .store
-            .kept
-            .writer
-            .read(|moment| last_of_kind(moment, kind, u64::MAX));
-        assert_eq!(entry.unwrap().unwrap().others, []);
+        names_no_network(&mut site);
         // Nothing of it is left, for the next start either.
         site.starts_again();
         site.run(11 * MINUTE, 30 * SECOND);
@@ -91,6 +93,7 @@ fn a_device_that_was_well_goes_without_an_entry_and_one_that_comes_back_begins_a
         site.says_all()[1],
         says(&[("offline", "online", 151, 0)])[0]
     );
+    names_no_network(&mut site);
 }
 
 /// Nobody knows that its trouble is stored, and it goes before anybody can look.
