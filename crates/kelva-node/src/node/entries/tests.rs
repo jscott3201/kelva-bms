@@ -2,7 +2,10 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod last_entries;
+
 use std::fs;
+use std::mem::replace;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kelva_base::clock::{Clock, SimulatedClock};
@@ -48,16 +51,18 @@ fn message(part: Part) -> Telling {
     Telling::Part(Message::of(Untold::of(stalled(part)), Vec::new()).0)
 }
 
+/// A scan thread has lost one frame.
+const OVERRAN: Overran = Overran {
+    run: Stage::Ended,
+    runs: 1,
+    frames: 1,
+    longest_delay: Duration::ZERO,
+    began: MonotonicTime::from_origin(Duration::ZERO),
+};
+
 /// The same for the overruns of a scan thread.
-fn overruns(journal: &Journal) -> Telling {
-    let overran = Overran {
-        run: Stage::Ended,
-        runs: 1,
-        frames: 1,
-        longest_delay: Duration::ZERO,
-        began: journal.stamps().now().monotonic(),
-    };
-    let message = Message::of(Untold::of(overran), Vec::new()).0;
+fn overruns() -> Telling {
+    let message = Message::of(Untold::of(OVERRAN), Vec::new()).0;
     Telling::Scan("kelva-scan-0".to_owned(), message)
 }
 
@@ -73,7 +78,7 @@ fn waiting(journal: &Journal, part: Part) -> Waiting {
 fn keeper(journal: Journal) -> Keeper {
     Keeper {
         journal,
-        missing: 0,
+        missing: Missing::default(),
         failed: Arc::default(),
     }
 }
@@ -102,6 +107,8 @@ pub struct ByHand {
     /// `None` after the [end](Self::end).
     keeper: Option<Keeper>,
     waiting: Receiver<Waiting>,
+    /// How many entries the queue holds from the next [`run`](Self::run) on.
+    room: usize,
     give_back: Sender<Keeper>,
     /// How many changes of parts the entries tell of that were stored by [`store_next`](Self::store_next).
     pub changes_told: u64,
@@ -116,7 +123,7 @@ impl ByHand {
             hand_over: channel().0,
             stamps: Some(keeper.journal.stamps()),
             queue,
-            no_room: 0,
+            no_room: Missing::default(),
             failed: Arc::clone(&keeper.failed),
             without_keeper: Vec::new(),
             stop: Arc::new(Stop {
@@ -128,6 +135,7 @@ impl ByHand {
         let by_hand = Self {
             keeper: Some(keeper),
             waiting,
+            room: ROOM,
             give_back,
             changes_told: 0,
         };
@@ -147,6 +155,14 @@ impl ByHand {
         let is_stored = self.keeper.as_mut()?.store(next);
         self.changes_told += if is_stored { changes } else { 0 };
         Some((part, at, is_stored))
+    }
+
+    /// Does with all that waits now what the thread does, and comes back. What is put in after that waits for the next call.
+    fn run(&mut self, entries: &mut Entries) {
+        let (queue, waiting) = sync_channel(self.room);
+        drop(replace(&mut entries.queue, queue));
+        let waited = replace(&mut self.waiting, waiting);
+        self.keeper.as_mut().unwrap().run(&waited, &entries.stop);
     }
 
     /// Ends as the thread does when it panics. What waits is gone with it.
@@ -178,9 +194,9 @@ impl ByHand {
     }
 }
 
-/// How many entries found no room since the last one that did.
+/// How many entries found no room since the last one of their source that did.
 pub fn without_room_so_far(entries: &Entries) -> u64 {
-    entries.no_room
+    entries.no_room.sum()
 }
 
 /// How many tries have failed.
@@ -259,7 +275,7 @@ fn overruns_that_the_store_refused_are_none_of_what_the_next_part_misses() {
     let mut keeper = keeper(journal(&folder));
     let (here, away) = (folder.store(), folder.store().with_file_name("away"));
     let refused = Waiting {
-        telling: overruns(&keeper.journal),
+        telling: overruns(),
         ..waiting(&keeper.journal, Part::Scan)
     };
     fs::rename(&here, &away).unwrap();
@@ -392,8 +408,7 @@ fn all_that_waits_at_the_stop_is_stored_when_the_store_takes_it() {
     assert_eq!(log.with("misses"), Vec::<String>::new());
 }
 
-/// It counts from the call, and an entry that was stored in between changes nothing. The overruns are none of the entries
-/// that the parts miss.
+/// It counts from the call, and an entry that was stored in between changes nothing.
 #[test]
 fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
     let folder = Folder::new();
@@ -401,7 +416,6 @@ fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
     let clock = SimulatedClock::starting_at(UNIX_EPOCH);
     let mut all = Entries::start(clock.clock()).unwrap();
     let journal = journal(&folder);
-    let overruns = overruns(&journal);
     all.keep(journal);
     all.stop.call();
     let [first, second, third, fourth, ..] = PARTS;
@@ -412,7 +426,7 @@ fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
     until_stored(&folder, 2);
     clock.advance(Duration::from_nanos(1));
     all.put(message(third));
-    all.put(overruns);
+    all.put(overruns());
     all.put(message(fourth));
     assert_eq!(all.stop(last()), Ok(()));
     let expected = [first, second].map(|part| (part.code().to_owned(), 0));
@@ -420,7 +434,7 @@ fn no_try_begins_later_than_a_second_after_the_stop_was_called() {
     let kinds = entries(&folder).into_iter().map(|(kind, ..)| kind);
     let kinds: Vec<_> = kinds.skip(expected.len()).collect();
     assert_eq!(kinds, ["node.process.stopped"]);
-    let missing = "ERROR the journal misses the last entries of the parts missing=2";
+    let missing = "ERROR the journal misses the last entries missing=3";
     assert_eq!(log.with("misses the last entries"), [missing]);
 }
 
@@ -447,8 +461,7 @@ fn what_found_no_room_before_the_stop_is_among_the_missing() {
             all.keep(journal);
         }
         assert_eq!(all.stop(last()), Ok(()));
-        let expected =
-            format!("ERROR the journal misses the last entries of the parts missing={missing}");
+        let expected = format!("ERROR the journal misses the last entries missing={missing}");
         assert_eq!(log.with("misses the last entries"), [expected]);
     }
 }

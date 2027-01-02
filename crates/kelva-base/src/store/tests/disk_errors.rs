@@ -296,6 +296,27 @@ fn a_pause_that_is_passed_over_lets_one_try_through_and_the_next_one_is_as_long_
     }
 }
 
+/// The file is away for seven tries, so the pause after the last of them is a minute.
+#[test]
+fn a_writer_that_passes_over_the_pause_asks_the_disk_once_although_the_last_tries_have_failed() {
+    let (folder, _store, _writer, mut second) = two_writers();
+    end(&folder, &mut second);
+    let is_gone = StoreError::NotOpen(Box::new(StoreError::Gone));
+    let (here, away) = (folder.file(), folder.file().with_file_name("away"));
+    fs::rename(&here, &away).unwrap();
+    for _ in 0..7 {
+        second.pass_over_the_pause();
+        let read = second.read(|moment| notes_of(moment));
+        assert_eq!(read, Err(is_gone.clone()));
+    }
+    fs::rename(&away, &here).unwrap();
+    let refused = Err(ChangeError::NotStored(is_gone));
+    assert_eq!(write(&mut second, "in the pause"), refused);
+    second.pass_over_the_pause();
+    write(&mut second, "two").unwrap();
+    assert_eq!(notes(&folder), ["one", "two"]);
+}
+
 const LONG_AGO: Duration = Duration::from_secs(60);
 
 // The last step.

@@ -20,6 +20,9 @@ No page or API shows the other entries yet.
   end with exit code 3, a disk that did not take the last record, or a start that the node gave up because it could not
   find out whether the disk had it.
 - **Each stop** has its cause, each part that did not stop in time, and how many values may still be on the equipment.
+  `not_stored_before` is how many entries the disk did not take and no later entry tells of: of the parts, of the scan
+  threads and of the clock. It is 0 when none is missing. The node asks the disk for the entry of the stop in any case, also
+  right after the disk has failed.
 - **A part of the node that hangs** has an entry when the node notices it, and one when the part goes on. A part that
   ends without being asked, is started again or is parked has one too. Each entry says how many entries before it the disk did not take. When the node
   [ends itself](/configure/when-a-part-of-the-node-fails/#when-the-node-ends-itself) for a part, there may be no time

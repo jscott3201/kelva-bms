@@ -8,9 +8,9 @@
 //!
 //! `node.process.stopped` is the last thing that the node writes. It is there whenever the node came to its own end,
 //! also when a start failed after it was counted. So a start that has none was killed, lost its power, ended its process
-//! because it [could not go on](super::CoreFault), had a store that did not take it, or never learned that it was counted:
-//! the store took the start and could not say so in time. A part that was given up may write until the process ends, and
-//! then its entry comes after this one.
+//! because it [could not go on](super::CoreFault), had a store that refused it when it was asked, or never learned that it
+//! was counted: the store took the start and could not say so in time. A part that was given up may write until the process
+//! ends, and then its entry comes after this one.
 //!
 //! `node.part.changed` is a change of the [state](kelva_base::supervision::ChildState) of a part that belongs to no
 //! ordinary start or stop. It is [stored](super::entries) a moment after the change and has the time of the change. One
@@ -210,10 +210,12 @@ impl Journal {
         written.map(drop).map_err(|error| error.to_string())
     }
 
-    /// Writes the entry of the stop, and lets go of the store. It tries once: the next start sees that there is none.
+    /// Writes the entry of the stop, and lets go of the store. It tries once: the next start sees that there is none. That
+    /// try [asks the store itself](Writer::pass_over_the_pause), also right after the disk has failed.
     ///
     /// The error says why it is not stored, or that nobody knows whether it is.
     pub(super) fn stop(mut self, stopped: Stopped) -> Result<(), String> {
+        self.writer.pass_over_the_pause();
         self.write(self.stamps.now(), false, stopped)
     }
 }
@@ -378,10 +380,20 @@ pub(super) struct Stopped {
     claims_left: Count,
     /// How many claims the store has in another state than they are in.
     ends_not_stored: Count,
+    /// How many entries of this start before this one the journal misses: of the parts, of the scan threads, of the steps of
+    /// the clock and of the trust in it. It counts the tries, of which one change can have many. One counts when it was not
+    /// stored and no entry that was made after it and is stored has told of it. It is 0 when none is missing. It can be too
+    /// high and never too low, because one of which nobody knows whether it is stored counts.
+    ///
+    /// It does not count what never had an entry: a change that was held back, and what a look at the clock has found that
+    /// the node could not take over at the stop. Nor does it count `runtime.snapshots.refused`, which a start writes once by
+    /// itself. The log tells of each of these.
+    pub(super) not_stored_before: u64,
 }
 
 impl Stopped {
-    /// What there is to say after these `steps`. `claims` is `None` when nobody knows how they stand.
+    /// What there is to say after these `steps`. `claims` is `None` when nobody knows how they stand. How many entries the
+    /// journal misses is known only when nothing waits for the store any more, and is put in [there](super::entries).
     pub(super) fn of(cause: Cause, steps: &[(Part, StepEnd)], claims: Option<&ClaimsLeft>) -> Self {
         let (cause, part) = match cause {
             Cause::Asked => (Why::Asked, None),
@@ -394,6 +406,7 @@ impl Stopped {
             given_up: GivenUp::of(steps),
             claims_left: Count::of(claims.map(ClaimsLeft::on_the_equipment)),
             ends_not_stored: Count::of(claims.map(ClaimsLeft::not_recorded)),
+            not_stored_before: 0,
         }
     }
 }
@@ -616,6 +629,7 @@ mod tests {
                 Cause::StartFailed(part),
             ] {
                 let mut stopped = Stopped::of(cause, &[], None);
+                stopped.not_stored_before = u64::MAX;
                 for count in [None, Some(usize::MAX)] {
                     let count = Count::of(count);
                     (stopped.claims_left, stopped.ends_not_stored) = (count, count);

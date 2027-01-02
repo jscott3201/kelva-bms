@@ -11,11 +11,26 @@
 //! An entry has the time when it was put into the queue. As each is tried once, its own try never makes one late. One that
 //! waited while a try for an entry before it failed is late, and a moment in the queue makes none late.
 //!
+//! # The last entries
+//!
 //! The last entry of the node is that of its stop, so the thread gives the journal back then. It goes on for as long as
 //! the store takes what waits, and begins no try later than [a second](LAST_TRY) after the stop was called. A try that
-//! fails then is its last. What still waits is counted, and the log says how many are missing. The step of the journal
-//! has the time for this second, for a try at a busy store that began in it, and for the entry of the stop.
+//! begins after the call and fails is its last. One that was already running then is not, and the next entry is still tried.
+//! The step of the journal has the time for this second, for a try at a busy store that began in it, and for the entry of
+//! the stop.
+//!
+//! After an error of the disk the [writer](kelva_base::store::Writer) leaves the store alone for a while and refuses every
+//! change with the last error. That holds while the node runs. Nobody tries again after a stop, so two tries [ask the store
+//! itself](kelva_base::store::Writer::pass_over_the_pause) then, whatever that pause says: the first that begins after the
+//! call, and the one of the stop's entry.
+//!
+//! The entry of the stop says how many entries the journal misses, and so does the log. One counts when it was not stored
+//! and no entry that was made after it and is stored has told of it. The next one of any part tells how many of the parts
+//! are missing. The next one of the same scan thread, of the steps of the clock or of the trust in it has all that was
+//! untold of its own. So each of these has [a count of its own](Missing), and an entry that is stored takes away only what
+//! was made before it.
 
+use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
@@ -58,12 +73,57 @@ pub(super) enum Telling {
     Trust(Message<clock::Change>),
 }
 
+impl Telling {
+    /// Whose entry it is. Without a wildcard, so that whoever adds a kind says it, and the stop counts that kind too.
+    fn source(&self) -> Source {
+        match self {
+            Self::Part(_) => Source::Parts,
+            Self::Scan(thread, _) => Source::Scan(thread.clone()),
+            Self::Steps(_) => Source::Steps,
+            Self::Trust(_) => Source::Trust,
+        }
+    }
+}
+
+/// Whose entries tell of each other: each has, or counts, what the ones before it were to tell and did not.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Source {
+    /// All parts together.
+    Parts,
+    /// The scan thread with this name.
+    Scan(String),
+    /// The steps of the clock.
+    Steps,
+    /// The trust in the clock.
+    Trust,
+}
+
+/// How many entries of each source are missing and have no later one that tells of them. It counts the tries.
+#[derive(Default)]
+struct Missing(HashMap<Source, u64>);
+
+impl Missing {
+    fn add(&mut self, source: Source, entries: u64) {
+        *self.0.entry(source).or_default() += entries;
+    }
+
+    /// Takes away those of `source`, for an entry that was made after them.
+    fn take(&mut self, source: &Source) -> u64 {
+        self.0.remove(source).unwrap_or(0)
+    }
+
+    /// Of all sources together.
+    fn sum(&self) -> u64 {
+        self.0.values().sum()
+    }
+}
+
 /// An entry that waits for the store.
 struct Waiting {
     /// When it was made.
     stamp: Stamp,
     telling: Telling,
-    /// How many of the parts found no room since the one before it.
+    /// How many of its source found no room since the one before it.
     no_room_before: u64,
     /// How many tries had failed when it was made.
     failed_before: u64,
@@ -100,8 +160,8 @@ pub(super) struct Entries {
     /// There once the journal is.
     stamps: Option<Stamps>,
     queue: SyncSender<Waiting>,
-    /// How many of the parts found no room since the last one that did.
-    no_room: u64,
+    /// Those that found no room since the last one of their source that did, or were made before there was a journal.
+    no_room: Missing,
     /// How many tries have failed. The thread counts them.
     failed: Arc<AtomicU64>,
     /// The parts of which the log says that nobody stores their changes. Nobody will again, so it says that once.
@@ -129,7 +189,7 @@ impl Entries {
         let keeps = move || {
             let mut keeper = Keeper {
                 journal: journal.recv().ok()?,
-                missing: 0,
+                missing: Missing::default(),
                 failed: counts,
             };
             keeper.run(&waiting, &called);
@@ -140,7 +200,7 @@ impl Entries {
             hand_over,
             stamps: None,
             queue,
-            no_room: 0,
+            no_room: Missing::default(),
             failed,
             without_keeper: Vec::new(),
             stop,
@@ -160,15 +220,18 @@ impl Entries {
         self.stamps.is_some()
     }
 
-    /// Takes an entry that is made now. It never waits.
+    /// Takes an entry that is made now. It never waits. One that is made before there is a [journal](Self::keep) is gone,
+    /// like one that finds no room.
     pub(super) fn put(&mut self, telling: Telling) {
+        let source = telling.source();
         let Some(stamps) = &self.stamps else {
+            self.no_room.add(source, 1);
             return;
         };
         let waiting = Waiting {
             stamp: stamps.now(),
             telling,
-            no_room_before: self.no_room,
+            no_room_before: self.no_room.take(&source),
             failed_before: self.failed.load(Ordering::Acquire),
         };
         let has_its_share = matches!(
@@ -180,13 +243,11 @@ impl Entries {
             false => self.queue.try_send(waiting),
         };
         let (refused, is_full) = match sent {
-            Ok(()) => {
-                self.no_room = 0;
-                return;
-            }
+            Ok(()) => return,
             Err(TrySendError::Full(refused)) => (refused, true),
             Err(TrySendError::Disconnected(refused)) => (refused, false),
         };
+        self.no_room.add(source, refused.no_room_before + 1);
         let why = match is_full {
             true => "too many entries wait",
             false => "nobody stores the entries any more",
@@ -200,7 +261,6 @@ impl Entries {
             Telling::Steps(message) => return misses_the_clock(STEPS, &message.untold(), why),
             Telling::Trust(message) => return misses_the_clock(TRUST, &message.untold(), why),
         };
-        self.no_room += 1;
         let Change { part, after, .. } = message.untold().news;
         if is_full {
             if !message.is_known_to_miss_one() {
@@ -216,17 +276,18 @@ impl Entries {
     /// the store.
     ///
     /// The error says why the last entry is not stored, or that nobody knows whether it is.
-    pub(super) fn stop(self, last: Stopped) -> Result<(), String> {
+    pub(super) fn stop(self, mut last: Stopped) -> Result<(), String> {
         self.stop.call();
         // The thread hears that nothing more comes.
         drop((self.hand_over, self.queue));
         let Ok(Some(keeper)) = self.keeper.join() else {
             return Err("the thread that had the journal died of a panic".to_owned());
         };
-        let missing = keeper.missing + self.no_room;
+        let missing = keeper.missing.sum() + self.no_room.sum();
         if missing > 0 {
-            error!(missing, "the journal misses the last entries of the parts");
+            error!(missing, "the journal misses the last entries");
         }
+        last.not_stored_before = missing;
         keeper.journal.stop(last)
     }
 }
@@ -256,8 +317,8 @@ fn misses_the_clock<N: News>(of: &str, untold: &Untold<N>, error: &str) {
 /// The end of the queue where the entries are stored.
 struct Keeper {
     journal: Journal,
-    /// How many entries of the parts were not stored since the last one that was. None says so yet.
-    missing: u64,
+    /// Those that were not stored since the last one of their source that was. None says so yet.
+    missing: Missing,
     /// How many tries have failed.
     failed: Arc<AtomicU64>,
 }
@@ -269,12 +330,18 @@ impl Keeper {
         while let Ok(next) = waiting.recv() {
             is_over |= stop.is_past_the_last_try();
             if is_over {
-                let is_of_a_part = matches!(next.telling, Telling::Part(_));
-                self.missing += next.no_room_before + u64::from(is_of_a_part);
-            } else {
-                let is_stored = self.store(next);
-                is_over = !is_stored && stop.is_called();
+                let source = next.telling.source();
+                self.missing.add(source, next.no_room_before + 1);
+                continue;
             }
+            // Asked before the try, because one that already runs when the stop is called is not the last.
+            let begins_after_the_call = stop.is_called();
+            if begins_after_the_call {
+                // Only the first one can find a pause. When it is stored there is none any more, and else it is the last.
+                self.journal.writer.pass_over_the_pause();
+            }
+            let is_stored = self.store(next);
+            is_over = begins_after_the_call && !is_stored;
         }
     }
 
@@ -287,10 +354,11 @@ impl Keeper {
             no_room_before,
             failed_before,
         } = waiting;
-        self.missing += no_room_before;
+        let source = telling.source();
+        let missing = self.missing.take(&source) + no_room_before;
         let is_late = self.failed.load(Ordering::Relaxed) > failed_before;
-        match telling {
-            Telling::Part(message) => self.store_change(stamp, is_late, message),
+        let is_stored = match telling {
+            Telling::Part(message) => self.store_change(stamp, is_late, message, missing),
             Telling::Scan(thread, message) => self.store_overran(stamp, is_late, thread, message),
             Telling::Steps(message) => {
                 let body = ClockStepped::from(&message.untold());
@@ -300,23 +368,32 @@ impl Keeper {
                 let body = ClockTrustChanged::from(&message.untold());
                 self.store_of_the_clock(TRUST, stamp, is_late, message, body)
             }
+        };
+        if !is_stored {
+            self.missing.add(source, missing + 1);
         }
+        is_stored
     }
 
-    fn store_change(&mut self, stamp: Stamp, is_late: bool, message: Message<Change>) -> bool {
+    /// `missing` are the entries of the parts before this one that the journal misses.
+    fn store_change(
+        &mut self,
+        stamp: Stamp,
+        is_late: bool,
+        message: Message<Change>,
+        missing: u64,
+    ) -> bool {
         // Those before it went through here, or found no room.
         let untold = message.untold();
         let (change, refused) = (untold.news, untold.refused);
         let (part, after, held_back) = (change.part, change.after, untold.held_back());
-        let body = PartChanged::of(change, held_back, self.missing);
+        let body = PartChanged::of(change, held_back, missing);
         if let Err(error) = self.write(stamp, is_late, body) {
-            self.missing += 1;
             if refused == 0 {
                 error!(%part, %after, error, "the journal misses a change of a part");
             }
             return false;
         }
-        self.missing = 0;
         message.confirm();
         if refused > 0 {
             info!(%part, %after, held_back, refused, "the journal has the state of a part again");
