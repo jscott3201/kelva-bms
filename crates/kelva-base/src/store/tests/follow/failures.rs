@@ -1,5 +1,6 @@
 //! A death, a disk that fails and input that is wrong.
 
+use std::path::Path;
 use std::sync::mpsc;
 
 use super::*;
@@ -207,84 +208,138 @@ fn a_number_that_does_not_fit_is_refused() {
     assert_eq!(follow(&mut writer, PUMPS, &[], highest), Ok([1, 0, 0, 0]));
 }
 
-#[test]
-fn a_table_that_cannot_be_followed_is_refused_before_anything_is_read() {
-    let of = |table: Table| Wanted::of(table, []).map(drop);
-    let named = |name, indexes| Table {
+/// The pumps under another name.
+fn named(name: &'static str) -> Table {
+    Table {
         shape: Shape {
             name,
+            ..PUMPS.shape
+        },
+        ..PUMPS
+    }
+}
+
+fn refused(table: Table) -> Option<Misuse> {
+    Wanted::of(table, [row("a", "One", "on")]).err()
+}
+
+/// The name of each table that a file of this folder makes, but for those of the tests.
+fn tables_in(folder: &Path) -> Vec<String> {
+    let inside = fs::read_dir(folder).unwrap().map(|it| it.unwrap().path());
+    let inside = inside.filter(|path| path.file_stem().is_some_and(|name| name != "tests"));
+    let tables = inside.flat_map(|path| {
+        if path.is_dir() {
+            return tables_in(&path);
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        let lines = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"));
+        let made = lines.filter_map(|line| line.split_once("CREATE TABLE "));
+        made.map(|(_, name)| name.split(' ').next().unwrap().to_owned())
+            .collect()
+    });
+    tables.collect()
+}
+
+/// They are read from the sources of the crate, so one that is added later is among them.
+#[test]
+fn no_table_of_this_crate_and_none_of_sqlite_is_followed_whatever_it_is_called() {
+    let folder = Folder::new();
+    let store = Store::open(&folder.file()).unwrap();
+    let shapes = [
+        journal::SHAPE,
+        journal::SUBJECT_SHAPE,
+        crate::store::start::SHAPE,
+        WRITER_SHAPE,
+    ];
+    let _writer = store.writer(&shapes).unwrap();
+    let files = folder.files();
+    let tables = tables_in(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    for shape in shapes {
+        assert!(tables.iter().any(|name| name == shape.name), "{tables:?}");
+    }
+    let of_sqlite = ["sqlite_sequence", "sqlite_schema"].map(str::to_owned);
+    for name in tables.into_iter().chain(of_sqlite) {
+        let other_ways = [
+            name.to_uppercase(),
+            format!("\"{name}\""),
+            format!("[{name}]"),
+            format!("main.{name}"),
+            format!(" {name}"),
+        ];
+        let name: &str = name.leak();
+        assert_eq!(refused(named(name)), Some(Misuse::OfTheStore(name)));
+        for other in other_ways {
+            let other: &str = other.leak();
+            assert_eq!(refused(named(other)), Some(Misuse::NotPlain(other)));
+        }
+    }
+    assert!(folder.files() == files);
+}
+
+#[test]
+fn a_name_that_is_not_plain_is_refused_for_the_table_and_for_each_column() {
+    for name in [
+        "", "Pump", "pumP", "a.b", "a\"b", "a b", "a-b", "a;b", "a'b", "1a", "_a", "é", "aé", "a\0",
+    ] {
+        let wrong = Some(Misuse::NotPlain(name));
+        let of_a_column: &'static [&'static str] = vec!["speed", name].leak();
+        for table in [
+            named(name),
+            Table { id: name, ..PUMPS },
+            Table {
+                only: Some((name, "field")),
+                ..PUMPS
+            },
+            Table {
+                gone: Gone::Retired(name),
+                ..PUMPS
+            },
+            Table {
+                columns: of_a_column,
+                ..PUMPS
+            },
+        ] {
+            assert_eq!(refused(table), wrong, "{table:?}");
+        }
+    }
+    // These are names. The two beginnings are only those of a table.
+    let columns = &["a", "z9_", "base_name", "sqlite_name"];
+    let wanted = Wanted::of(Table { columns, ..PUMPS }, []);
+    assert!(wanted.is_ok());
+}
+
+#[test]
+fn a_table_that_cannot_be_followed_is_refused_before_anything_is_read() {
+    let indexed = |indexes| Table {
+        shape: Shape {
             indexes,
             ..PUMPS.shape
         },
         ..PUMPS
     };
-    let journal = Table {
-        shape: journal::SHAPE,
-        ..ZONES
-    };
-    let subjects = Table {
-        shape: journal::SUBJECT_SHAPE,
-        ..ZONES
-    };
+    let with = |columns| Table { columns, ..PUMPS };
     let pump = "made_pump";
     for (table, misuse) in [
-        (journal, Misuse::OfTheBase("base_journal")),
-        (subjects, Misuse::OfTheBase("base_journal_subject")),
+        (indexed(&[]), Misuse::NoIndexById(pump)),
         (
-            named("BASE_Journal", &[]),
-            Misuse::OfTheBase("BASE_Journal"),
-        ),
-        (named(pump, &[]), Misuse::NoIndexById(pump)),
-        (
-            named(pump, &[("i", "CREATE INDEX i ON made_pump (id)")]),
+            indexed(&[("i", "CREATE INDEX i ON made_pump (id)")]),
             Misuse::NoIndexById(pump),
         ),
         (
-            named(
-                pump,
-                &[("i", "CREATE UNIQUE INDEX i ON made_pump (id, name)")],
-            ),
+            indexed(&[("i", "CREATE UNIQUE INDEX i ON made_pump (id, name)")]),
             Misuse::NoIndexById(pump),
         ),
-        (
-            Table {
-                columns: &[],
-                ..PUMPS
-            },
-            Misuse::NoColumn(pump),
-        ),
-        (
-            Table {
-                columns: &["name", "Name"],
-                ..PUMPS
-            },
-            Misuse::ColumnTwice("Name"),
-        ),
-        (
-            Table {
-                columns: &["name", "id"],
-                ..ZONES
-            },
-            Misuse::ColumnTwice("id"),
-        ),
-        (
-            Table {
-                columns: &["source"],
-                ..PUMPS
-            },
-            Misuse::ColumnTwice("source"),
-        ),
-        (
-            Table {
-                columns: &["retired_in"],
-                ..PUMPS
-            },
-            Misuse::ColumnTwice("retired_in"),
-        ),
+        (with(&[]), Misuse::NoColumn(pump)),
+        (with(&["name", "name"]), Misuse::ColumnTwice("name")),
+        (with(&["name", "id"]), Misuse::ColumnTwice("id")),
+        (with(&["source"]), Misuse::ColumnTwice("source")),
+        (with(&["retired_in"]), Misuse::ColumnTwice("retired_in")),
     ] {
-        assert_eq!(of(table), Err(misuse), "{table:?}");
+        assert_eq!(refused(table), Some(misuse), "{table:?}");
     }
-    assert_eq!(BOTH.map(of), [Ok(()), Ok(())]);
+    assert_eq!(BOTH.map(refused), [None, None]);
 }
 
 #[test]

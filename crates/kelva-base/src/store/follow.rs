@@ -44,7 +44,8 @@ const STEP: usize = 1_000;
 /// A table that follows the head, and what of it is to be changed here.
 #[derive(Clone, Copy, Debug)]
 pub struct Table {
-    /// The table. None of `kelva-base`: nothing changes or deletes an entry of the journal.
+    /// The table. None of `kelva-base` and none of SQLite: nothing changes or deletes an entry of the journal. This name, and
+    /// that of each column below, has only lower-case letters, digits and `_`, and begins with a letter.
     pub shape: Shape,
     /// The column with the id, which is `TEXT NOT NULL` and has a unique index of its own.
     pub id: &'static str,
@@ -85,9 +86,16 @@ impl Table {
     /// Refuses a description that cannot be followed.
     fn check(&self) -> Result<(), Misuse> {
         let name = self.shape.name;
-        // A name in another case is the same name to SQLite.
-        if name.to_ascii_lowercase().starts_with("base_") {
-            return Err(Misuse::OfTheBase(name));
+        let others = [Some(self.id), self.only.map(|(column, _)| column)];
+        let others = others.into_iter().chain([self.retired()]).flatten();
+        let columns: Vec<_> = others.chain(self.columns.iter().copied()).collect();
+        // SQL has no case, and a name with a dot or a quotation mark could lead to a table that the next check refuses.
+        let mut names = [name].into_iter().chain(columns.iter().copied());
+        if let Some(wrong) = names.find(|name| !is_plain(name)) {
+            return Err(Misuse::NotPlain(wrong));
+        }
+        if name.starts_with("base_") || name.starts_with("sqlite_") {
+            return Err(Misuse::OfTheStore(name));
         }
         // Without it two rows can have one id, and a comparison that goes by the id can pass over one of them.
         let by_id = format!(" ON {name} ({})", self.id);
@@ -98,12 +106,8 @@ impl Table {
         if self.columns.is_empty() {
             return Err(Misuse::NoColumn(name));
         }
-        let others = [Some(self.id), self.only.map(|(column, _)| column)];
-        let others = others.into_iter().chain([self.retired()]).flatten();
-        let names: Vec<_> = others.chain(self.columns.iter().copied()).collect();
-        for (place, column) in names.iter().enumerate() {
-            let is_it = |other: &&str| other.eq_ignore_ascii_case(column);
-            if names[..place].iter().any(is_it) {
+        for (place, column) in columns.iter().enumerate() {
+            if columns[..place].contains(column) {
                 return Err(Misuse::ColumnTwice(column));
             }
         }
@@ -164,6 +168,12 @@ impl Table {
         };
         format!("UPDATE {name} SET {sets} WHERE {row}")
     }
+}
+
+/// Whether a name has only lower-case letters, digits and `_`, and begins with a letter.
+fn is_plain(name: &str) -> bool {
+    let is_one = |ch: char| matches!(ch, 'a'..='z' | '0'..='9' | '_');
+    name.starts_with(|ch: char| ch.is_ascii_lowercase()) && name.chars().all(is_one)
 }
 
 /// The rows that the head has for a [`Table`], by their ids.
@@ -399,8 +409,11 @@ impl Difference<'_> {
 /// What is wrong with a [`Table`] or with the rows that are [wanted](Wanted::of) of it: a defect of whoever gives them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Misuse {
-    /// The table with this name is one of `kelva-base`, such as the journal.
-    OfTheBase(&'static str),
+    /// This name of the table or of a column has something else in it than lower-case letters, digits and `_`, or does not
+    /// begin with a letter.
+    NotPlain(&'static str),
+    /// The table with this name is one of `kelva-base`, such as the journal, or of SQLite.
+    OfTheStore(&'static str),
     /// The table with this name has no unique index over the id alone.
     NoIndexById(&'static str),
     /// No column of the table with this name is to be written.
@@ -418,7 +431,8 @@ pub enum Misuse {
 impl fmt::Display for Misuse {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OfTheBase(table) => write!(f, "the table {table} follows no site revision"),
+            Self::NotPlain(name) => write!(f, "{name:?} is no name of a table or a column here"),
+            Self::OfTheStore(table) => write!(f, "the table {table} belongs to the store itself"),
             Self::NoIndexById(table) => write!(f, "the table {table} has no unique index by id"),
             Self::NoColumn(table) => write!(f, "no column of the table {table} is to be written"),
             Self::ColumnTwice(column) => write!(f, "the column {column} is named twice"),

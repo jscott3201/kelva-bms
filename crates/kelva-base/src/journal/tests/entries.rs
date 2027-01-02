@@ -466,13 +466,23 @@ fn no_statement_of_this_crate_deletes_or_changes_a_row() {
     // But for this one, of another table.
     let raises = "INSERT INTO BASE_WRITER (PART, GENERATION) VALUES (?, 1) \
         ON CONFLICT (PART) DO UPDATE SET GENERATION = GENERATION + 1 RETURNING GENERATION";
+    // And for these two in one file, which refuses each table of this crate by its name.
+    let follows = [
+        "\"DELETE FROM {NAME} WHERE {ROW}\"",
+        "\"UPDATE {NAME} SET {SETS} WHERE {ROW}\"",
+    ];
     let sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
     assert!(sources.iter().any(|path| path.ends_with("src/journal.rs")));
     for path in sources {
         let text = fs::read_to_string(&path).unwrap().to_uppercase();
         let words = text.split(|ch: char| ch.is_whitespace() || ch == '\\');
         let text = words.filter(|word| !word.is_empty());
-        let text = text.collect::<Vec<_>>().join(" ").replace(raises, "");
+        let mut text = text.collect::<Vec<_>>().join(" ").replace(raises, "");
+        if path.ends_with("src/store/follow.rs") {
+            for statement in follows {
+                text = text.replacen(statement, "", 1);
+            }
+        }
         for words in [
             "DELETE FROM",
             "UPDATE ",
