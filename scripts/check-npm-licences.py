@@ -706,7 +706,8 @@ def program_failures() -> list[str]:
             ("an_entry_without_a_reason", policy(ws=entries({"tool": {"wide": "w"}})),
              "gives 'tool' neither"),
             ("an_empty_workspace", policy(ws={}), "has a key 'ws' that is not"),
-            ("a_number_past_the_limit", '{"ws": ' + "1" * 5000 + "}", "is not JSON (Exceeds the limit"),
+            ("a_number_past_the_limit", '{"ws": ' + "1" * 5000 + "}",
+             "is not JSON (Exceeds the limit"),
             ("a_file_that_is_no_json", '{\n  "ws": x\n}\n', "is not JSON (line 2:"),
             ("a_file_that_nests_too_deeply", "[" * 1_000_000, "nests too deeply"),
         ):
