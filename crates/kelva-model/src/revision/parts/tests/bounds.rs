@@ -43,7 +43,7 @@ fn a_value_of_any_length_in_a_row_is_not_taken_out_of_the_store() {
         format!("INSERT INTO model_revision_part VALUES (5, {section}, {part}, {digest})")
     });
     let named = [&puts[0], &puts[1]].map(|puts| after(&|hand| hand.does(puts)));
-    let sites = puts.map(|puts| after(&|hand| hand.does_beside_the_index(&puts)));
+    let sites = puts.map(|puts| after(&|hand| hand.does_beside("by_part", &puts)));
     let mut old = after(&|hand| {
         hand.does(&format!(
             "UPDATE model_revision_part SET digest = {digest} WHERE revision = 1 AND section = 'drivers'"

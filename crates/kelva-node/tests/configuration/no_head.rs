@@ -33,11 +33,12 @@ pub const OF_ANOTHER_NODE: &str = "Start the version of the node that has writte
 pub const OF_ANOTHER_PROGRAM: &str = "Look first at `path` in `[store]` of the node file. ";
 pub const NAME_A_ZONE: &str = "Name the time zone of the site in the node file, as `time_zone` in `[site]`, and start the node again. ";
 pub const NO_START_GETS_OUT: &str = "Starting the node again does not help: ";
-pub const NO_MORE_CHANGES: &str = "If the change takes a point of the allow list or a level away, leave the node stopped and go on with the \
-     copy. If no node has ever run with this store, name a new one as `path` in `[store]`. If nobody has the node file any \
-     more with which the node ran last, take back what was changed in it since. If the node ran last in another version, \
-     start that one. Put back the node file with which the node ran last. With it the node runs as before, but nothing of \
-     the site can be changed in this store any more. Before something has to be changed: ";
+pub const NO_MORE_CHANGES: &str = "If no node has ever run with this store, name a new one as `path` in `[store]`. If nobody has the node \
+     file any more with which the node ran last, take back what was changed in it since. If the node ran last in another \
+     version, start that one. If the change was to keep the node from writing to a point, or from writing some values to \
+     it, take the point out of the `allow_list` of that file before you start the node. The allow list and the levels can \
+     still be changed. Put back the node file with which the node ran last. With it the node goes on as before, but nothing \
+     of the site can be changed in this store any more. Before something has to be changed: ";
 const WAYS_OUT: [&str; 11] = [
     AGAIN,
     MAKE_ROOM,
@@ -67,11 +68,13 @@ pub fn renamed() -> Configuration {
     accepted(&edit(&good(), "Operating mode", "Quiet hours"))
 }
 
-/// Asserts that the refusal says this, names this way out and no other one, and shows nothing that a person has written.
+/// Asserts that the refusal says this, names this way out and no other one, and shows nothing that a person has written. A
+/// person waits in the log for `the node runs`, so no refusal has that.
 #[track_caller]
 pub fn says(refused: &NoHead, begins: &str, way_out: &str) {
     let (text, debug) = (refused.to_string(), format!("{refused:?}"));
     assert!(text.starts_with(begins), "{text}");
+    assert!(!text.contains("the node runs"), "{text}");
     let ways = WAYS_OUT.into_iter().filter(|it| text.contains(it));
     assert_eq!(ways.collect::<Vec<_>>(), [way_out], "{text}");
     let has_a_copy = WITH_A_COPY.contains(&way_out);

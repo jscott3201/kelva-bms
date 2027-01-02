@@ -297,15 +297,19 @@ fn expect_its_changes(moment: &Transaction<'_>, of: &Digests) -> Result<(), Unre
 /// Refuses when a part is named under a number above that of the head. Nobody reads such a row, and the revision that gets
 /// the number would take it for its own. It names the one with the lowest number, and of several the one that was stored
 /// first. So it reads one row, however many there are, while nobody else can write.
+///
+/// The revision 1 is stored together with its names. So without a head any row refuses it, whatever its number and its names
+/// are, and also one that only the table has, or only one of the two indexes that a reader goes through: nobody could read the
+/// revision 1 beside it. No name is read for that. When the row cannot be found by its number, it is named under that one.
 pub(super) fn expect_none_later(
     change: &Transaction<'_>,
     head: Option<u64>,
 ) -> Result<(), NotPublished> {
-    let head = head.map_or(i64::MIN, |head| i64::try_from(head).unwrap_or(i64::MAX));
+    let above = head.map_or(i64::MIN, |head| i64::try_from(head).unwrap_or(i64::MAX));
     let sql = format!(
         "SELECT {SHORT}, revision FROM model_revision_part WHERE revision > ? ORDER BY revision, rowid LIMIT 1"
     );
-    let later = change.query_row(&sql, [head], |row| {
+    let later = change.query_row(&sql, [above], |row| {
         // Whatever is wrong with the rest of the row, its number is above that of the head.
         let named = change_in(row).ok().flatten();
         Ok((
@@ -313,7 +317,17 @@ pub(super) fn expect_none_later(
             named.map(|(section, part, _)| (section, part)),
         ))
     });
-    match later.optional()? {
+    let any = "\
+SELECT EXISTS (SELECT 1 FROM model_revision_part NOT INDEXED)
+    OR EXISTS (SELECT 1 FROM model_revision_part INDEXED BY model_revision_part_by_part)
+    OR EXISTS (SELECT 1 FROM model_revision_part INDEXED BY model_revision_part_by_revision)";
+    let later = if head.is_none() && change.query_row(any, [], |row| row.get(0))? {
+        // It is an error when only the index has the row.
+        Some(later.unwrap_or((1, None)))
+    } else {
+        later.optional()?
+    };
+    match later {
         None => Ok(()),
         Some((revision, part)) => Err(NotPublished::NamedLater {
             revision: u64::try_from(revision).unwrap_or(0),

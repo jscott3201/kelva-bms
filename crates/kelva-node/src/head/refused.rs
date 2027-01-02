@@ -66,13 +66,18 @@ const OF_ANOTHER_NODE: &str = or_a_copy!(
 );
 const NO_START_GETS_OUT: &str = or_a_copy!("Starting the node again does not help: ");
 /// The former file first, because the building has its node again with it at once. Before it come the cases in which it is the
-/// wrong one: it gives back an authority that the change takes away, or there is none.
+/// wrong one as it is: there is none, or it gives back an authority that the change takes away.
+//
+// The allow list, the level table and the commands per minute stand in the node file alone (`node/file_authority.rs`), so they
+// can be changed in this store too. Whoever moves one of them into a site revision changes these words. And the node "goes
+// on": whoever waits in the log for the line `the node runs` would take a refusal with these words for it.
 const NO_MORE_CHANGES: &str = or_a_copy!(
-    "If the change takes a point of the allow list or a level away, leave the node stopped and go on with the copy. If no \
-     node has ever run with this store, name a new one as `path` in `[store]`. If nobody has the node file any more with \
-     which the node ran last, take back what was changed in it since. If the node ran last in another version, start that \
-     one. Put back the node file with which the node ran last. With it the node runs as before, but nothing of the site can \
-     be changed in this store any more. Before something has to be changed: "
+    "If no node has ever run with this store, name a new one as `path` in `[store]`. If nobody has the node file any more \
+     with which the node ran last, take back what was changed in it since. If the node ran last in another version, start \
+     that one. If the change was to keep the node from writing to a point, or from writing some values to it, take the \
+     point out of the `allow_list` of that file before you start the node. The allow list and the levels can still be \
+     changed. Put back the node file with which the node ran last. With it the node goes on as before, but nothing of the \
+     site can be changed in this store any more. Before something has to be changed: "
 );
 
 /// Why a start does not make the head say what the node file does, and so does not run the node.

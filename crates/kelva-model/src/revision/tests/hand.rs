@@ -18,9 +18,9 @@ impl Hand {
         self.0.execute_batch(sql).unwrap();
     }
 
-    /// Does it to the table alone. The index by section, part and revision stays as it is.
-    pub(crate) fn does_beside_the_index(&self, sql: &str) {
-        let index = "FROM sqlite_schema WHERE name = 'model_revision_part_by_part'";
+    /// Does it without the indexes of the changed parts whose names end like this. They stay as they are.
+    pub(crate) fn does_beside(&self, indexes: &str, sql: &str) {
+        let index = format!("FROM sqlite_schema WHERE name LIKE 'model_revision_part_{indexes}'");
         self.does(&format!(
             "CREATE TEMP TABLE was AS SELECT * {index};
              PRAGMA writable_schema = ON; DELETE {index}; PRAGMA writable_schema = RESET;

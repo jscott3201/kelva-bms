@@ -62,7 +62,7 @@
 //! In two cases every reader of the head is right, because nobody reads the row, and still there is no next revision, which
 //! would take it for its own. Then the head can be used, and only a change needs the restore:
 //!
-//! - A part is named under a number above that of the head: [`NotPublished::NamedLater`].
+//! - A part is named under a number above that of the head, or under any before the first one: [`NotPublished::NamedLater`].
 //! - One is named under an older number in a section that is empty in the head: [`Part::EmptySection`].
 //!
 //! # Outside of a transaction
@@ -216,7 +216,8 @@ impl Base {
     ///
     /// # Errors
     ///
-    /// Those of [`head`](fn@head), for whatever of it is altered: there is no next revision then.
+    /// Those of [`head`](fn@head), for whatever of it is altered, and [`Part::EmptySection`], which no reader of the head
+    /// gets. There is no next revision then.
     pub fn read(moment: &Transaction<'_>) -> Result<Self, Unreadable> {
         let digests = head_record(moment)?.map(|head| head.digests);
         let (mut lists, mut weights) = (Default::default(), [0; Section::ALL.len()]);
@@ -586,10 +587,11 @@ pub enum NotPublished {
     /// The store has another text under the digest of this part of this section. An earlier revision has the
     /// same content there, and somebody has altered it. It is not written over.
     OtherContent(Section, PartName),
-    /// A part is named under a number above that of the head, so somebody has written to the store. The revision that gets
-    /// this number would take it for its own.
+    /// A part is named under a number above that of the head, or under any when there is no head, so somebody has written to
+    /// the store. The revision that gets this number would take it for its own.
     NamedLater {
-        /// The number. It is 0 for one that no revision can have.
+        /// The number. It is 0 for one that no revision can have, and 1 when nothing was published and the row cannot be
+        /// found by its number.
         revision: u64,
         /// The section and the part, when the row names any that there can be.
         part: Option<(Section, PartName)>,

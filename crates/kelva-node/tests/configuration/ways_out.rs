@@ -373,13 +373,37 @@ async fn a_part_that_only_the_next_revision_would_take_leaves_the_former_file_an
                 NO_MORE_CHANGES,
             );
         }
-        assert_eq!(starts.start(&old).await.unwrap(), None);
+        // The list of what may be commanded is in no revision.
+        let damper = format!("  \"{}\",\n]", id::<kind::Point>(4));
+        for former in [good(), edit(&good(), &damper, "]")] {
+            assert_eq!(starts.start(&accepted(&former)).await.unwrap(), None);
+        }
         assert_eq!(starts.count(), ["2", "0"]);
         // No file has ever run with this one.
         let mut starts = Starts::new();
         starts.by_hand(&does);
         let refused = starts.start(&new).await.unwrap_err();
         says(&refused, NOT_PUBLISHED, NO_MORE_CHANGES);
+    }
+    // Only one of the two indexes that a reader goes through has this one, and its name is longer than any.
+    for index in ["by_part", "by_revision"] {
+        let mut starts = Starts::new();
+        let index = format!("FROM sqlite_schema WHERE name = 'model_revision_part_{index}'");
+        starts.by_hand(&format!(
+            "PRAGMA ignore_check_constraints = ON; INSERT INTO model_revision_part VALUES (1, 'drivers', 'zzz', NULL);
+             CREATE TEMP TABLE was AS SELECT * {index}; PRAGMA writable_schema = ON; DELETE {index};
+             PRAGMA writable_schema = RESET; DELETE FROM model_revision_part; PRAGMA writable_schema = ON;
+             INSERT INTO sqlite_schema SELECT * FROM was; PRAGMA writable_schema = RESET;"
+        ));
+        let refused = starts.start(&old).await.unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .contains(" a part that cannot be read under "),
+            "{refused}"
+        );
+        says(&refused, NOT_PUBLISHED, NO_MORE_CHANGES);
+        assert_eq!(starts.count()[0], "0");
     }
 }
 

@@ -77,24 +77,45 @@ fn the_first_of_several_is_named() {
     assert_eq!(publish_on(&mut site.writer, Some(4), &[]), refused(later));
 }
 
-/// Also under a number that no revision can have.
+/// Also under a number that no revision can have, and when only the table or only one of the indexes that somebody reads by has
+/// the row: the revision 1 would be stored beside it, and nobody could read it.
 #[test]
 fn a_part_that_is_named_before_the_first_revision_refuses_it() {
-    for (number, named) in [(1, 1), (7, 7), (0, 0), (-3, 0)] {
-        for digest in ["NULL", "zeroblob(32)"] {
+    let long = "s".repeat(33);
+    let of_access = Some((Section::Access, PartName::WITHOUT_ID));
+    for (number, section, part, digest, named) in [
+        (1, "access", "_", "NULL", (1, of_access)),
+        (7, "access", "_", "zeroblob(32)", (7, of_access)),
+        (0, "access", "_", "NULL", (0, of_access)),
+        (-3, "access", "_", "zeroblob(32)", (0, of_access)),
+        // No number is below this one.
+        (i64::MIN, "access", "_", "NULL", (1, None)),
+        (1, "drivers", "zzz", "NULL", (1, None)),
+        (7, &*long, "_", "NULL", (7, None)),
+    ] {
+        let row = format!("({number}, '{section}', '{part}', {digest})");
+        let puts = format!("INSERT INTO model_revision_part VALUES {row}");
+        for alone_in in ["", "the table", "by_part", "by_revision"] {
             let mut site = Site::empty();
-            Hand::of(&site.folder).does(&format!(
-                "INSERT INTO model_revision_part VALUES ({number}, 'access', '_', {digest})"
-            ));
+            let hand = Hand::of(&site.folder);
+            if alone_in == "the table" {
+                hand.does_beside("by_%", &puts);
+            } else {
+                hand.does(&puts);
+            }
+            if alone_in.starts_with("by") {
+                hand.does_beside(alone_in, "DELETE FROM model_revision_part");
+            }
             assert_eq!(site.writer.read(revision::head), Ok(None));
             let stored = everything(&site.folder);
-            let part = Some((Section::Access, PartName::WITHOUT_ID));
-            let later = NotPublished::NamedLater {
-                revision: named,
-                part,
+            let (revision, part) = if alone_in.is_empty() {
+                named
+            } else {
+                (1, None)
             };
+            let later = NotPublished::NamedLater { revision, part };
             let first = publish_on(&mut site.writer, None, &[access(None)]);
-            assert_eq!(first, refused(later), "{number}");
+            assert_eq!(first, refused(later), "{row} {alone_in}");
             assert_eq!(everything(&site.folder), stored);
         }
     }

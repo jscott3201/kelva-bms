@@ -260,7 +260,7 @@ fn a_name_that_is_longer_than_any_gets_into_no_store_and_is_an_error_of_every_re
             let in_the_index = |hand: &Hand| {
                 in_both(hand);
                 let goes = "DELETE FROM model_revision_part WHERE octet_length(section) > 32 OR octet_length(part) > 2";
-                hand.does_beside_the_index(goes);
+                hand.does_beside("by_part", goes);
             };
             hold(&[
                 (part, &in_both, Part::Record, &[]),
