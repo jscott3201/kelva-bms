@@ -4,9 +4,13 @@
 //! waits come before the delay of the rule: from the command to the next read, and from that read to the next frame. Each
 //! is nothing at best, and a whole poll interval or a whole period at worst. Nobody at a site chooses them, so each test
 //! here plays the scenario at one end of both. The worst is a command right after a read, and a read right after a frame:
-//! the fault is said latest there, and a scenario that is too short for the node ends before it.
+//! the fault is said latest there.
 //!
-//! [`failure_outlasts_delay`](crate::failure_outlasts_delay) compares the failure with the delay alone.
+//! The first wait decides with the length of the failure in how many frames the node sees it, and so whether the rule says
+//! the fault at all. The second only decides when it says it. But a fault that it says after the fan has proved is of no use
+//! to whoever watches the scenario, so these tests want it before that.
+//!
+//! [`failure_outlasts_delay`](crate::failure_outlasts_delay) compares the durations alone.
 
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
@@ -19,6 +23,7 @@ use kelva_runtime::frame::Answer;
 use tokio::time::sleep;
 
 use crate::building::Building;
+use crate::failure_outlasts_delay::delay;
 
 /// How far a read is from the frame that it is right beside, and how far the command is from the read that it is right
 /// beside. No two of the three fall on one instant, where real time would say which comes first. So the two differ, and
@@ -76,6 +81,7 @@ fn last_read(building: &Building) -> SystemTime {
 async fn watch(building: &Building, end: SystemTime) -> Seen {
     let mut seen = Seen::default();
     while building.clock.clock().now().civil() < end {
+        building.clock_is_kept();
         let read = last_read(building);
         if seen.reads.last() != Some(&read) {
             seen.reads.push(read);
@@ -96,14 +102,19 @@ async fn watch(building: &Building, end: SystemTime) -> Seen {
 }
 
 /// Plays the scenario to a node whose reads and frames lie as the two say: the command against the reads of the device, and
-/// those against the frames of the rule. The rule has to say the fault while the fan fails to prove, and go on with it
-/// until the fan does.
+/// those against the frames of the rule. The rule has to say the fault while the fan fails to prove, no sooner than its
+/// delay allows, and go on with it until the fan proves.
 async fn the_fault_is_found(command: Comes, read: Comes) {
     let mut building = Building::new().await;
     let unused = SocketAddr::from(([127, 0, 0, 1], 0));
     let configured = building.configuration(unused);
     let interval = configured.site().network().limits.poll_interval;
     let period = Duration::from_secs(configured.site().rule().period().seconds());
+    assert_eq!(
+        interval, period,
+        "the reads move against the frames, so a test holds its place between the two for one turn only"
+    );
+    let delay = delay(configured.site().rule());
 
     // The node reads the device first when it starts, and a building without a node is at a frame.
     building
@@ -148,8 +159,8 @@ async fn the_fault_is_found(command: Comes, read: Comes) {
     };
     let proves = start + FAN_PROVES_AT;
     assert!(
-        commanded < *found && *found < proves && proves < *cleared,
-        "commanded at {commanded:?}, proves at {proves:?}: {seen:#?}"
+        commanded + delay <= *found && *found < proves && proves < *cleared,
+        "commanded at {commanded:?}, with a delay of {delay:?}, proves at {proves:?}: {seen:#?}"
     );
 
     let stopped = building.stop().await;

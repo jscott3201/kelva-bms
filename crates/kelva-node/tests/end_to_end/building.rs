@@ -289,7 +289,7 @@ impl Building {
     }
 
     /// Fails the test when the task that keeps the clock has ended: it ends only with a panic, which says why.
-    fn clock_is_kept(&self) {
+    pub fn clock_is_kept(&self) {
         assert!(
             !self.time.is_finished(),
             "the clock is not kept: see the panic above"
