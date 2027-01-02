@@ -287,8 +287,10 @@ struct HubOnALink {
 
 impl HubOnALink {
     async fn new() -> Self {
-        let mut limits = Limits::default();
-        limits.requests_per_second = 1_000;
+        let limits = Limits {
+            requests_per_second: 1_000,
+            ..Limits::default()
+        };
         let clock = SimulatedClock::starting_at(UNIX_EPOCH);
         let board = board_with(&clock, limits);
         let link = InMemoryLink::new();

@@ -130,7 +130,7 @@ impl Clock {
 
 /// One reading of a [`Clock`]: its monotonic and its civil time.
 ///
-/// Only a clock makes one, so the two always belong together. The operating system has no call that
+/// Only a clock makes one, or [`before`](Self::before) from one that a clock made, so the two always belong together. The operating system has no call that
 /// reads both; they are read back to back, monotonic time first, and a thread held up between the
 /// two gets a civil time that is late by as much.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

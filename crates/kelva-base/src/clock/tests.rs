@@ -265,6 +265,22 @@ fn a_step_past_the_end_of_civil_time_moves_neither_time() {
     assert_eq!(moved(start, clock.now()), (HOUR, HOUR));
 }
 
+#[test]
+fn a_moment_before_another_lies_as_far_back_on_both_times_and_never_before_the_origin() {
+    let (simulated, clock) = simulated();
+    simulated.advance(HOUR);
+    let now = clock.now();
+    assert_eq!(now.before(Duration::ZERO), now);
+    assert_eq!(moved(now.before(HOUR / 4), now), (HOUR / 4, HOUR / 4));
+    let long_ago = now.before(2 * HOUR);
+    assert_eq!(long_ago.monotonic().since_origin(), Duration::ZERO);
+    assert_eq!(long_ago.civil(), now.civil() - 2 * HOUR);
+    // No civil time is so old.
+    let first = now.before(Duration::MAX);
+    assert_eq!(first.monotonic().since_origin(), Duration::ZERO);
+    assert_eq!(first.civil(), now.civil());
+}
+
 // The system clock.
 
 /// The reading is handed around a ring of threads, so each one is taken after the one it is

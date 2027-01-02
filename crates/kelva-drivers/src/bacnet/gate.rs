@@ -359,7 +359,9 @@ mod tests {
         // The link fails while it is asked.
         link.cut_off_node();
         let opening = gate.open(order(), Box::new(|| Ok(())));
+        assert!(!gate.has_handed());
         assert!(port.send_unicast(&write, &to).await.is_err());
+        assert!(gate.has_handed());
         assert_eq!(opening.close(), Passage::Handed { taken: false });
     }
 
@@ -375,8 +377,11 @@ mod tests {
         assert_eq!(gate.pass(&read).unwrap(), Frame::Reads);
         assert_eq!(opening.close(), Passage::Handed { taken: false });
         assert!(gate.pass(&write).is_err());
+        // Whoever asks after the gate closed still hears it, until the gate opens for the next.
+        assert!(gate.has_handed());
 
         let opening = gate.open(order(), Box::new(|| Ok(())));
+        assert!(!gate.has_handed());
         assert_eq!(opening.close(), Passage::Unused);
         assert!(gate.pass(&write).is_err());
 
@@ -384,6 +389,7 @@ mod tests {
         assert!(gate.pass(&read).is_ok());
         assert!(gate.pass(&write).is_err());
         assert!(gate.pass(&write).is_err());
+        assert!(!gate.has_handed());
         assert_eq!(opening.close(), Passage::Stopped(NotSent::TooLate));
     }
 
