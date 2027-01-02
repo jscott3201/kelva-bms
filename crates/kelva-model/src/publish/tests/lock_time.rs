@@ -24,7 +24,7 @@ fn measure(name: &str, site: &Site, draft: DraftId) {
         let what = store
             .read(|moment| to_publish_of(&RULES, moment, token))
             .unwrap();
-        sizes = what.sections.iter().map(|it| it.text().len()).collect();
+        sizes = what.sections.iter().map(|it| it.length()).collect();
         let request = Request {
             plan: planned.plan.token,
             by: PublishedBy::Actor(&copy.by().actor),

@@ -15,6 +15,7 @@ use super::*;
 use crate::draft::tests::{leads_to, lost, text_id};
 use crate::draft::{Publishing, publication};
 use crate::revision::last_change::{Left, last_changes_by};
+use crate::revision::section_parts::PartName;
 use crate::revision::tests::by_hand;
 use crate::revision::{ChangedBy, Digests, LastChange, Unreadable};
 use crate::rows::RowId;
@@ -408,10 +409,12 @@ fn nobody_can_say_what_was_before_a_revision_that_cannot_be_read() {
             .map(|(it, is_known)| if is_known { *it } else { NOT_KNOWN })
             .collect::<Vec<_>>()
     };
-    let drivers = |number: usize, what: &str| {
-        let sections = format!("(SELECT sections FROM model_revision WHERE number = {number})");
+    // The part of this point as the revision has made it. Each later one has it too, until one changes it.
+    let part_of = |number: usize, point: u8, what: &str| {
+        let part = PartName::of_key(&pt(point));
         format!(
-            "UPDATE model_section_document SET {what} WHERE lower(hex(digest)) = json_extract({sections}, '$.drivers')"
+            "UPDATE model_section_part SET {what} WHERE digest = (SELECT digest FROM model_revision_part \
+             WHERE revision = {number} AND section = 'drivers' AND part = '{part}')"
         )
     };
     let of = |number: usize| format!("WHERE number = {number}");
@@ -430,18 +433,26 @@ fn nobody_can_say_what_was_before_a_revision_that_cannot_be_read() {
             [false, true, true, true],
         ),
         // In one section, and the other one goes on.
-        (drivers(4, "document = '{}'"), [false, false, false, true]),
         (
-            drivers(2, "document = replace(document, 'Blower', 'Heater')"),
-            [false, true, false, true],
+            part_of(4, 2, "document = '{}'"),
+            [false, false, false, true],
         ),
         (
-            drivers(1, "document = CAST(x'ff' AS TEXT)"),
+            part_of(1, 2, "document = replace(document, 'Fan', 'Van')"),
+            [false, false, false, true],
+        ),
+        (
+            part_of(1, 1, "document = CAST(x'ff' AS TEXT)"),
             [false, true, true, true],
         ),
         (
-            drivers(1, "digest = zeroblob(32)"),
+            part_of(1, 1, "digest = zeroblob(32)"),
             [false, true, true, true],
+        ),
+        // It says that it has emptied a part that nobody has ever had, so nobody can say what else it did.
+        (
+            "INSERT INTO model_revision_part VALUES (2, 'drivers', 'zz', NULL)".to_owned(),
+            [false, true, false, false],
         ),
     ] {
         let mut site = History::of(&revisions);
@@ -455,7 +466,7 @@ fn nobody_can_say_what_was_before_a_revision_that_cannot_be_read() {
 fn a_store_that_cannot_be_read_is_an_error_and_no_answer() {
     for does in [
         "ALTER TABLE model_revision RENAME summary TO it",
-        "ALTER TABLE model_section_document RENAME document TO it",
+        "ALTER TABLE model_section_part RENAME document TO it",
         "ALTER TABLE model_draft RENAME title TO it",
         "ALTER TABLE base_journal RENAME body TO it",
     ] {
@@ -476,7 +487,8 @@ fn text_of(site: &mut History, section: Section, revisions: &[u64]) -> usize {
     let text = |moment: &Transaction<'_>| {
         let lengths = revisions.iter().map(|number| {
             let digests = revision::read_record(moment, *number)?.digests;
-            Ok::<_, Unreadable>(revision::document(moment, &digests, section)?.text().len())
+            let lists = revision::Lists::read(moment, &digests, [section])?;
+            Ok::<_, Unreadable>(lists.document(moment, section)?.length())
         });
         lengths.sum::<Result<usize, _>>()
     };
@@ -552,8 +564,8 @@ fn a_section_that_is_too_heavy_is_not_looked_into() {
     let mut site = changed_by_the_file();
     let (head, rows) = (site.head(), points(1..2));
     let weight = |moment: &Transaction<'_>| {
-        let document = revision::document(moment, &head, Section::Drivers)?;
-        Ok::<_, Unreadable>(document.weight())
+        let lists = revision::Lists::read(moment, &head, [Section::Drivers])?;
+        Ok::<_, Unreadable>(lists.document(moment, Section::Drivers)?.weight())
     };
     let weight = site.site.writer.read(weight).unwrap();
     for (heaviest_head, expected) in [(weight, changed(2, File(1))), (weight - 1, NOT_KNOWN)] {

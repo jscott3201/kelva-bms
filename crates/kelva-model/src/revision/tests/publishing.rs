@@ -16,9 +16,9 @@ fn the_digest_of_a_revision_is_that_of_the_list_of_its_section_digests() {
     let digests = publish_on(&mut writer, None, &[point("Fan"), grant("read")]).unwrap();
     let nothing = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
     let list = format!(
-        "{{\"access\":\"a1aa56e6c8cde4e51eb70df6270e880dc07d08321a22e23bff4268a87b34c5f2\",\
+        "{{\"access\":\"c3273b5082d2d4661f5a2e63c29e34188b090d8f4d4b22431a01d3c89727be70\",\
          \"command\":\"{nothing}\",\"control\":\"{nothing}\",\
-         \"drivers\":\"fe76682ff49dd7a54d7bda0e64893a6267c012c357ad1e1c83c2566eec6a21b2\",\
+         \"drivers\":\"4f656d51f83d709d189d8da9cbd458c30bb53cadbf1cbeb1407283f9c71adbd9\",\
          \"model\":\"{nothing}\",\"services\":\"{nothing}\",\"settings\":\"{nothing}\"}}"
     );
     let stored: String = writer
@@ -32,7 +32,7 @@ fn the_digest_of_a_revision_is_that_of_the_list_of_its_section_digests() {
     assert_eq!(crate::canonical::write(&list).as_deref(), Ok(&stored[..]));
     assert_eq!(
         digests.digest().to_string(),
-        "14e031f850d832cd3845f545ce021ab28d2d73a76a40c3c0d52d179175125381"
+        "b63085983cb86c15ac1448640acdb34f1e29fe9482ba6da8e73bfcf5d2794bbc"
     );
     assert_eq!(digests.revision(), 1);
     let revision = head_of(&mut writer).unwrap().unwrap();
@@ -40,7 +40,6 @@ fn the_digest_of_a_revision_is_that_of_the_list_of_its_section_digests() {
     for section in Section::ALL {
         let document = revision.document(section);
         assert_eq!(document.section(), section);
-        assert_eq!(Digest::of(document.text().as_bytes()), document.digest());
         let cited = digests.cite(section);
         assert_eq!(
             (cited.revision, cited.section_digest),
@@ -48,7 +47,7 @@ fn the_digest_of_a_revision_is_that_of_the_list_of_its_section_digests() {
         );
         assert!(stored.contains(&format!("\"{}\":\"{}\"", section.name(), document.digest())));
     }
-    assert_eq!(revision.document(Section::Settings).text(), "{}");
+    assert_eq!(texts(revision.document(Section::Settings)), []);
 }
 
 #[test]
@@ -69,12 +68,12 @@ fn a_revision_keeps_what_it_does_not_touch_and_the_older_ones_stay_as_they_were(
     assert_eq!(cite(&one, Section::Drivers), cite(&two, Section::Drivers));
     assert_ne!(cite(&two, Section::Drivers), cite(&three, Section::Drivers));
     assert_ne!(one.digests.digest(), two.digests.digest());
-    // Nothing, two names of the point and one grant: each is there once.
+    // Two names of the point and one grant: each is there once, and nothing for the sections with nothing in them.
     let documents = writer.read(|moment| {
-        let sql = "SELECT count(*) FROM model_section_document";
+        let sql = "SELECT count(*) FROM model_section_part";
         Ok::<_, Unreadable>(moment.query_row(sql, [], |row| row.get::<_, i64>(0))?)
     });
-    assert_eq!(documents, Ok(4));
+    assert_eq!(documents, Ok(3));
 }
 
 /// Whoever hangs with an older revision in memory costs only what is other in it.
@@ -367,8 +366,8 @@ fn a_refusal_says_what_is_wrong() {
             "the section access is there twice",
         ),
         (
-            NotPublished::OtherContent(Section::Model),
-            "of the section model: it was altered",
+            NotPublished::OtherContent(Section::Model, PartName::WITHOUT_ID),
+            "of the part _ of the section model: it was altered",
         ),
         (
             altered.into(),
@@ -392,7 +391,7 @@ fn two_sections_that_change_places_give_another_digest() {
         let sections = [(one, "1"), (other, "2")];
         let sections = sections.map(|(section, text)| {
             // No record is in two sections, so this content is of none.
-            SectionDocument::with(section, format!("{{\"a\":{text}}}"))
+            of_text(section, &format!("{{\"a\":{text}}}"))
         });
         publish_on(&mut writer, None, &sections).unwrap().digest()
     };
@@ -455,9 +454,10 @@ fn a_section_that_is_gone_since_the_head_was_read_refuses_the_publication() {
     let base = writer.read(Base::read).unwrap();
     by_hand(
         &folder,
-        "DELETE FROM model_section_document WHERE document LIKE '%Supply fan%'",
+        "DELETE FROM model_section_part WHERE document LIKE '%Supply fan%'",
     );
-    let (revision, part) = (3, Part::Section(Section::Drivers));
+    let part = Part::OfSection(Section::Drivers, PartName::WITHOUT_ID);
+    let revision = 3;
     let gone = Unreadable::Altered { revision, part };
     assert_eq!(publish_nothing_on(&mut writer, &base), refused(gone.into()));
 }

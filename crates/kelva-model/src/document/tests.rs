@@ -5,15 +5,46 @@ use serde_json::json;
 use super::*;
 use crate::tests::declared;
 
-/// The digest is that of another program: `printf '%s' '<the text>' | shasum -a 256`.
+/// What `text` says in `section`, with digests that are right, also when no node would make it so. When it is not made of
+/// rows, it is the one part `_` as it stands.
+pub(crate) fn of_text(section: Section, text: &str) -> SectionDocument {
+    let parts = canonical::read(text).map(|document| SectionParts::cut(&document));
+    match parts {
+        Ok(Ok(parts)) => SectionDocument::with(section, parts),
+        _ => of_parts(section, [("_", text)]),
+    }
+}
+
+/// The section with these parts, whatever stands in them and however much that is.
+pub(crate) fn of_parts<'a>(
+    section: Section,
+    parts: impl IntoIterator<Item = (&'a str, impl Into<String>)>,
+) -> SectionDocument {
+    let parts = parts.into_iter().map(|(name, text)| {
+        let part = SectionPart::of(text.into());
+        (name.parse().unwrap(), part)
+    });
+    SectionDocument::with(section, SectionParts::of(parts.collect()))
+}
+
+/// The names and the texts of its parts.
+pub(crate) fn texts(document: &SectionDocument) -> Vec<(String, &str)> {
+    let parts = document.parts().parts().iter();
+    parts
+        .map(|(name, part)| (name.to_string(), part.text()))
+        .collect()
+}
+
+/// The digest is that of another program: `printf '%s' '{"_":"<digest>"}' | shasum -a 256`, in which the digest is that of
+/// the text, made in the same way.
 #[test]
-fn the_digest_is_that_of_the_canonical_text() {
+fn the_digest_is_that_of_the_list_of_the_digests_of_the_parts() {
     let grant = json!({ "right": "publish", "principal": "us_1", "ends_utc_us": 1.0e6 });
     let document = json!({ "role": { "r2": { "rights": [] } }, "grant": { "gt_1": grant } });
     let document = SectionDocument::new(Section::Access, &document).unwrap();
     let text = r#"{"grant":{"gt_1":{"ends_utc_us":1000000,"principal":"us_1","right":"publish"}},"role":{"r2":{"rights":[]}}}"#;
-    assert_eq!(document.text(), text);
-    let digest = "34a6d5ea81d8c7fb02ee3f8824d232e3840ab709ec3d966baec464d9ed62ec35";
+    assert_eq!(texts(&document), [("_".to_owned(), text)]);
+    let digest = "2e3ccdf1d9f8862d4bde42b5eec0a506b11b18e5713b81af80645b54440533a2";
     assert_eq!(document.digest().to_string(), digest);
     assert_eq!(document.section(), Section::Access);
 }
@@ -104,9 +135,13 @@ fn a_refusal_says_what_is_wrong_and_where() {
 }
 
 #[test]
-fn a_section_with_nothing_in_it_is_an_empty_object() {
+fn a_section_with_nothing_in_it_has_no_part() {
     for section in Section::ALL {
         let empty = SectionDocument::new(section, &json!({}));
-        assert_eq!(empty, Ok(SectionDocument::empty(section)));
+        let empty = empty.unwrap();
+        assert_eq!(empty, SectionDocument::empty(section));
+        assert_eq!((texts(&empty).len(), empty.weight()), (0, 0));
+        let of_nothing = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+        assert_eq!(empty.digest().to_string(), of_nothing);
     }
 }
