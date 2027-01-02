@@ -27,7 +27,7 @@ use bacnet_ops::limits::records::{
 };
 use bacnet_types::enums::ConfirmedServiceChoice;
 use bacnet_types::error::RemoteError;
-use kelva_base::clock::Clock;
+use kelva_base::clock::{Clock, Moment};
 use kelva_base::id::DeviceId;
 
 use super::signs::Signs;
@@ -64,6 +64,7 @@ pub(super) struct Who {
     pub(super) device: Option<DeviceId>,
     pub(super) cause: Cause,
     pub(super) operation: Operation,
+    pub(super) began: Moment,
 }
 
 /// What the stack says of a request that ended, in the words of the driver.
@@ -153,13 +154,17 @@ impl Requests {
             }
             None => None,
         };
+        let began = ended.before(heard.took);
+        // When a call has several requests under way at once, the stack gives the first that ends the waits of them all.
+        let call_began = who.map(|who| who.began);
+        let later = call_began.filter(|call| call.monotonic() > began.monotonic());
         let by = who.map_or(Asker::Stack(heard.origin), |who| Asker::Call(who.call));
         self.log.queue(Ended {
             covers: Covers::Request { by },
             device: who.map_or(heard.device, |who| who.device),
             cause: who.map_or(Cause::Collection, |who| who.cause),
             operation: who.map(|who| who.operation),
-            began: ended.before(heard.took),
+            began: later.unwrap_or(began),
             ended,
             outcome: heard.outcome,
             wire: heard.wire,

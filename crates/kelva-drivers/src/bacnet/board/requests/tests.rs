@@ -193,6 +193,20 @@ fn a_request_began_before_its_waits_and_its_round_trip_and_a_late_one_has_its_ow
         let record = records(&board).pop().unwrap();
         assert_eq!((record.began, record.ended), (now.before(took), now));
     }
+    // Of several requests at once the first has the waits of them all. None began before its call.
+    let call = board.begin(None, Cause::Collection, Operation::Scan);
+    let call_began = clock.clock().now();
+    clock.advance(SECOND);
+    for (took, began) in [
+        (5 * SECOND, call_began),
+        (SECOND / 2, clock.clock().now().before(SECOND / 2)),
+    ] {
+        board.requests.heard(Heard {
+            took,
+            ..heard(&board, Some(call.account()), Outcome::Answered)
+        });
+        assert_eq!(records(&board).pop().unwrap().began, began);
+    }
     // It took longer than the clock has run.
     board.requests.heard(Heard {
         took: Duration::MAX,

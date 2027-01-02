@@ -93,12 +93,13 @@ impl Board {
         let share =
             matches!(cause, Cause::Diagnose { .. }).then(|| Arc::clone(&self.diagnose_share));
         let account = Arc::new(Account::new(share));
-        let call = self.requests.next_call();
+        let (call, began) = (self.requests.next_call(), self.mark());
         let who = Who {
             call,
             device,
             cause,
             operation,
+            began: began.at,
         };
         self.requests.call_began(&account, who);
         Call {
@@ -108,7 +109,7 @@ impl Board {
             device,
             cause,
             operation,
-            began: self.mark(),
+            began,
             is_open: true,
         }
     }

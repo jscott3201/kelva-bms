@@ -92,7 +92,8 @@ pub struct Exchange {
     /// What it was for. A request has the operation of its call. One that no call made has none, and its
     /// [`Origin`] says what it was for.
     pub operation: Option<Operation>,
-    /// When it began, before any wait for the request limits.
+    /// When it began, before any wait for the request limits. When a call has several requests under way at once,
+    /// that of a request can be too early, but never before its call: their waits are not told apart.
     pub began: Moment,
     /// When it ended: the answer arrived, or nobody waited for one any more.
     pub ended: Moment,
