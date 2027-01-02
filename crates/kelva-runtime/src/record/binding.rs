@@ -9,17 +9,17 @@ use std::time::Duration;
 use kelva_base::digest::Digest;
 use kelva_base::id::{BindingId, EquipmentId};
 use kelva_base::journal::{Name, Subject, Who};
-use kelva_base::store::{Shape, StoreError};
+use kelva_base::store::{Reader, Shape, StoreError};
 use kelva_base::text::is_unsafe;
 use kelva_points::point::{PointUnit, Scale, Unit};
 use kelva_points::text::FieldText;
+use rusqlite::Transaction;
 use rusqlite::types::Value as Sql;
-use rusqlite::{Connection, Transaction};
 
 use super::program::revision;
 use super::{By, Record, Refused, Unreadable, digest_of};
 use crate::author::Author;
-use crate::binding::{DeviceFault, InputBinding, OutOfService, says_something};
+use crate::binding::{DeviceFault, InputBinding, NotConvertible, OutOfService, says_something};
 use crate::journal::BindingStored;
 use crate::row::{Table, blob, digest_in, integer, text_in};
 use crate::rule::ProgramKey;
@@ -72,7 +72,8 @@ CREATE TABLE runtime_binding (
 };
 
 /// The inputs of each binding. The input passes a fault that the device reports only with a reason and one approver, and
-/// without a pass there is neither.
+/// without a pass there is neither. The unit of the point and that of the program are both there or neither is, and the
+/// range is in that of the program.
 pub(super) const INPUTS: Table = Table {
     shape: Shape {
         name: "runtime_binding_input",
@@ -82,6 +83,8 @@ CREATE TABLE runtime_binding_input (
     ordinal INTEGER NOT NULL CHECK (ordinal > 0),
     input TEXT NOT NULL,
     point TEXT NOT NULL,
+    point_unit TEXT,
+    point_scale TEXT CHECK (point_scale IN ('absolute', 'difference')),
     unit TEXT,
     scale TEXT CHECK (scale IN ('absolute', 'difference')),
     max_age_ns INTEGER CHECK (max_age_ns > 0),
@@ -97,7 +100,7 @@ CREATE TABLE runtime_binding_input (
     chosen_by_name TEXT,
     chosen_by_file BLOB CHECK (length(chosen_by_file) = 32),
     PRIMARY KEY (binding, ordinal),
-    CHECK ((unit IS NULL) = (scale IS NULL)),
+    CHECK ((point_unit IS NULL) + (point_scale IS NULL) + (unit IS NULL) + (scale IS NULL) IN (0, 4)),
     CHECK ((range_low IS NULL) = (range_high IS NULL)),
     CHECK ((device_fault = 'pass') = (fault_reason IS NOT NULL)),
     CHECK ((device_fault = 'pass') = (fault_approved_by IS NOT NULL) + (fault_approved_by_file IS NOT NULL)),
@@ -112,6 +115,8 @@ CREATE TABLE runtime_binding_input (
         "ordinal",
         "input",
         "point",
+        "point_unit",
+        "point_scale",
         "unit",
         "scale",
         "max_age_ns",
@@ -173,6 +178,9 @@ impl BindingContent {
             let name = &binding.input;
             if !(1..=MAX_WORD).contains(&name.len()) || name.contains(is_unsafe) {
                 return Err(NotABinding::Name);
+            }
+            if let Err(why) = binding.conversion() {
+                return Err(NotABinding::Units(name.clone(), why));
             }
             if binding.max_age.is_some_and(|age| nanos(age).is_none()) {
                 return Err(NotABinding::MaxAge(name.clone()));
@@ -241,14 +249,15 @@ impl BindingContent {
             let InputBinding {
                 input,
                 point,
+                point_unit,
                 unit,
                 max_age,
                 range,
                 device_fault,
                 out_of_service,
             } = binding;
-            let scale = unit.map(|unit| unit.scale.code().to_owned());
-            let unit = unit.map(|unit| unit.unit.code().to_owned());
+            let unit_of = |it: &Option<PointUnit>| it.map(|it| it.unit.code().to_owned()).into();
+            let scale_of = |it: &Option<PointUnit>| it.map(|it| it.scale.code().to_owned()).into();
             let range = range.as_ref();
             let (fault, reason, approver) = match device_fault {
                 DeviceFault::Hold => (HOLD, None, [Sql::Null, Sql::Null, Sql::Null]),
@@ -265,8 +274,10 @@ impl BindingContent {
                 ordinal.into(),
                 input.clone().into(),
                 point.to_string().into(),
-                unit.into(),
-                scale.into(),
+                unit_of(point_unit),
+                scale_of(point_unit),
+                unit_of(unit),
+                scale_of(unit),
                 max_age.and_then(nanos).into(),
                 range.map(|range| *range.start()).into(),
                 range.map(|range| *range.end()).into(),
@@ -319,7 +330,7 @@ impl Newest {
     /// Reads the binding that was saved last, whatever its program and its equipment are. So once a node has more than one
     /// binding at a time (AIO-203, AIO-208), whoever stores them has to look for the newest of each equipment instead.
     ///
-    /// `reader` is a connection that [only reads](kelva_base::store::open_to_read), and this comes before the change that
+    /// `reader` is of whoever [opened](kelva_base::store::open_to_read) it, and this comes before the change that
     /// [stores](save_if_new) the next one: SQLite takes nothing more in a change that has met a page which is malformed. For the
     /// same reason no error comes out of here. Whatever keeps the binding from being read, also the disk, is
     /// [`Found::Unreadable`].
@@ -335,15 +346,14 @@ impl Newest {
     /// that order, it can find another number. So in rare cases each start saves another binding, or every start is refused.
     /// Nothing here can tell, but SQLite's own check of the file, `PRAGMA integrity_check`, does.
     #[must_use]
-    pub fn read(reader: &mut Connection) -> Self {
+    pub fn read(reader: &Reader) -> Self {
         let mut next = None;
-        let mut read = || {
-            let moment = reader.transaction().map_err(StoreError::from)?;
-            let numbers = Numbers::read(&moment)?;
+        let found = reader.read(|moment| {
+            let numbers = Numbers::read(moment)?;
             next = numbers.next();
-            numbers.newest(&moment)
-        };
-        let found = read().unwrap_or_else(Found::Unreadable);
+            numbers.newest(moment)
+        });
+        let found = found.unwrap_or_else(Found::Unreadable);
         Self { found, next }
     }
 
@@ -573,12 +583,25 @@ fn read(
     whole().ok_or(Unreadable::Altered(record))
 }
 
+/// The unit in these two columns, and `Some(None)` when both are empty. `None` when it is not all there.
+fn unit_in(unit: &Sql, scale: &Sql) -> Option<Option<PointUnit>> {
+    if let (Sql::Null, Sql::Null) = (unit, scale) {
+        return Some(None);
+    }
+    Some(Some(PointUnit {
+        unit: Unit::from_code(text_in(unit)?)?,
+        scale: Scale::from_code(text_in(scale)?)?,
+    }))
+}
+
 /// The input with this row, without the binding that it is of.
 fn input(row: Vec<Sql>) -> Option<ChosenInput> {
     let [
         _,
         input,
         point,
+        point_unit,
+        point_scale,
         unit,
         scale,
         max_age,
@@ -593,17 +616,11 @@ fn input(row: Vec<Sql>) -> Option<ChosenInput> {
         chooser,
         chooser_name,
         chooser_file,
-    ] = <[Sql; 17]>::try_from(row).ok()?;
-    let unit = match (text_in(&unit), text_in(&scale)) {
-        (Some(unit), Some(scale)) => Some(PointUnit {
-            unit: Unit::from_code(unit)?,
-            scale: Scale::from_code(scale)?,
-        }),
-        _ => None,
-    };
+    ] = <[Sql; 19]>::try_from(row).ok()?;
     let range = match (low, high) {
+        (Sql::Null, Sql::Null) => None,
         (Sql::Real(low), Sql::Real(high)) => Some(low..=high),
-        _ => None,
+        _ => return None,
     };
     let max_age = integer(&max_age).map(|age| Duration::from_nanos(age.unsigned_abs()));
     let device_fault = match text_in(&fault)? {
@@ -623,7 +640,8 @@ fn input(row: Vec<Sql>) -> Option<ChosenInput> {
         binding: InputBinding {
             input: text_in(&input)?.to_owned(),
             point: parsed(&point)?,
-            unit,
+            point_unit: unit_in(&point_unit, &point_scale)?,
+            unit: unit_in(&unit, &scale)?,
             max_age,
             range,
             device_fault,
@@ -681,6 +699,8 @@ pub enum NotABinding {
     Name,
     /// The input with this name is there twice.
     BoundTwice(String),
+    /// The two units of this input name no conversion.
+    Units(String, NotConvertible),
     /// The age limit of this input is zero, or more than 292 years.
     MaxAge(String),
     /// The range of this input is empty or has an end that is not a finite number.
@@ -698,6 +718,7 @@ impl fmt::Display for NotABinding {
                 "the name of an input has 1 to {MAX_WORD} bytes and no character that cannot be shown"
             ),
             Self::BoundTwice(input) => write!(f, "the input {input:?} is bound more than once"),
+            Self::Units(input, why) => write!(f, "the input {input:?}: {why}"),
             Self::MaxAge(input) => {
                 write!(f, "the age limit of the input {input:?} cannot be stored")
             }

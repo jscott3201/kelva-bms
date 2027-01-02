@@ -233,7 +233,7 @@ fn a_row_that_no_draft_can_name_has_no_difference_unless_it_stays_as_it_is() {
         let expected = Err(NoDifference::Row { row, why });
         assert_eq!(difference(&mut site, &rows_of(&rows)), expected);
         // Now the head has it, as one that another node has published.
-        let head = SectionDocument::with(Section::Drivers, rows.to_string());
+        let head = of_text(Section::Drivers, &rows.to_string());
         publish_on(&mut site.writer, None, &[head]).unwrap();
         assert_eq!(difference(&mut site, &SiteRows::new()), expected);
         assert_eq!(difference(&mut site, &rows_of(&rows)).unwrap().rows(), []);

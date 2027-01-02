@@ -42,7 +42,8 @@ one. It listens on loopback, which only programs on the same machine can reach.
        "number": 14.25,
        "unit": { "code": "DEG_C", "scale": "absolute" }
      },
-     "age_ms": 120
+     "age_ms": 120,
+     "unit_stated": false
    }
    ```
 
@@ -59,6 +60,11 @@ Look at `quality` first. Only a point that is `ok` has a `value`:
 
 A point that is stale, bad or down can have a `last_good` value with its own age. Nobody knows whether
 it is still true, so show it as old and never act on it.
+
+`unit_stated` stands beside the value of an `ok` point and beside a `last_good` one. It is true when the device did not say
+the unit of the number, and a person
+[stated it in the configuration file](/configure/write-the-configuration-file/#state-a-unit-that-the-device-does-not-say).
+Show that beside the number. The `value` in the answer about a command has no such mark.
 
 ### Keep a value
 

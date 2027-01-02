@@ -31,8 +31,9 @@ use crate::meter::Written;
 /// An I/O error ends the connection, wherever it comes: nobody can say what SQLite still has in memory then. This opens
 /// the next one by itself, at the next change or reading, with every setting and with the tables compared again. When
 /// that fails it is tried again after a second, and each pause after that is twice the one before, up to a minute.
-/// Until then changes and readings are refused with [`StoreError::NotOpen`]. A full disk does not end the connection,
-/// because SQLite has taken the change back and all is well otherwise.
+/// Until then changes and readings are refused with [`StoreError::NotOpen`], but for
+/// [the last act of a writer](Self::pass_over_the_pause). A full disk does not end the connection, because SQLite has taken
+/// the change back and all is well otherwise.
 ///
 /// A closure that panics ends the connection too.
 #[derive(Debug)]
@@ -280,9 +281,13 @@ impl Writer {
         &self.store
     }
 
-    /// Makes the next change or reading open a connection at once when the last one has ended, although the pause after the
-    /// last try may still run.
-    pub(super) fn pass_over_the_pause(&mut self) {
+    /// Makes the next change or reading ask the disk in any case, for the last act of a writer that has no later try. Without
+    /// this it is refused with the last error while a pause runs [after the disk has failed](Self#when-the-disk-fails),
+    /// although the disk may work again. Without a pause this does nothing.
+    ///
+    /// It lets one try at the next connection through. A writer that calls this while it goes on takes the pauses away, which
+    /// keep it from asking a disk that has just failed.
+    pub fn pass_over_the_pause(&mut self) {
         self.reopening.pass_over_the_pause();
     }
 
@@ -376,7 +381,8 @@ impl Writer {
     }
 
     /// Gives `read` a transaction that sees the tables as they are at one moment, with everything that was
-    /// stored with this writer. It keeps nobody from writing, and takes no turn.
+    /// stored with this writer. It keeps nobody from writing, and takes no turn. Its time [counts](Store::read_times) for the
+    /// crate whose tables this writer has.
     ///
     /// It also works when the files are gone, and finds what this connection still has.
     ///
@@ -389,7 +395,10 @@ impl Writer {
     ) -> Result<T, E> {
         #[cfg(feature = "fault-injection")]
         self.store.faults().strike(At::TheReading);
-        let mut open = self.connection(&self.wait())?;
+        let open = self.connection(&self.wait())?;
+        let _listed = self.store.0.reads.begins(crate_of(&self.shapes), true);
+        // Below the entry in the list, so that a panic closes the connection before the entry goes.
+        let mut open = open;
         let (found, is_sound) = open.read(self.limit, read);
         self.open = is_sound.then_some(open).filter(Open::is_idle);
         found

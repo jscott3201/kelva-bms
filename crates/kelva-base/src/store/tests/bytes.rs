@@ -228,7 +228,7 @@ fn a_page_that_one_checkpoint_has_moved_does_not_count_again_with_the_next_one_o
     let folder = Folder::new();
     let (store, mut writer) = open(&folder);
     store_rows(&mut writer, 10);
-    let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+    let reader = plain(&folder, &[NOTES]);
     let moment = reader.unchecked_transaction().unwrap();
     assert_eq!(notes_of(&moment).unwrap().len(), 10);
     fill_the_log(&mut writer);

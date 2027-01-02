@@ -12,6 +12,9 @@ const COLDEST: f64 = -273.15;
 /// is finite and has no end would let a balance grow past the largest number there is.
 const WARMEST: f64 = 1_000.0;
 
+/// The range of a number that only has to be finite.
+pub(crate) const FINITE: (f64, f64) = (f64::MIN, f64::MAX);
+
 /// A number that is not in the range that it may have, or is no number.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OutOfRange {
@@ -21,9 +24,9 @@ pub struct OutOfRange {
     pub place: Option<usize>,
     /// The number.
     pub value: f64,
-    /// The least that it may be.
+    /// The least that it may be. It is [`f64::MIN`] for a number that only has to be finite.
     pub least: f64,
-    /// The most that it may be.
+    /// The most that it may be. It is [`f64::MAX`] for a number that only has to be finite.
     pub most: f64,
 }
 
@@ -36,6 +39,9 @@ impl fmt::Display for OutOfRange {
         let Self {
             value, least, most, ..
         } = self;
+        if (*least, *most) == FINITE {
+            return write!(f, " is {value}, and has to be finite");
+        }
         write!(f, " is {value}, and may be from {least} to {most}")
     }
 }

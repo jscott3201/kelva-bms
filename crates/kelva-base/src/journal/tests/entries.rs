@@ -36,7 +36,7 @@ fn an_entry_at_both_of_its_caps_is_stored_and_one_past_either_is_refused() {
     let fits = Entry::of(act(16_384, 1_024)).unwrap();
     assert_eq!(writer.change(|change| append(change, &fits)), Ok(1));
     assert_eq!(checked(&folder), [(1, body(16_384))]);
-    let reader = read(&folder);
+    let reader = plain(&folder);
     assert_eq!(others(&reader, 1), points(1_024));
 
     let kind = "base.example.seen";
@@ -84,7 +84,7 @@ fn an_id_counts_once_and_not_when_it_is_the_subject() {
     let entry = entry.unwrap();
     writer.change(|change| append(change, &entry)).unwrap();
     checked(&folder);
-    assert_eq!(others(&read(&folder), 1), points(1_024));
+    assert_eq!(others(&plain(&folder), 1), points(1_024));
 }
 
 #[test]
@@ -466,13 +466,23 @@ fn no_statement_of_this_crate_deletes_or_changes_a_row() {
     // But for this one, of another table.
     let raises = "INSERT INTO BASE_WRITER (PART, GENERATION) VALUES (?, 1) \
         ON CONFLICT (PART) DO UPDATE SET GENERATION = GENERATION + 1 RETURNING GENERATION";
+    // And for these two in one file, which refuses each table of this crate by its name.
+    let follows = [
+        "\"DELETE FROM {NAME} WHERE {ROW}\"",
+        "\"UPDATE {NAME} SET {SETS} WHERE {ROW}\"",
+    ];
     let sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
     assert!(sources.iter().any(|path| path.ends_with("src/journal.rs")));
     for path in sources {
         let text = fs::read_to_string(&path).unwrap().to_uppercase();
         let words = text.split(|ch: char| ch.is_whitespace() || ch == '\\');
         let text = words.filter(|word| !word.is_empty());
-        let text = text.collect::<Vec<_>>().join(" ").replace(raises, "");
+        let mut text = text.collect::<Vec<_>>().join(" ").replace(raises, "");
+        if path.ends_with("src/store/follow.rs") {
+            for statement in follows {
+                text = text.replacen(statement, "", 1);
+            }
+        }
         for words in [
             "DELETE FROM",
             "UPDATE ",

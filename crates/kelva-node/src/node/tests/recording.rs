@@ -71,7 +71,7 @@ async fn a_start_and_its_stop_are_two_entries_of_the_node_itself() {
     let started = format!(
         r#"{{"node_version":"{node}","engine_version":"{engine}","run_before":{{"ended":"first_start"}}}}"#
     );
-    let stopped = r#"{"cause":"asked","part":null,"given_up":{"api":false,"scan_thread":false,"event_recorder":false,"command_authority":false,"driver":false,"collection":false,"loader":false,"state_writer":false},"claims_left":0,"ends_not_stored":0}"#;
+    let stopped = r#"{"cause":"asked","part":null,"given_up":{"api":false,"scan_thread":false,"event_recorder":false,"command_authority":false,"driver":false,"collection":false,"loader":false,"state_writer":false},"claims_left":0,"ends_not_stored":0,"not_stored_before":0}"#;
     assert_eq!(bodies, [&*started, stopped]);
 
     let others = "SELECT concat_ws(' ', kind, start, boot, actor_kind, actor_name, actor_known, subject_kind) \
@@ -221,7 +221,7 @@ async fn the_journal_keeps_the_id_of_its_first_start_and_gets_one_when_it_has_no
         assert_eq!((first.len(), second.len()), (1, 1), "{does}");
         assert_eq!(first == second, is_kept, "{does}");
 
-        let reader = Reader::open(&building.store()).unwrap();
+        let reader = Reader::open(&building.store(), "node").unwrap();
         let beginning = reader.beginning().unwrap();
         assert_eq!(beginning.journal.to_string(), second[0]);
         let page = reader.page(beginning, NonZeroUsize::MAX).unwrap();

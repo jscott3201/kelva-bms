@@ -24,6 +24,7 @@ use crate::publish::tests::stored::nobody_knows;
 use crate::publish::tests::{past_the_subsystems, publisher};
 use crate::publish::{LONGEST_PREPARE, Published, PublishedBy, Refused, Request, Subsystem};
 use crate::record::{GRANT, Record};
+use crate::revision::section_parts::PartName;
 use crate::revision::tests::{by_hand, publish_on};
 use crate::section::Section;
 
@@ -367,8 +368,8 @@ fn names(site: &Site, from: &str, to: &str) {
 /// A store that cannot read the first revision any more, and can read every later one.
 fn cannot_read_the_first(site: &Site) {
     let sql = "\
-ALTER TABLE model_section_document RENAME TO elsewhere;
-CREATE VIEW model_section_document AS SELECT digest,
+ALTER TABLE model_section_part RENAME TO elsewhere;
+CREATE VIEW model_section_part AS SELECT digest,
     CASE WHEN document LIKE '%Fan 0%' THEN json('{') ELSE document END AS document FROM elsewhere";
     by_hand(&site.folder, sql);
 }

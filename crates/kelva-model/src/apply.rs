@@ -74,7 +74,12 @@ const TRY_AGAIN: Duration = Duration::from_secs(10);
 const PREPARES: Duration = Duration::from_secs(1);
 
 /// The tables that an applier uses.
-const SHAPES: [Shape; 3] = [revision::SHAPES[0], revision::SHAPES[1], SHAPE];
+const SHAPES: [Shape; 4] = [
+    revision::SHAPES[0],
+    revision::SHAPES[1],
+    revision::SHAPES[2],
+    SHAPE,
+];
 
 /// What a subsystem runs.
 #[derive(Clone, Debug, PartialEq, Eq)]

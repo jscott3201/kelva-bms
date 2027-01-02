@@ -25,6 +25,7 @@ use serde_json::Value;
 use super::finding::{At, Findings, Problem, name_of};
 use super::names::{
     DEVICE_FAULT, KINDS, OBJECT_TYPES, OUT_OF_SERVICE, PROPERTIES, SCALES, name_in, named, units,
+    units_to_state,
 };
 use super::schema::{
     BROADCAST, DEVICE_ADDRESS, Device, INSTANCES, InputRow, Network, PointRow, Rule, STALE_AFTER,
@@ -188,11 +189,19 @@ fn point_row(it: &ConfiguredPoint) -> Option<Fields> {
         ("stale_after_seconds", stale_after.as_secs().into()),
     ]);
     match accepts {
-        Accepts::Number { unit, range } => {
+        Accepts::Number {
+            unit,
+            unit_is_stated,
+            range,
+        } => {
             let range = range.as_ref()?;
-            let name = name_in(&units(), |it| *it == unit.map(|unit| unit.unit))?;
+            let (key, names) = match unit_is_stated {
+                true => ("stated_unit", units_to_state()),
+                false => ("unit", units()),
+            };
+            let name = name_in(&names, |it| *it == unit.map(|unit| unit.unit))?;
             row.extend(fields([
-                ("unit", name.into()),
+                (key, name.into()),
                 ("lowest", number(*range.start())?),
                 ("highest", number(*range.end())?),
             ]));
@@ -219,6 +228,7 @@ fn input_row(rule: &str, it: &InputBinding) -> Option<Fields> {
     let InputBinding {
         input,
         point,
+        point_unit: None,
         unit: None,
         max_age: None,
         range: None,
@@ -435,13 +445,15 @@ fn accepts(row: &Row<'_>, kind: Kind) -> Option<Accepts> {
         Kind::Number => {
             let unit = unit(row);
             let range = range(row, |field| row.number(field));
+            let (unit, unit_is_stated) = unit?;
             Some(Accepts::Number {
-                unit: unit?,
+                unit,
+                unit_is_stated,
                 range: Some(range?),
             })
         }
         Kind::Multistate => {
-            row.forbid(&["unit", "scale"], "`kind = \"multistate\"`");
+            row.forbid(&["unit", "stated_unit", "scale"], "`kind = \"multistate\"`");
             let range = range(row, |field| row.whole(field, STATES))?;
             Some(Accepts::Multistate { range: Some(range) })
         }
@@ -457,17 +469,31 @@ fn accepts(row: &Row<'_>, kind: Kind) -> Option<Accepts> {
 }
 
 /// The fields that only a point with numbers can have.
-const OF_NUMBERS: &[&str] = &["unit", "scale", "lowest", "highest"];
+const OF_NUMBERS: &[&str] = &["unit", "stated_unit", "scale", "lowest", "highest"];
 
-/// `None` is a mistake, and `Some(None)` a number that has no unit.
-fn unit(row: &Row<'_>) -> Option<Option<PointUnit>> {
-    let Some(unit) = row.one_of("unit", &units())?.value else {
+/// The unit of a number, which is `None` for one that has none, and whether it is stated for a device that does not say one.
+/// All of it is `None` for a mistake, and a row that has both keys is one. The declarations look at each field by itself.
+///
+/// Whoever needs the unit of a point from its row asks here. Read from `unit` alone, a point with a statement would count as
+/// one without a unit, which takes every number.
+fn unit(row: &Row<'_>) -> Option<(Option<PointUnit>, bool)> {
+    let is_stated = row.fields.contains_key("stated_unit");
+    let unit = if is_stated {
+        if row.fields.contains_key("unit") {
+            row.forbid(&["stated_unit"], "`unit`");
+            return None;
+        }
+        row.one_of("stated_unit", &units_to_state())?
+    } else {
+        row.one_of("unit", &units())?
+    };
+    let Some(unit) = unit.value else {
         row.forbid(&["scale"], "`unit = \"none\"`");
-        return Some(None);
+        return Some((None, is_stated));
     };
     let scale = row.needed("scale", "a unit")?;
     let scale = row.one_of(scale, SCALES)?.value;
-    Some(Some(PointUnit { unit, scale }))
+    Some((Some(PointUnit { unit, scale }), is_stated))
 }
 
 fn range<T: PartialOrd>(
@@ -636,6 +662,7 @@ mod tests {
             name: FieldText::new("Supply air temperature"),
             accepts: Accepts::Number {
                 unit: None,
+                unit_is_stated: false,
                 range: Some(0.0..=1.0),
             },
             stale_after: Duration::from_secs(60),
@@ -684,7 +711,11 @@ mod tests {
             }
         }
         const fn number(range: Option<RangeInclusive<f64>>) -> Accepts {
-            Accepts::Number { unit: None, range }
+            Accepts::Number {
+                unit: None,
+                unit_is_stated: false,
+                range,
+            }
         }
         const POINT: &[Alter] = &[
             |it| it.points[0].point.enabled = false,
@@ -699,13 +730,13 @@ mod tests {
             |it| it.points[0].point.accepts = number(Some(0.0..=3.4e38)),
             |it| it.points[0].point.accepts = Accepts::Multistate { range: None },
         ];
+        const CELSIUS: Option<PointUnit> = Some(PointUnit {
+            unit: kelva_points::point::Unit::DegreesCelsius,
+            scale: kelva_points::point::Scale::Absolute,
+        });
         const INPUT: &[Alter] = &[
-            |it| {
-                it.inputs[0].unit = Some(PointUnit {
-                    unit: kelva_points::point::Unit::DegreesCelsius,
-                    scale: kelva_points::point::Scale::Absolute,
-                });
-            },
+            |it| it.inputs[0].unit = CELSIUS,
+            |it| it.inputs[0].point_unit = CELSIUS,
             |it| it.inputs[0].max_age = Some(Duration::from_secs(14)),
             |it| it.inputs[0].range = Some(0.0..=1.0),
             |it| it.inputs.push(it.inputs[0].clone()),

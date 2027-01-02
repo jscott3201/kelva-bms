@@ -46,6 +46,7 @@ mod checkpoint;
 #[cfg(feature = "fault-injection")]
 pub mod faults;
 mod files;
+pub mod follow;
 mod guard;
 mod holding;
 mod locks;
@@ -53,6 +54,7 @@ mod look;
 mod prepared;
 mod queue;
 mod reader;
+mod reads;
 mod said;
 mod service;
 pub mod start;
@@ -84,7 +86,10 @@ pub use self::look::{InTheWay, Look, ReadTables};
 pub use self::prepared::{Done, MOST_BYTES, MOST_STEPS, Prepared, Statement, Step};
 pub use self::queue::LongestWaits;
 use self::queue::{Lane, Queue};
-pub(crate) use self::reader::BoundReader;
+pub use self::reader::Reader;
+pub(crate) use self::reader::{BoundReader, Ready};
+use self::reads::Reads;
+pub use self::reads::{ReadTime, ReadTimes};
 use self::said::Said;
 use self::service::Service;
 pub use self::service::{SHAPE as WRITER_SHAPE, ServiceWriter};
@@ -198,8 +203,8 @@ const fn plain_code(extended: i32) -> i32 {
     extended & 0xFF
 }
 
-/// The stores that this process has open.
-static OPEN: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+/// The stores that this process has open, each with the list of those who read it. A reader can keep the list after the store.
+static OPEN: Mutex<Vec<(Weak<Shared>, Weak<Reads>)>> = Mutex::new(Vec::new());
 
 /// The node store, open. A clone is the same one, and it stays open until the last clone and the last
 /// [`Writer`] are gone.
@@ -225,6 +230,7 @@ struct Shared {
     /// Nobody changes anything with it after the start, so it stays the same one after an error of the disk.
     connection: Mutex<Connection>,
     queue: Arc<Queue>,
+    reads: Arc<Reads>,
     services: Mutex<BTreeMap<&'static str, Service>>,
     checkpointer: Arc<Checkpointer>,
     /// The thread of the checkpoint, until the store ends.
@@ -256,14 +262,14 @@ impl Store {
         // does.
         let path = std::path::absolute(path)?;
         let number = number_of(&path)?;
-        let mut others = open.iter().filter_map(Weak::upgrade);
+        let mut others = open.iter().filter_map(|(store, _)| store.upgrade());
         if let Some(store) = others.find(|store| store.files.are_those_of(&path, number)) {
             store.files.check()?;
             return Ok(Self(store));
         }
         let store = Arc::new(Shared::open(&path)?);
-        open.retain(|store| store.strong_count() > 0);
-        open.push(Arc::downgrade(&store));
+        open.retain(|(store, _)| store.strong_count() > 0);
+        open.push((Arc::downgrade(&store), Arc::downgrade(&store.reads)));
         Ok(Self(store))
     }
 
@@ -399,6 +405,13 @@ impl Store {
         self.0.queue.holding().long_ones()
     }
 
+    /// Who reads the store now and who has read it for long, as far as they are of this process. Anybody may ask, and it
+    /// changes nothing: whoever [tells](ReadTimes::long) of it compares two answers.
+    #[must_use]
+    pub fn read_times(&self) -> ReadTimes {
+        self.0.reads.times()
+    }
+
     /// How the checkpoints went since the store was opened. Anybody may ask, and it changes nothing.
     #[must_use]
     pub fn checkpoints(&self) -> Checkpoints {
@@ -478,6 +491,7 @@ impl Shared {
         };
         let thread = thread::Builder::new().name("store checkpoint".to_owned());
         Ok(Self {
+            reads: Reads::of(&files),
             files,
             connection: Mutex::new(connection),
             queue: Arc::default(),
@@ -513,37 +527,43 @@ impl Drop for Shared {
 }
 
 /// Opens the store at `path` to read the tables of `shapes`, also while another thread or process writes to
-/// them.
+/// them. `by` is the crate that does, without `kelva-`, such as `faults`.
 ///
 /// The file is opened for reading only. So this makes no file and no table and changes nothing that is
 /// stored, also when it is the last to close. Beside the file it makes the log and its index when they are
 /// not there.
 ///
-/// End each reading soon, a statement as well as a transaction: for as long as one goes on, the log is not
-/// emptied, and it grows with every change.
+/// End each reading soon: for as long as one goes on, the log is not emptied, and it grows with every change. One that lasts
+/// longer than five seconds is [told](ReadTimes::long) with the name `by`, which nobody looks at or changes.
+///
+/// It does not keep the store open. The store lists its readings when this process has it open now. Otherwise nobody does, and
+/// the reader works all the same: when no store is open there, or only one that has begun to close, or one of another process.
+/// A store that closes while it is open leaves its log beside the file, with all that was stored, and the next one moves it.
+///
+/// It waits while this process opens a store, also one of another file, which can take seconds when another process has that
+/// one. A node has one store, and opens it before anybody reads.
 ///
 /// # Errors
 ///
 /// [`StoreError::NoTable`] when one of the tables is not there yet, [`StoreError::Gone`] when there is no
 /// file or an emptied one beside a log that has something, and [`StoreError::Setting`] when the file has no write-ahead log,
 /// which a store always has once it was opened to write. Else as for [`Store::open`] and [`Store::writer`].
-pub fn open_to_read(path: &Path, shapes: &[Shape]) -> Result<Connection, StoreError> {
-    let path = std::path::absolute(path)?;
-    number_at(&path)?;
-    let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    // Also a connection that only reads takes away the log beside an empty file.
-    let found = Look::at(&path).number_unless_empty(&path, found_at)?;
-    if found.is_none() {
-        return Err(StoreError::NoTable);
-    }
-    if is_new(&connection.unchecked_transaction()?)? || !has_tables(&connection, shapes)? {
-        return Err(StoreError::NoTable);
-    }
-    let mode: String = connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
-    if mode != "wal" {
-        return Err(StoreError::Setting("journal_mode"));
-    }
-    Ok(connection)
+pub fn open_to_read(path: &Path, by: &'static str, shapes: &[Shape]) -> Result<Reader, StoreError> {
+    Reader::open(path, by, true, shapes)
+}
+
+/// The same for whoever has to read for long in one transaction, and sees to it that the log does not grow meanwhile. Its
+/// readings are in the list, the one of this call too, and none of them is ever told as a long one.
+///
+/// # Errors
+///
+/// As for [`open_to_read`].
+pub fn open_to_read_for_long(
+    path: &Path,
+    by: &'static str,
+    shapes: &[Shape],
+) -> Result<Reader, StoreError> {
+    Reader::open(path, by, false, shapes)
 }
 
 /// Opens the file at `path`, which is absolute.

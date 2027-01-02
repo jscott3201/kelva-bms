@@ -29,8 +29,10 @@ code of that release.
 - Only a point whose quality is ok holds a value to act on. Beside bad, stale and down, the last value
   that was ok stays visible, with its own age.
 - After lost time every value is stale until a read that was made after the loss was reported.
-- A person may state that a device gives a value in the point's unit (`stated_unit`). It cures only a
-  unit the device does not say, sets a mark, and ends with what it is about.
+- A person may state that a device gives a value in the point's unit (`stated_unit`, in place of `unit`). It cures
+  only silence: "no-units" (but at a `UNITLESS` point that is the unit itself), unknown-property, or a unit not
+  asked for. Another unit or a failed read stays bad. It sets a mark kept with the value, allows no write, and
+  holds for the file's entry as it stands.
 - Every change that a reader of the table would see goes on the stream, after the table, under its lock.
 - A published point has no device. One run of its service writes it, through a handle: look at the pass inside the
   table's lock and keep that lock until the value is in, make no second handle while the last one's pass is good, and
@@ -41,6 +43,8 @@ code of that release.
 - One closed unit register: an entry has its QUDT name at the vocabulary pin, its quantity kind and its BACnet
   codes. The scale, absolute or difference, stands beside the unit. No other layer keeps a unit list.
 - A value keeps its point's own unit. Deadbands, deviation limits and rates have the scale of a difference.
+- A binding holds two units: the point's when it was bound, and the program's. The two name the conversion. A point
+  in another unit than its binding says is refused, and an input whose point got another unit later is held.
 - The driver reports the device's unit code unjudged; this crate looks it up at the intake. The scale comes from
   the point, never from the code: a code of a difference is taken only at a point that is one.
 - An unlisted pair, or absolute to difference, is refused with a typed error. NaN and the infinities come back
@@ -125,10 +129,6 @@ code of that release.
   person gets the answer, and a start counts a switch as tripped when the store or that file says so.
 - Automation and agent output commands need a device-side fallback or a safe-to-hold flag, and an
   on-site test write before automation may command a point. People are exempt from both.
-- Every point is closed to agents until an Administrator opens it (v0.11, owner, AIO-157): one operation writes the field
-  on its allow list entry, and no draft, file, import, pack, rollback or restore does. A revision that changes the
-  point's or its owner's class or type, the owner, the device or object, or what programs move from it takes the field
-  out. The check goes with the cause: a schedule one-off or a named action by an agent is held to it too.
 - The Emergency level is used only from the site (site network or console), never by an agent.
 - Sequences: the runtime never calls a driver. The claim belongs to the deployment, the revision
   is an attribute, a short lease is renewed per frame, and the device is written on change only.
@@ -144,5 +144,6 @@ code of that release.
 | --- | --- | --- |
 | v0.6 Command | Virtual arrays: the node's values (v0.6.1), outside values, the relinquish default, the write model and start-up | `command-authority.md` |
 | v0.7.1 Commission | Sensor checks, observations on a test write and checkout runs with a remote writer | `engineering-commissioning.md` |
+| v0.11 Agents | Every point closed to agents until an Administrator opens it, and what closes it again | `command-authority.md` |
 | v0.15 Peak | Claims at the Demand level, and the binding that reads the value beneath a level | `command-authority.md`, `demand-response.md` |
 | v0.16 Tenants | Request claims and after-hours requests | `after-hours-requests.md`, `command-authority.md` |

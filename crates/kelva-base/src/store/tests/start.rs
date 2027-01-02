@@ -18,7 +18,7 @@ fn start(folder: &Folder) -> Result<u64, ChangeError<NotRaised>> {
 
 /// The numbers that are in the table.
 fn numbers(folder: &Folder) -> Vec<i64> {
-    let reader = open_to_read(&folder.file(), &[SHAPE]).unwrap();
+    let reader = plain(folder, &[SHAPE]);
     let mut numbers = reader
         .prepare("SELECT start FROM base_start ORDER BY start")
         .unwrap();
@@ -247,11 +247,11 @@ fn the_last_number_that_the_store_can_hold_is_given_once() {
 fn whoever_only_reads_makes_no_counter_and_raises_none() {
     let folder = Folder::new();
     drop(open(&folder));
-    let missing = open_to_read(&folder.file(), &[SHAPE]).map(drop);
+    let missing = open_to_read(&folder.file(), "base", &[SHAPE]).map(drop);
     assert_eq!(missing, Err(StoreError::NoTable));
     assert_eq!(start(&folder), Ok(1));
     let before = folder.files();
-    let mut reader = open_to_read(&folder.file(), &[SHAPE]).unwrap();
+    let mut reader = plain(&folder, &[SHAPE]);
     let refused = raise(&reader.transaction().unwrap());
     assert_eq!(refused, Err(NotRaised::Store(StoreError::ReadOnly)));
     drop(reader);

@@ -34,6 +34,7 @@ const SUPPLY_AIR: Accepts = Accepts::Number {
         unit: Unit::DegreesCelsius,
         scale: Scale::Absolute,
     }),
+    unit_is_stated: false,
     range: Some(-40.0..=80.0),
 };
 
@@ -100,6 +101,27 @@ fn shown(table: &Table) -> Vec<String> {
             format!("{:?} {:?}", reading.state(), reading.arrival())
         })
         .collect()
+}
+
+/// Its service gives the unit, so nobody has to state it.
+#[test]
+fn a_published_number_never_has_the_mark_of_a_stated_unit() {
+    let mut accepts = SUPPLY_AIR;
+    for is_stated in [false, true] {
+        if let Accepts::Number { unit_is_stated, .. } = &mut accepts {
+            *unit_is_stated = is_stated;
+        }
+        let table = table(accepts.clone());
+        let run = Run::of(&table);
+        for (finding, quality) in [
+            (number(13.0), Quality::Ok),
+            (no_value("gone"), Quality::Bad),
+        ] {
+            run.publish(finding, table.now()).unwrap();
+            assert_eq!(table.quality(), quality);
+            assert!(!table.read().unit_stated_not_read());
+        }
+    }
 }
 
 #[test]

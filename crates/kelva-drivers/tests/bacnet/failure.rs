@@ -2,15 +2,16 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::Clock;
+use kelva_base::id::DeviceId;
 use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::InMemoryLink;
 use kelva_drivers::bacnet::{Limits, start_on};
 use kelva_drivers::contract::{
     CallError, Cause, Collected, DeviceState, DownReason, FailureKind, NetworkState, Outcome,
-    Reason, ScanScope, Update, Via, WatchRefused,
+    Reason, ScanScope, Update, Via, WatchRefused, WriteBlocked,
 };
 
 use crate::support::{
@@ -174,6 +175,46 @@ async fn a_driver_that_is_stopped_leaves_every_point_down_and_every_stream_ended
     let sent = link.sent_by_node().len();
     tokio::time::sleep(Duration::from_secs(600)).await;
     assert_eq!(link.sent_by_node().len(), sent);
+}
+
+/// A device that the driver does not have is never lost.
+#[tokio::test(start_paused = true)]
+async fn a_failed_link_and_a_panic_are_losses_of_the_device_and_a_stop_is_none() {
+    for is_silent in [false, true] {
+        let (bench, device) = Bench::with_device().await;
+        let _updates = bench.watch(&READ);
+        bench.settle().await;
+        let another = DeviceId::mint(UNIX_EPOCH, [7; 10]).unwrap();
+        let losses = || {
+            assert_eq!(bench.write.losses(another), 0);
+            bench.write.losses(device_id())
+        };
+        assert_eq!(losses(), 0);
+        bench.link.cut_off_node();
+        bench.pass(POLL).await;
+        let after_the_link = losses();
+        assert!(after_the_link > 0);
+        bench.link.reconnect_node();
+        bench.pass(61 * SECOND).await;
+        bench.defect.store(true, Ordering::Relaxed);
+        bench.pass(POLL).await;
+        bench.defect.store(false, Ordering::Relaxed);
+        bench.pass(61 * SECOND).await;
+        let after_the_panic = losses();
+        assert!(after_the_panic > after_the_link);
+
+        if is_silent {
+            device.stop_answering();
+            bench.pass(60 * SECOND).await;
+        }
+        let before = losses();
+        assert_eq!(before, after_the_panic + u64::from(is_silent));
+        bench.task.stop().await;
+        tokio::time::sleep(60 * SECOND).await;
+        assert_eq!(losses(), before);
+        let blocked = bench.write.may_write(device_id());
+        assert_eq!(blocked, Err(WriteBlocked::NotRunning));
+    }
 }
 
 #[tokio::test(start_paused = true)]

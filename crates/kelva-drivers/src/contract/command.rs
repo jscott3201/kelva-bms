@@ -101,12 +101,16 @@ pub trait WriteHalf: Send + Sync {
     /// [`WriteBlocked`], but never [`WriteBlocked::DeviceLost`]. Nothing may be sent then.
     fn may_release(&self, place: &WritePlace) -> Result<(), WriteBlocked>;
 
-    /// How often the driver has lost a device so far: it fell silent, another one answered in its place, or
-    /// the driver's own link failed. The number only grows.
+    /// How often the driver has lost `device` so far: it fell silent, another one answered in its place, or
+    /// the driver's own link or task failed, which is a loss of every device. The number only grows, and a
+    /// loss of one device changes that of no other. It is 0, and stays so, for a device that the driver does
+    /// not have.
     ///
-    /// What a slot held is not known any more once this has changed. The device may have started anew and
-    /// cleared it, or it may have been out of reach while somebody else wrote to it.
-    fn losses(&self) -> u64;
+    /// What a slot on the device held is not known any more once this has changed. The device may have
+    /// started anew and cleared it, or it may have been out of reach while somebody else wrote to it.
+    ///
+    /// A stop of the driver is no loss: [`may_release`](Self::may_release) says no from then on.
+    fn losses(&self, device: DeviceId) -> u64;
 
     /// How long a request that was given up without an answer may still be on its way and land on the device.
     ///

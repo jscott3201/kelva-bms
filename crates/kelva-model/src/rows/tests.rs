@@ -7,7 +7,9 @@ use kelva_base::store::{Store, Writer};
 use serde_json::json;
 
 use super::*;
+use crate::document::tests::of_text;
 use crate::draft::tests::fields;
+use crate::revision;
 use crate::revision::tests::{Folder, by_hand, publish_on};
 use crate::tests::declared;
 
@@ -86,7 +88,7 @@ fn a_section_that_somebody_has_altered_is_no_empty_one() {
     assert!(all(&mut writer).is_ok());
     by_hand(
         &folder,
-        "UPDATE model_section_document SET document = replace(document, 'a person', 'somebody')",
+        "UPDATE model_section_part SET document = replace(document, 'a person', 'somebody')",
     );
     let all = all(&mut writer);
     assert!(all.is_err(), "{all:?}");
@@ -99,7 +101,7 @@ fn the_document_of_the_rows_is_the_one_that_they_came_from() {
     let published = writer.read(revision::head).unwrap().unwrap();
     for (section, records) in all(&mut writer).unwrap() {
         let again = document(declared::RECORDS, section, records).unwrap();
-        assert_eq!(again.text(), published.document(section).text());
+        assert_eq!(&again, published.document(section));
     }
 }
 

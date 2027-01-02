@@ -10,7 +10,7 @@ use crate::binding::InputBinding;
 use crate::frame::HoldCause;
 use crate::tests::faults::Place;
 use crate::tests::made_up_rule::{
-    CARD, TEMPERATURE, VECTORS, binding, load, other_point, point, program_on,
+    CARD, TEMPERATURE, VECTORS, binding, in_units, load, other_point, point, program_on,
 };
 
 pub fn held(cause: HoldCause) -> Answer {
@@ -169,10 +169,8 @@ pub fn on_two_inputs(table: &Table) -> BoundRule {
         ("held.y", "yFault"),
     ];
     let graph = program_on(&["x", "other"], &blocks, &wires);
-    let other = InputBinding {
-        unit: Some(TEMPERATURE),
-        ..InputBinding::new("other", other_point())
-    };
+    let other = InputBinding::new("other", other_point());
+    let other = in_units(TEMPERATURE, TEMPERATURE, other);
     let rule = load(&graph, VECTORS, CARD, &[]).unwrap();
     rule.bind([binding(), other], &table.latest).unwrap()
 }

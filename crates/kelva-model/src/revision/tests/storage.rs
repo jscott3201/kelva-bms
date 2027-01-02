@@ -6,12 +6,12 @@ use kelva_base::clock::SimulatedClock;
 
 use super::*;
 
-/// A document that does not fit into what SQLite keeps in memory, so that a part of it is in the log before the
-/// change is stored.
+/// A hundred parts that do not fit into what SQLite keeps in memory, so that some of them are in the log before the change
+/// is stored.
 fn large() -> SectionDocument {
     let rows = (0..12_000).map(|number| {
         let name = format!("{number:0>200}");
-        (format!("pt_{number}"), json!({ "name": name }))
+        (format!("pt_{number:0>26}"), json!({ "name": name }))
     });
     content(
         Section::Drivers,
@@ -39,6 +39,9 @@ fn a_kill_leaves_the_old_head_or_the_new_one_and_it_is_whole() {
         };
         let mut killed = Vec::new();
         let stored = writer.change(|change| {
+            // The head has been read, and nothing is written.
+            assert!(Base::read(change)? == base);
+            killed.push(folder.as_after_a_kill(folder.length_of_log()));
             let digests = publish(change, &publication)?;
             // Everything is done and nothing is stored.
             killed.push(folder.as_after_a_kill(folder.length_of_log()));
@@ -61,7 +64,7 @@ fn a_kill_leaves_the_old_head_or_the_new_one_and_it_is_whole() {
                 head == if is_new { new.clone() } else { old.clone() },
                 "{what}: {at}"
             );
-            // The next start goes on from there.
+            // The next start goes on from there. It would not, if the store had a part that the killed one was about to name.
             let base = if is_new { 4 } else { 3 };
             let next = publish_on(&mut writer, Some(base), &[grant("publish")]);
             assert_eq!(next.unwrap().revision(), base + 1);

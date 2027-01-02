@@ -10,6 +10,7 @@ use crate::support::{TEMPERATURE, Table, point};
 
 const SUPPLY_AIR: Accepts = Accepts::Number {
     unit: None,
+    unit_is_stated: false,
     range: Some(-40.0..=80.0),
 };
 
@@ -164,7 +165,7 @@ proptest! {
         (low, high) in (-100.0..100.0, 0.0..100.0).prop_map(|(low, width)| (low, low + width)),
     ) {
         let value = if use_near { near } else { f64::from_bits(bits) };
-        let table = Table::new([point(1, Accepts::Number { unit: None, range: Some(low..=high) })]);
+        let table = Table::new([point(1, Accepts::Number { unit: None, unit_is_stated: false, range: Some(low..=high) })]);
         table.take_number(value);
         let may_pass = value.is_finite() && low <= value && value <= high;
         match table.read().state() {

@@ -50,6 +50,7 @@ fn stopped(period: u64, inputs: Inputs, was_trusted: bool, clock: &SimulatedCloc
         name: FieldText::new(MIXED_AIR[input]),
         accepts: Accepts::Number {
             unit: None,
+            unit_is_stated: false,
             range: None,
         },
         stale_after: inputs[input].0,
@@ -67,6 +68,7 @@ fn stopped(period: u64, inputs: Inputs, was_trusted: bool, clock: &SimulatedCloc
         clock.advance(HOUR - age - since_start());
         let observation = Observation {
             value: Ok(Value::Number(20.0)),
+            unit_stated: false,
             flags: None,
             via: Via::Poll,
             arrived: clock.clock().now(),

@@ -139,6 +139,64 @@ async fn the_samples_of_a_later_start_have_a_higher_number_also_when_the_clock_w
     assert_eq!(ask(&building, boots), ["first"; 3]);
 }
 
+/// What makes the site revisions of a store those that v0.2 has written. Each was one row and a document for each section.
+const WITH_WHOLE_SECTIONS: &str = "\
+DROP TABLE model_revision_part; DROP TABLE model_section_part; DROP TABLE model_revision;
+CREATE TABLE model_section_document (
+    digest BLOB NOT NULL CHECK (length(digest) = 32),
+    document TEXT NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX model_section_document_by_digest ON model_section_document (digest);
+CREATE TABLE model_revision (
+    number INTEGER PRIMARY KEY AUTOINCREMENT CHECK (number > 0),
+    published_utc_us INTEGER NOT NULL,
+    publisher TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    node_version TEXT NOT NULL,
+    pins TEXT NOT NULL,
+    sections TEXT NOT NULL,
+    digest BLOB NOT NULL CHECK (length(digest) = 32),
+    record_digest BLOB NOT NULL CHECK (length(record_digest) = 32)
+) STRICT;
+INSERT INTO model_section_document VALUES (zeroblob(32), '{}');
+INSERT INTO model_revision VALUES (1, 0, 'A', 'B', '0.2.0', '{}', '{}', zeroblob(32), zeroblob(32))";
+
+/// What makes the inputs of a store those that v0.2 has written: each with one unit, and with the rows that it has.
+const WITH_ONE_UNIT: &str = "\
+ALTER TABLE runtime_binding_input RENAME TO with_two_units;
+CREATE TABLE runtime_binding_input (
+    binding TEXT NOT NULL REFERENCES runtime_binding (id),
+    ordinal INTEGER NOT NULL CHECK (ordinal > 0),
+    input TEXT NOT NULL,
+    point TEXT NOT NULL,
+    unit TEXT,
+    scale TEXT CHECK (scale IN ('absolute', 'difference')),
+    max_age_ns INTEGER CHECK (max_age_ns > 0),
+    range_low REAL,
+    range_high REAL,
+    device_fault TEXT NOT NULL CHECK (device_fault IN ('hold', 'pass')),
+    fault_reason TEXT CHECK (trim(fault_reason) <> ''),
+    fault_approved_by TEXT,
+    fault_approved_by_name TEXT,
+    fault_approved_by_file BLOB CHECK (length(fault_approved_by_file) = 32),
+    out_of_service TEXT NOT NULL CHECK (out_of_service IN ('hold', 'pass')),
+    chosen_by TEXT,
+    chosen_by_name TEXT,
+    chosen_by_file BLOB CHECK (length(chosen_by_file) = 32),
+    PRIMARY KEY (binding, ordinal),
+    CHECK ((unit IS NULL) = (scale IS NULL)),
+    CHECK ((range_low IS NULL) = (range_high IS NULL)),
+    CHECK ((device_fault = 'pass') = (fault_reason IS NOT NULL)),
+    CHECK ((device_fault = 'pass') = (fault_approved_by IS NOT NULL) + (fault_approved_by_file IS NOT NULL)),
+    CHECK ((fault_approved_by IS NULL) = (fault_approved_by_name IS NULL)),
+    CHECK ((chosen_by IS NULL) <> (chosen_by_file IS NULL)),
+    CHECK ((chosen_by IS NULL) = (chosen_by_name IS NULL))
+) STRICT, WITHOUT ROWID;
+INSERT INTO runtime_binding_input SELECT binding, ordinal, input, point, unit, scale, max_age_ns, range_low, range_high,
+    device_fault, fault_reason, fault_approved_by, fault_approved_by_name, fault_approved_by_file, out_of_service,
+    chosen_by, chosen_by_name, chosen_by_file FROM with_two_units;
+DROP TABLE with_two_units";
+
 /// Also when the table belongs to a part that would start much later. Nothing is written then, so the start is not
 /// counted either.
 #[tokio::test(start_paused = true)]
@@ -148,7 +206,8 @@ async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_writ
         "faults_newest_event",
         "points_claim",
         "base_journal",
-        "model_section_document",
+        "model_section_part",
+        "model_revision_part",
         "model_revision",
         "model_draft",
         "model_draft_change",
@@ -168,7 +227,10 @@ async fn a_table_of_another_shape_is_refused_by_its_name_before_anything_is_writ
     let does =
         "CREATE TABLE faults_event (sequence INTEGER PRIMARY KEY); DROP TABLE faults_newest_event";
     let of_before = ("faults_event", does.to_owned());
-    for (table, does) in altered.into_iter().chain([of_before]) {
+    let with_whole_sections = ("model_revision", WITH_WHOLE_SECTIONS.to_owned());
+    let with_one_unit = ("runtime_binding_input", WITH_ONE_UNIT.to_owned());
+    let of_before = [of_before, with_whole_sections, with_one_unit];
+    for (table, does) in altered.into_iter().chain(of_before) {
         let building = after(&does).await;
         let before = tables(&building.store());
         let why = refused(&building).await;

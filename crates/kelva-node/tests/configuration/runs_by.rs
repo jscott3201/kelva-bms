@@ -350,7 +350,7 @@ async fn a_node_never_runs_by_a_head_that_is_another_one_than_was_worked_out_or_
     assert!(matches!(refused, NoHead::NotTheSame), "{refused}");
 
     let wanted = starts.wanted(&file).await.unwrap();
-    starts.by_hand("UPDATE model_section_document SET document = document || ' '");
+    starts.by_hand("UPDATE model_section_part SET document = document || ' '");
     let refused = starts.reads(&file, wanted).unwrap_err();
     assert!(matches!(refused, NoHead::NotRead(_)), "{refused}");
 }

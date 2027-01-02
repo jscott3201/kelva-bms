@@ -12,7 +12,8 @@ use super::hanging::wait_until;
 use super::keeps_changing::Kept;
 use super::told_later::{locker, set_locked};
 use super::*;
-use crate::node::entries::tests::{entries, failed_so_far, fill, last};
+use crate::node::entries::tests::last_entries::after_an_error;
+use crate::node::entries::tests::{entries, failed_so_far, failures, fill, last};
 use crate::node::tests::building::on_each_line;
 
 const THREAD: &str = "kelva-scan-0";
@@ -472,6 +473,62 @@ async fn what_a_scan_thread_tells_at_its_end_has_an_entry_before_that_of_the_sto
         "node.process.stopped",
     ];
     assert_eq!(kinds, expected);
+}
+
+/// The stop makes two entries itself: that of the overruns, and then that of the clock. It goes no further here before the
+/// store has answered for the first, so a stop that is called too late is always found.
+#[tokio::test(start_paused = true)]
+async fn what_the_stop_still_puts_into_the_journal_is_stored_right_after_the_disk_has_failed() {
+    let building = Building::new().await;
+    building.system.says(true);
+    let node = building.start("first").await;
+    let supervisor = &node.node.parts.supervisor;
+    supervisor.judge_only(&[]);
+    let failed_by_now = {
+        let mut children = lock(&supervisor.children);
+        // So that nothing else has an entry from here on.
+        children.scans.clear();
+        let entries = after_an_error(&building.folder, children.entries.take().unwrap());
+        let failed = failures(&entries);
+        children.entries = Some(entries);
+        failed
+    };
+    // The supervisor looks on a thread of its own, and gets nothing.
+    let stops = thread::current().id();
+    let is_the_stop = move || thread::current().id() == stops;
+    let mut overran = Some(Overran {
+        run: Stage::Stopped,
+        runs: 1,
+        frames: 3,
+        longest_delay: SECOND,
+        began: building.clock.clock().now().monotonic(),
+    });
+    supervisor.reads("kelva-scan-1", move || {
+        (is_the_stop().then(|| overran.take()).flatten(), 0)
+    });
+    let store = Connection::open(building.store()).unwrap();
+    supervisor.reads("kelva-scan-2", move || {
+        if is_the_stop() {
+            let stored =
+                "SELECT EXISTS (SELECT 1 FROM base_journal WHERE kind = 'runtime.scan.overran')";
+            let is_stored = || store.query_row(stored, [], |row| row.get(0)).unwrap();
+            wait_until("the store has answered", || {
+                failed_by_now() > 0 || is_stored()
+            });
+        }
+        Lost::default()
+    });
+    assert!(node.node.stop().await.is_in_order());
+    let mut entries = entries(&building.folder);
+    let last = entries.split_off(entries.len() - 3);
+    let kinds = last.iter().map(|(kind, ..)| &**kind);
+    let expected = [
+        "runtime.scan.overran",
+        "node.clock.trust_changed",
+        "node.process.stopped",
+    ];
+    assert_eq!(kinds.collect::<Vec<_>>(), expected);
+    assert_eq!(last[2].2["not_stored_before"], 0);
 }
 
 #[test]

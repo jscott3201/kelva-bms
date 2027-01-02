@@ -94,9 +94,10 @@ const ROUNDS: usize = 2;
 pub(crate) const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 /// The tables that a plan and a publish use.
-const SHAPES: [Shape; 6] = [
+const SHAPES: [Shape; 7] = [
     revision::SHAPES[0],
     revision::SHAPES[1],
+    revision::SHAPES[2],
     draft::SHAPES[0],
     draft::SHAPES[1],
     journal::SHAPE,

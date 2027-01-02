@@ -3,6 +3,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod units;
+
 use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::id::PointId;
@@ -125,6 +127,7 @@ fn a_frame_on_another_table_than_the_bound_one_is_held_for_the_kind_and_records_
     let text = Value::Text(FieldText::new("warm"));
     let observation = Observation {
         value: Ok(text.clone()),
+        unit_stated: false,
         flags: None,
         via: Via::Poll,
         arrived: table.now(),

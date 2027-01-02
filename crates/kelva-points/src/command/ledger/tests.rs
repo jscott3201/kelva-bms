@@ -1,4 +1,6 @@
 //! The ledger on a real file.
+//!
+//! Most tests start with Tokio's clock paused, so no call to the disk is given up, however long a busy machine takes for it.
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
 mod busy_store;
@@ -296,7 +298,7 @@ fn connection(ledger: &mut Ledger) -> &mut StoreWriter {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_was_committed_is_there_after_a_crash_and_what_was_refused_is_not() {
     let folder = Folder::new();
     let (mut ledger, found) = open(&folder);
@@ -328,7 +330,7 @@ async fn what_was_committed_is_there_after_a_crash_and_what_was_refused_is_not()
     assert_eq!(ledger.by_key(&key).await, Ok(Some(over(claim(1, 1)))));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn while_the_file_is_gone_no_claim_is_made_and_ends_are_kept_until_it_is_back() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -369,7 +371,7 @@ async fn while_the_file_is_gone_no_claim_is_made_and_ends_are_kept_until_it_is_b
     assert_eq!(open(&folder).1, []);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_disk_that_is_full_refuses_claims_and_loses_no_end() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -405,7 +407,7 @@ async fn a_disk_that_is_full_refuses_claims_and_loses_no_end() {
     assert_eq!(look_up(&ledger, now.id), Ok(Some(now)));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_waits_for_the_storage_is_bounded_and_then_nothing_new_is_taken() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -427,7 +429,7 @@ async fn what_waits_for_the_storage_is_bounded_and_then_nothing_new_is_taken() {
     assert_eq!(ledger.commit(vec![claim(100, 1)]).await, Ok(()));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_key_that_one_claim_gives_up_can_be_taken_by_another_in_the_same_step() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -442,7 +444,7 @@ async fn a_key_that_one_claim_gives_up_can_be_taken_by_another_in_the_same_step(
 }
 
 /// Two ledgers cannot both give one key to a claim, whatever each of them had read before.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_key_that_somebody_else_stored_meanwhile_keeps_a_claim_from_being_made() {
     let folder = Folder::new();
     let ((mut one, _), (mut other, _)) = (open(&folder), open(&folder));
@@ -467,7 +469,7 @@ const FAIL_AT_THE_END: &str = "\
     CREATE TEMP TRIGGER changed AFTER UPDATE ON main.points_claim \
         BEGIN INSERT INTO two VALUES (7); END";
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_claim_of_which_nobody_knows_gives_its_key_back_whether_it_was_stored_or_not() {
     for was_stored in [true, false] {
         let folder = Folder::new();

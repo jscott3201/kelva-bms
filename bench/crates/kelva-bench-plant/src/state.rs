@@ -22,18 +22,21 @@ pub struct State {
     /// The airflow of the air handler, L/s: the sum of the five boxes.
     pub airflow: f64,
     /// The state of the fan, from 0 (it stands) to 1 (it runs at full speed). A fan that is switched off only comes
-    /// nearer to 0, so "is there any airflow" is no question to ask of it. Ask [`State::fan_status`].
+    /// nearer to 0, so "is there any airflow" is no question to ask of it. Ask [`State::fan_status`]. Only one that an
+    /// override stops is at 0 at once ([`crate::FanOverrides::stopped`]).
     pub fan: f64,
     /// The heat that the fan gives to the air, kW.
     pub fan_heat: f64,
-    /// Where the 13 actuators are, which is not where they are commanded to.
+    /// Where the 13 actuators are, which is not where they are commanded to. One that is stuck or that has a floor is
+    /// where that holds it.
     pub positions: Openings,
     /// The zones, each with its box.
     pub zones: [Zone; ZONES],
 }
 
 impl State {
-    /// Whether the fan reads as running: from half of its state on.
+    /// Whether the fan runs, as its contact tells: from half of its state on. An override may make the status read
+    /// otherwise ([`crate::FanOverrides::status`]), and then [`crate::Readings::fan_status`] does.
     pub fn fan_status(&self) -> bool {
         self.fan >= 0.5
     }
