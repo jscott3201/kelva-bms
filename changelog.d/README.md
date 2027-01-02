@@ -40,5 +40,6 @@ took. Each bullet goes in as it is written: under one `###` heading for each sec
 listed above, by issue number, then those without an issue by file name. With `--output <file>`
 it writes the result to that file and changes nothing else, so that it can be read first. Before
 the release is tagged, `check --no-fragments --version X.Y.Z` fails while any fragment is left,
-or while `Cargo.toml` or the newest section names another version. The steps are in
+or while `Cargo.toml`, the newest section or a clone line of the README or the guide names another
+version. The steps are in
 [`docs/release.md`](../docs/release.md).

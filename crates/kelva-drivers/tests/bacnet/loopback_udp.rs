@@ -8,7 +8,8 @@ use kelva_base::supervision::Heartbeat;
 use kelva_bench_device::{DeviceOptions, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, IpPort, Limits, NetworkSettings, start};
 use kelva_drivers::contract::{
-    CallError, Down, DownReason, NetworkState, Sample, StationAddress, Update, Updates, Value, Via,
+    Asker, CallError, Covers, Down, DownReason, NetworkState, Operation, Outcome, Sample,
+    ScanScope, Service, StationAddress, Update, Updates, Value, Via,
 };
 use tokio::time::{sleep, timeout};
 
@@ -150,4 +151,45 @@ async fn a_new_driver_opens_the_port_of_one_that_ended_while_a_call_of_it_is_kep
         assert_eq!(kept.await, Err(CallError::NotRunning));
         second.task.stop().await;
     }
+}
+
+/// On this kind of link the first scan asks for the number of the network too. Its record belongs to the scan, whose
+/// own record does not count it. The broadcast address here is this machine's own.
+#[tokio::test]
+async fn the_question_for_the_number_of_the_network_has_a_record_of_its_own() {
+    let limits = Limits {
+        scan_wait: Duration::from_secs(1),
+        ..Limits::default()
+    };
+    let (_device, settings) = device(limits).await;
+    let driver = start(free_port(), settings, Clock::system(), Heartbeat::default()).unwrap();
+    until(|| driver.read.health().state == NetworkState::Up).await;
+    for of_the_network in [1, 0] {
+        let before = driver.diagnose.exchanges(None, usize::MAX);
+        let last = before.records.last().map(|one| one.id);
+        let scope = ScanScope::BacnetInstances(7..=7);
+        driver.read.scan(scope, person()).await.unwrap();
+        let mut records = driver.diagnose.exchanges(last, usize::MAX).records;
+        let scan = records.pop().unwrap();
+        let Covers::Call { call, requests, .. } = scan.covers else {
+            panic!("{scan:?}");
+        };
+        assert_eq!(requests, 1);
+        let by = Asker::Call(call);
+        for one in &records {
+            assert_eq!(
+                (one.covers, one.outcome),
+                (Covers::Request { by }, Outcome::Sent)
+            );
+            assert_eq!(
+                (one.cause, one.operation),
+                (person(), Some(Operation::Scan))
+            );
+        }
+        let services = records.iter().map(|one| one.wire.service.unwrap());
+        let (network, who_is): (Vec<_>, Vec<_>) =
+            services.partition(|service| matches!(service, Service::Network(_)));
+        assert_eq!((network.len(), who_is.len()), (of_the_network, 1));
+    }
+    driver.task.stop().await;
 }

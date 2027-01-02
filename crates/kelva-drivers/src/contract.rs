@@ -42,7 +42,7 @@
 //!
 //! Whoever asks says why, with a [`Cause`]: collection, command authority, or a person or program
 //! that looks for a fault. The driver charges the cost to that cause and writes it in the
-//! [`Exchange`] record.
+//! [`Exchange`] records: one for the call, and one for each request of it.
 
 mod address;
 mod command;
@@ -59,7 +59,8 @@ pub use command::{
     WritePlace,
 };
 pub use exchange::{
-    Cause, Covers, Exchange, ExchangeId, ExchangePage, Operation, Outcome, Principal, RawText, Wire,
+    Asker, CallId, Cause, Covers, Exchange, ExchangeId, ExchangePage, Operation, Origin, Outcome,
+    Principal, RawText, Service, Wire,
 };
 pub(crate) use exchange::{Ended, ExchangeLog};
 pub use halves::{

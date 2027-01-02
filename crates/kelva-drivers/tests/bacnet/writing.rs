@@ -74,7 +74,7 @@ async fn a_write_lands_in_its_slot_and_a_release_empties_it_with_one_request_eac
     let records = bench.exchanges().into_iter();
     let authority: Vec<_> = records
         .filter(|record| record.cause == Cause::CommandAuthority)
-        .map(|record| (record.operation, record.outcome))
+        .map(|record| (record.operation.unwrap(), record.outcome))
         .collect();
     let answered = |operation| (operation, Outcome::Answered);
     assert_eq!(
@@ -206,7 +206,7 @@ async fn another_device_at_the_address_sees_no_request_that_writes() {
     bench.pass(POLL).await;
     waiting(&mut updates).await;
     assert_eq!(bench.write.may_write(device_id()), Ok(()));
-    let losses = bench.write.losses();
+    let losses = bench.write.losses(device_id());
 
     // It comes right after a regular read, and the next one is seconds away.
     let other = bench.start_device(INSTANCE + 1).await;
@@ -226,7 +226,7 @@ async fn another_device_at_the_address_sees_no_request_that_writes() {
         Err(WriteBlocked::Replaced)
     );
     assert_eq!(bench.device().replacements, 1);
-    assert_eq!(bench.write.losses(), losses + 1);
+    assert_eq!(bench.write.losses(device_id()), losses + 1);
     let applied = finished(&bench, bench.write.apply(write(&bench, 22.0))).await;
     assert_eq!(applied, Err(NotSent::Blocked(WriteBlocked::Replaced)));
     let place = bench.write.place_of(point(1)).unwrap();
@@ -300,7 +300,7 @@ async fn a_write_that_waits_while_the_device_is_exchanged_is_not_sent() {
 
 /// A write or a release whose slot was read, and that the pace of the requests holds back for half a second
 /// more.
-async fn held_back(is_release: bool) -> (Bench, SimulatedDevice, Updates, Held) {
+pub async fn held_back(is_release: bool) -> (Bench, SimulatedDevice, Updates, Held) {
     let (bench, device) = Bench::with_limits(Limits {
         requests_per_second: 1,
         ..Limits::default()
@@ -322,7 +322,7 @@ async fn held_back(is_release: bool) -> (Bench, SimulatedDevice, Updates, Held) 
     (bench, device, updates, held)
 }
 
-type Held = tokio::task::JoinHandle<Result<Report, NotSent>>;
+pub type Held = tokio::task::JoinHandle<Result<Report, NotSent>>;
 
 #[tokio::test(start_paused = true)]
 async fn the_last_question_before_a_request_leaves_stops_it_when_another_device_was_found() {
@@ -462,7 +462,7 @@ async fn what_was_begun_goes_on_without_whoever_asked_for_it() {
     assert!(
         records
             .iter()
-            .any(|record| record.operation == Operation::Write
+            .any(|record| record.operation == Some(Operation::Write)
                 && record.outcome == Outcome::Answered)
     );
 }
@@ -532,10 +532,10 @@ async fn a_state_is_written_like_a_number_and_a_later_write_may_take_the_place_o
 #[tokio::test(start_paused = true)]
 async fn every_way_to_lose_the_device_is_counted_and_none_twice() {
     let (bench, device, _updates) = collecting().await;
-    assert_eq!(bench.write.losses(), 0);
+    assert_eq!(bench.write.losses(device_id()), 0);
     device.stop_answering();
     bench.pass(60 * SECOND).await;
-    assert_eq!(bench.write.losses(), 1);
+    assert_eq!(bench.write.losses(device_id()), 1);
     let blocked = bench.write.may_write(device_id());
     let lost = matches!(
         blocked,
@@ -545,18 +545,18 @@ async fn every_way_to_lose_the_device_is_counted_and_none_twice() {
     device.resume_answering();
     bench.pass(61 * SECOND).await;
     assert_eq!(bench.write.may_write(device_id()), Ok(()));
-    assert_eq!(bench.write.losses(), 1);
+    assert_eq!(bench.write.losses(device_id()), 1);
 
     bench.link.cut_off_node();
     bench.pass(6 * SECOND).await;
-    let failed = bench.write.losses();
+    let failed = bench.write.losses(device_id());
     assert!(failed > 1, "{failed}");
     bench.link.reconnect_node();
     bench.pass(61 * SECOND).await;
-    let losses = bench.write.losses();
+    let losses = bench.write.losses(device_id());
     let _other = bench.start_device(INSTANCE + 1).await;
     bench.pass(POLL).await;
-    assert_eq!(bench.write.losses(), losses + 1);
+    assert_eq!(bench.write.losses(device_id()), losses + 1);
 }
 
 /// The object of the setpoint with another instance, which the device does not have.

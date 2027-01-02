@@ -59,7 +59,9 @@ impl Bench {
     /// What came of the calls after the first `before`.
     fn outcomes(&self, before: usize) -> Vec<(Operation, Outcome)> {
         let after = self.exchanges().split_off(before);
-        let outcomes = after.iter().map(|one| (one.operation, one.outcome));
+        let outcomes = after
+            .iter()
+            .map(|one| (one.operation.unwrap(), one.outcome));
         outcomes.collect()
     }
 
@@ -284,7 +286,7 @@ async fn whoever_waits_for_the_pace_when_the_receive_side_ends_is_told_at_once_t
                 assert_eq!(frames, usize::from(has_written), "{at}");
                 let ended = bench.exchanges().split_off(before);
                 let last = ended.last().unwrap();
-                assert_eq!(last.operation, operation, "{at}");
+                assert_eq!(last.operation, Some(operation), "{at}");
                 let was_abandoned = ended.iter().any(|one| one.outcome == Outcome::Abandoned);
                 assert!(!was_abandoned, "{at}");
                 // The slot was read after the write, and only the flags of its value were still to come.

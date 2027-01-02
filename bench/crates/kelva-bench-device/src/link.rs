@@ -5,7 +5,6 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use bacnet_transport::any::AnyTransport;
 use bacnet_transport::bip::BipTransport;
 use bacnet_transport::bvll::decode_bip_mac;
 use bacnet_transport::port::{DataAttribute, GroupDestinations, ReceivedNpdu, TransportPort};
@@ -39,8 +38,8 @@ pub(crate) enum Traffic {
 /// guard behind the others: the device binds 127.0.0.1 itself, and the stack drops a unicast that
 /// was not sent to the device's own address. Should either of them ever let a frame from another
 /// machine through, the link still drops it.
-pub(crate) struct ScriptedLink {
-    transport: AnyTransport,
+pub(crate) struct ScriptedLink<T> {
+    transport: T,
     traffic: watch::Receiver<Traffic>,
     answers: watch::Receiver<Answers>,
     receiver: Option<AbortHandle>,
@@ -49,16 +48,16 @@ pub(crate) struct ScriptedLink {
     closed: AtomicBool,
 }
 
-impl ScriptedLink {
+impl<T: TransportPort> ScriptedLink<T> {
     /// Wraps `transport`, which has not started. The link carries what `traffic` holds and changes
     /// what `answers` holds, frame by frame.
     pub(crate) fn new(
-        transport: impl Into<AnyTransport>,
+        transport: T,
         traffic: watch::Receiver<Traffic>,
         answers: watch::Receiver<Answers>,
     ) -> Self {
         Self {
-            transport: transport.into(),
+            transport,
             traffic,
             answers,
             receiver: None,
@@ -152,7 +151,7 @@ fn sent_from_this_machine(link: Option<DataLink>, source_mac: &[u8]) -> bool {
 /// Every method answers for the wrapped transport, as the trait asks of a wrapper, except two
 /// groups that the device has no use for: what a router asks of its ports, and what a Network Port
 /// object asks of its link. It is no router and has no such object.
-impl TransportPort for ScriptedLink {
+impl<T: TransportPort> TransportPort for ScriptedLink<T> {
     async fn start(&mut self) -> Result<mpsc::Receiver<ReceivedNpdu>, Error> {
         let from_transport = self.transport.start().await?;
         let (to_server, from_link) = mpsc::channel(QUEUE_FRAMES);

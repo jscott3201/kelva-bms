@@ -228,6 +228,7 @@ fn input_row(rule: &str, it: &InputBinding) -> Option<Fields> {
     let InputBinding {
         input,
         point,
+        point_unit: None,
         unit: None,
         max_age: None,
         range: None,
@@ -729,13 +730,13 @@ mod tests {
             |it| it.points[0].point.accepts = number(Some(0.0..=3.4e38)),
             |it| it.points[0].point.accepts = Accepts::Multistate { range: None },
         ];
+        const CELSIUS: Option<PointUnit> = Some(PointUnit {
+            unit: kelva_points::point::Unit::DegreesCelsius,
+            scale: kelva_points::point::Scale::Absolute,
+        });
         const INPUT: &[Alter] = &[
-            |it| {
-                it.inputs[0].unit = Some(PointUnit {
-                    unit: kelva_points::point::Unit::DegreesCelsius,
-                    scale: kelva_points::point::Scale::Absolute,
-                });
-            },
+            |it| it.inputs[0].unit = CELSIUS,
+            |it| it.inputs[0].point_unit = CELSIUS,
             |it| it.inputs[0].max_age = Some(Duration::from_secs(14)),
             |it| it.inputs[0].range = Some(0.0..=1.0),
             |it| it.inputs.push(it.inputs[0].clone()),

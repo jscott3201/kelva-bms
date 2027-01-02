@@ -1,16 +1,17 @@
 //! What the node writes into the [journal](kelva_base::journal) of itself: that it started, what became of its parts, and
-//! that it stopped.
+//! that it stopped. And what it tells of the networks and the devices.
 //!
-//! Each entry is by the service [`NodeService::Node`], and about it.
+//! Each entry is by the service [`NodeService::Node`], and about it. The two kinds of the networks and the devices are not.
 //!
 //! `node.process.started` is stored in the change that counts the start, so there is no start without it. It says
 //! [how the run before ended](RunBefore).
 //!
 //! `node.process.stopped` is the last thing that the node writes. It is there whenever the node came to its own end,
 //! also when a start failed after it was counted. So a start that has none was killed, lost its power, ended its process
-//! because it [could not go on](super::CoreFault), had a store that did not take it, or never learned that it was counted:
-//! the store took the start and could not say so in time. A part that was given up may write until the process ends, and
-//! then its entry comes after this one.
+//! because it [could not go on](super::CoreFault), or its stop could not store it: the store refused it when it was asked
+//! or did not answer before the [step was given up](super::specs), or a panic had ended the thread that [has the
+//! journal](super::entries). Or it never learned that it was counted: the store took the start and could not say so in time.
+//! A part that was given up may write until the process ends, and then its entry comes after this one.
 //!
 //! `node.part.changed` is a change of the [state](kelva_base::supervision::ChildState) of a part that belongs to no
 //! ordinary start or stop. It is [stored](super::entries) a moment after the change and has the time of the change. One
@@ -36,7 +37,10 @@
 //! rule can go on from them. That kind is one of the runtime too. The start that finds them stores it right after it was
 //! counted, and goes on when the store does not take it.
 //!
-//! None holds a text from outside, with three exceptions, and each has a bound. Why a part ended can quote a device, and that
+//! `node.network.health_changed` and `node.device.health_changed` tell that a network or a device is in [trouble, or no
+//! longer](super::told). They are by the service [`NodeService::HealthEvents`], and about the network or the device.
+//!
+//! None holds a text from outside, with five exceptions, and each has a bound. Why a part ended can quote a device, and that
 //! is in the log.
 //!
 //! - The name of the site's time zone comes from the node file or from the head of the store. The zone data has it, and it
@@ -45,6 +49,8 @@
 //!   before it was read from the store, where anybody can have written it: 16 letters and digits at most.
 //! - The `engine_version` of the refused snapshots was read from the store too. Only one that looks like a version gets into
 //!   the entry: it has 64 characters at most, and they are letters, digits, dots, hyphens and plus signs.
+//! - The last error of a device can quote that device, and the last failure of a network what the operating system said. Each
+//!   is [cleaned](kelva_points::text::FieldText) and has 256 bytes at most.
 //!
 //! The design is the data schema note, `docs/design/data-and-service-patterns.md` (AIO-446), "The start and the stop
 //! of the node".
@@ -69,6 +75,7 @@ use serde::Serialize;
 use super::file_authority::FileAuthorityChanged;
 use super::supervisor::Change;
 use super::timekeeping::entries::{ClockStepped, ClockTrustChanged};
+use super::told::entries::{DeviceHealthChanged, NetworkHealthChanged};
 use super::zone_data::ZoneDataChanged;
 use super::{ClaimsLeft, Part, StartFailed, StepEnd};
 
@@ -76,7 +83,9 @@ journal_kinds! {
     Started = "node.process.started";
     ClockStepped = "node.clock.stepped";
     ClockTrustChanged = "node.clock.trust_changed";
+    DeviceHealthChanged = "node.device.health_changed";
     FileAuthorityChanged = "node.file_authority.changed";
+    NetworkHealthChanged = "node.network.health_changed";
     PartChanged = "node.part.changed";
     Stopped = "node.process.stopped";
     ZoneDataChanged = "node.zone_data.changed";
@@ -93,6 +102,7 @@ pub(super) struct Journal {
     by: ServiceId,
     recorder: ServiceId,
     node_file: ServiceId,
+    health_events: ServiceId,
     began: u64,
 }
 
@@ -122,18 +132,20 @@ impl Journal {
         let counted = writer.change(|change| {
             let start = start::raise(change)?;
             journal_id(change, journal.ok_or(NotCounted::NoId)?)?;
-            let (mut by, mut recorder, mut node_file) = (None, None, None);
+            let (mut by, mut recorder, mut node_file, mut health_events) = (None, None, None, None);
             for (service, fresh) in fresh {
                 let id = service.id(change, fresh.ok_or(NotCounted::NoId)?)?;
                 match service {
                     NodeService::Node => by = Some(id),
                     NodeService::EventRecorder => recorder = Some(id),
                     NodeService::NodeFile => node_file = Some(id),
+                    NodeService::HealthEvents => health_events = Some(id),
                 }
             }
             let by = by.ok_or(NotCounted::NoId)?;
             let recorder = recorder.ok_or(NotCounted::NoId)?;
             let node_file = node_file.ok_or(NotCounted::NoId)?;
+            let health_events = health_events.ok_or(NotCounted::NoId)?;
             let stamps = Stamps::new(clock, trust, boot, Some(start))?;
             let started = Started {
                 node_version: env!("CARGO_PKG_VERSION"),
@@ -148,9 +160,14 @@ impl Journal {
             if let Some(zone_data) = zone_data {
                 append(change, &entry(stamps.now(), by, zone_data)?)?;
             }
-            Ok((start, stamps, [by, recorder, node_file], began))
+            Ok((
+                start,
+                stamps,
+                [by, recorder, node_file, health_events],
+                began,
+            ))
         });
-        let (start, stamps, [by, recorder, node_file], began) =
+        let (start, stamps, [by, recorder, node_file, health_events], began) =
             counted.map_err(StartFailed::NotCounted)?;
         let journal = Self {
             writer,
@@ -158,6 +175,7 @@ impl Journal {
             by,
             recorder,
             node_file,
+            health_events,
             began,
         };
         Ok((start, journal))
@@ -188,6 +206,18 @@ impl Journal {
         self.node_file
     }
 
+    /// The one who writes the entries of the health of the networks and the devices.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the service that writes them comes with the next pull request"
+        )
+    )]
+    pub(super) const fn health_events(&self) -> ServiceId {
+        self.health_events
+    }
+
     /// The number of the entry with which this start began. Every fault event of this start has a higher one.
     pub(super) const fn began(&self) -> u64 {
         self.began
@@ -210,10 +240,12 @@ impl Journal {
         written.map(drop).map_err(|error| error.to_string())
     }
 
-    /// Writes the entry of the stop, and lets go of the store. It tries once: the next start sees that there is none.
+    /// Writes the entry of the stop, and lets go of the store. It tries once: the next start sees that there is none. That
+    /// try [asks the store itself](Writer::pass_over_the_pause), also right after the disk has failed.
     ///
     /// The error says why it is not stored, or that nobody knows whether it is.
     pub(super) fn stop(mut self, stopped: Stopped) -> Result<(), String> {
+        self.writer.pass_over_the_pause();
         self.write(self.stamps.now(), false, stopped)
     }
 }
@@ -378,10 +410,20 @@ pub(super) struct Stopped {
     claims_left: Count,
     /// How many claims the store has in another state than they are in.
     ends_not_stored: Count,
+    /// How many entries of this start before this one the journal misses: of the parts, of the scan threads, of the steps of
+    /// the clock and of the trust in it. It counts the tries, of which one change can have many. One counts when it was not
+    /// stored and no entry that was made after it and is stored has told of it. It is 0 when none is missing. It can be too
+    /// high and never too low, because one of which nobody knows whether it is stored counts.
+    ///
+    /// It does not count what never had an entry: a change that was held back, and what a look at the clock has found that
+    /// the node could not take over at the stop. Nor does it count `runtime.snapshots.refused`, which a start writes once by
+    /// itself. The log tells of each of these.
+    pub(super) not_stored_before: u64,
 }
 
 impl Stopped {
-    /// What there is to say after these `steps`. `claims` is `None` when nobody knows how they stand.
+    /// What there is to say after these `steps`. `claims` is `None` when nobody knows how they stand. How many entries the
+    /// journal misses is known only when nothing waits for the store any more, and is put in [there](super::entries).
     pub(super) fn of(cause: Cause, steps: &[(Part, StepEnd)], claims: Option<&ClaimsLeft>) -> Self {
         let (cause, part) = match cause {
             Cause::Asked => (Why::Asked, None),
@@ -394,6 +436,7 @@ impl Stopped {
             given_up: GivenUp::of(steps),
             claims_left: Count::of(claims.map(ClaimsLeft::on_the_equipment)),
             ends_not_stored: Count::of(claims.map(ClaimsLeft::not_recorded)),
+            not_stored_before: 0,
         }
     }
 }
@@ -616,6 +659,7 @@ mod tests {
                 Cause::StartFailed(part),
             ] {
                 let mut stopped = Stopped::of(cause, &[], None);
+                stopped.not_stored_before = u64::MAX;
                 for count in [None, Some(usize::MAX)] {
                     let count = Count::of(count);
                     (stopped.claims_left, stopped.ends_not_stored) = (count, count);

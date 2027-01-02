@@ -94,6 +94,18 @@ move in here with the code of that release.
 - The API and the log writer are never parked or stopped by a person (`part_not_stoppable`). The log writer: after three abandoned
   threads that hang at one time it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.
 
+## What is told of networks and devices
+
+- `node.network.health_changed` and `node.device.health_changed` tell the worst state of the last ten minutes, by
+  `kelva_base::told_state` (`troubleshooting-toolbox.md`, AIO-1316; nothing runs it yet). A trouble is told once, where it is: a
+  device whose network is down is not known.
+- What is told and is not online or up is a row of `node_told_health`, written in one change with its entry, and only when the row
+  is as it was left. Nothing is told before the rows were read. After a try without an answer the row is read first; one that
+  somebody changed by hand makes everything begin anew from the rows.
+- An unreadable row is taken away by itself, right after a reading, before anything is told of its subject, which begins as a new
+  one. An unreadable table loses no row, and nothing is told. Each statement looks for its row in the table and not in the index,
+  so a damaged row holds up no other device.
+
 ## Later releases, in their notes
 
 | Release | What | Note |
