@@ -672,7 +672,8 @@ def self_test() -> int:
         for command, args in (("check", tagging), ("assemble", assembling("0.2.0"))):
             changelog = released("0.2.0") if command == "check" else HEAD + FIRST
             fragments = {} if command == "check" else FRAGMENTS
-            for page in CLONE_PAGES:
+            # Both pages by name, not from CLONE_PAGES: a page left out of it must fail.
+            for page in ("README.md", GUIDE_PAGE):
                 for fault, (text, says) in wrong.items():
                     case(f"{command}_refuses_{fault}_in_{page}", args, 1, f"{page} {says}",
                          pages={page: text}, changelog=changelog, fragments=fragments)
