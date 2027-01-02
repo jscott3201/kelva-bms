@@ -477,7 +477,7 @@ fn a_word_that_the_field_does_not_take_is_refused_with_those_that_it_does() {
         ("# mode", "points[4]", "kind = \"Multistate\""),
         ("# mode", "points[4]", "object_type = \"multi-state\""),
         ("# mode", "points[4]", "property = \"status-flags\""),
-        ("# temperature", "points[2]", "unit = \"DEG_F\""),
+        ("# temperature", "points[2]", "unit = \"NO_SUCH_UNIT\""),
         ("# temperature", "points[2]", "scale = \"relative\""),
         (
             "# of command",

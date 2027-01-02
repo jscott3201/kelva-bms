@@ -5,7 +5,7 @@
 use std::time::UNIX_EPOCH;
 
 use kelva_base::digest::Digest;
-use kelva_points::point::Scale;
+use kelva_points::point::{Scale, Unit};
 
 use super::*;
 use crate::tests::made_up_rule::{TEMPERATURE, Table, binding, point, rule};
@@ -42,7 +42,11 @@ fn a_difference_does_not_fit_an_absolute_temperature_nor_a_number_without_a_unit
         scale: Scale::Difference,
         ..TEMPERATURE
     };
-    for unit in [Some(difference), None] {
+    let fahrenheit = PointUnit {
+        unit: Unit::DegreesFahrenheit,
+        ..TEMPERATURE
+    };
+    for unit in [Some(difference), Some(fahrenheit), None] {
         let cause = refusal([InputBinding { unit, ..binding() }]);
         let wrong_unit = BindingCause::WrongUnit {
             input: unit,
