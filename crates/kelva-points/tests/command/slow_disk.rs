@@ -406,42 +406,46 @@ const OF_ANOTHER_CRATE: Shape = Shape {
     indexes: &[],
 };
 
-/// Another crate of the node makes changes that take 0.6 s each, one after another, until this is dropped.
+/// Another crate of the node makes changes that take 0.6 s each, one after another, until this is dropped. Two threads
+/// make them, so that the next one waits in line while one is made. Else the ledger could make several changes at once
+/// between two of them, and the store would not be slow for these.
 struct LongTurns {
     /// How many have begun.
     begun: Arc<AtomicUsize>,
-    turns: Option<(Sender<()>, JoinHandle<()>)>,
+    turns: Vec<(Sender<()>, JoinHandle<()>)>,
 }
 
 impl LongTurns {
     fn of(folder: &Folder) -> Self {
         let store = Store::open(&folder.file()).unwrap();
-        let mut writer = store.writer(&[OF_ANOTHER_CRATE]).unwrap();
-        let (ends, is_over) = mpsc::channel();
         let begun = Arc::new(AtomicUsize::new(0));
-        let counts = Arc::clone(&begun);
-        let turns = thread::spawn(move || {
-            while is_over.try_recv() == Err(TryRecvError::Empty) {
-                let changed = writer.change(|_| {
-                    counts.fetch_add(1, Ordering::SeqCst);
-                    thread::sleep(6 * SECOND / 10);
-                    Ok::<_, StoreError>(())
-                });
-                changed.unwrap();
-            }
-        });
-        Self {
-            begun,
-            turns: Some((ends, turns)),
-        }
+        let one_after_another = || {
+            let mut writer = store.writer(&[OF_ANOTHER_CRATE]).unwrap();
+            let (ends, is_over) = mpsc::channel();
+            let counts = Arc::clone(&begun);
+            let turns = thread::spawn(move || {
+                while is_over.try_recv() == Err(TryRecvError::Empty) {
+                    let changed = writer.change(|_| {
+                        counts.fetch_add(1, Ordering::SeqCst);
+                        thread::sleep(6 * SECOND / 10);
+                        Ok::<_, StoreError>(())
+                    });
+                    changed.unwrap();
+                }
+            });
+            (ends, turns)
+        };
+        let turns = vec![one_after_another(), one_after_another()];
+        Self { begun, turns }
     }
 }
 
 impl Drop for LongTurns {
     fn drop(&mut self) {
-        if let Some((ends, turns)) = self.turns.take() {
-            drop(ends);
-            let _ = turns.join();
+        let (ends, turns): (Vec<_>, Vec<_>) = self.turns.drain(..).unzip();
+        drop(ends);
+        for thread in turns {
+            let _ = thread.join();
         }
     }
 }
