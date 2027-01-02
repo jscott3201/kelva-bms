@@ -1,6 +1,9 @@
 //! That a subsystem has a say in what is published, and a time to say it.
 
+use std::sync::mpsc::channel;
 use std::thread;
+
+use kelva_base::supervision::dying::die_again;
 
 use super::place::{gated, until_waiting};
 use super::*;
@@ -211,4 +214,27 @@ fn a_subsystem_that_could_not_be_asked_has_not_said_yes_and_is_asked_again() {
     assert_eq!(refuses, Err(NotReady::NotAsked));
     let asks = first(Some(ask(&these, &what, &clock, &mut left, start)));
     assert_eq!(asks, Ok(()));
+}
+
+/// It is asked and given revisions on such a thread, and nobody has that once it runs.
+#[test]
+fn a_thread_for_a_subsystem_that_dies_of_what_panics_again_ends_no_process() {
+    let (tells, is_gone) = channel();
+    assert!(start("dies".to_owned(), Box::new(|| die_again(tells))));
+    is_gone.recv_timeout(Duration::from_secs(30)).unwrap();
+}
+
+/// The time is real here, so that a panic which takes the answer along ends as a silence.
+#[test]
+fn a_subsystem_that_dies_of_what_panics_again_while_it_is_asked_has_failed() {
+    let (mut site, draft) = renamed();
+    let what = site.writer.read(|moment| plan_of(&RULES, moment, draft));
+    let what = Arc::new(what.unwrap().1.unwrap());
+    let (tells, is_gone) = channel();
+    let these = [Asked::of(part("points", move |_| die_again(tells.clone())))];
+    let (clock, mut left) = (Clock::system(), Duration::from_secs(30));
+    let answers = ask(&these, &what, &clock, &mut left, start);
+    assert_eq!(first(Some(answers)), Err(NotReady::Failed));
+    is_gone.recv_timeout(Duration::from_secs(30)).unwrap();
+    assert!(!these[0].is_at_work());
 }

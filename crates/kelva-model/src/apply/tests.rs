@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use kelva_base::id::DraftId;
+use kelva_base::supervision::dying::die_again;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
@@ -551,6 +552,24 @@ fn a_panic_is_a_gap_of_its_own_and_the_next_revision_is_given() {
     let node = node(&site, two(&site));
     node.hands[0].does(2, Does::Panics);
     node.takes(&mut site);
+    assert_eq!(node.gaps(), [Some((2, "failed")), None]);
+    node.takes(&mut site);
+    assert_eq!(node.state(0), (Some(3), None));
+}
+
+#[test]
+fn what_panics_again_after_the_panic_of_a_subsystem_ends_no_process_and_is_the_same_gap() {
+    let mut site = site_with(1);
+    let (tells, is_gone) = channel();
+    let dies = move |revision| {
+        if revision == 2 {
+            die_again(tells.clone());
+        }
+    };
+    let hands = vec![with(&site, "points", |_| {}, dies), part(&site, "drivers")];
+    let node = node(&site, hands);
+    node.takes(&mut site);
+    is_gone.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(node.gaps(), [Some((2, "failed")), None]);
     node.takes(&mut site);
     assert_eq!(node.state(0), (Some(3), None));

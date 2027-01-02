@@ -10,6 +10,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use kelva_base::clock::SimulatedClock;
 use kelva_base::id::{DeviceId, NetworkId};
+use kelva_bench_device::InMemoryLink;
 
 use super::*;
 use crate::bacnet::connection::{Answer, Failed, MOST_POINTS, Why};
@@ -28,13 +29,13 @@ pub(in crate::bacnet) fn board(clock: &SimulatedClock) -> Board {
     board_with(clock, Limits::default())
 }
 
-fn board_with(clock: &SimulatedClock, limits: Limits) -> Board {
+pub(in crate::bacnet) fn board_with(clock: &SimulatedClock, limits: Limits) -> Board {
     let settings = NetworkSettings {
         network: NetworkId::mint(UNIX_EPOCH, [1; 10]).unwrap(),
         device: DeviceSettings {
             id: device(),
             instance: 1001,
-            address: StationAddress::Mac(vec![2, 0, 0, 0, 0, 1]),
+            address: StationAddress::Mac(InMemoryLink::DEVICE_MAC.to_vec()),
         },
         limits,
     };
@@ -104,15 +105,17 @@ pub(in crate::bacnet) fn answer(board: &Board) -> Answer {
 #[test]
 fn a_board_takes_memory_for_each_point_that_is_watched_and_for_each_exchange_that_is_kept() {
     let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
-    assert_eq!(board.memory(), 0);
+    // The queue before the log has its room from the start.
+    let empty = board.memory();
+    assert_eq!(empty, board.log.memory() as u64);
     let updates = board.watch(inputs(1)).unwrap();
-    let one = board.memory();
+    let one = board.memory() - empty;
     assert!(one > 0);
     let more = board.watch(inputs(9).split_off(1)).unwrap();
-    assert_eq!(board.memory(), 9 * one);
+    assert_eq!(board.memory(), empty + 9 * one);
     answer(&board);
     assert_eq!(board.memory(), 9 * one + board.log.memory() as u64);
-    assert!(board.log.memory() > 0);
+    assert!(board.log.memory() as u64 > empty);
     drop((updates, more));
     board.unwatch(&[inputs(1)[0].point]);
     assert_eq!(board.memory(), 8 * one + board.log.memory() as u64);

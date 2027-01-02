@@ -65,6 +65,8 @@ does ("Keeping tests fast and independent" below), and nextest alone runs one fo
   whoever holds its `Pulse` puts a `Fault` in (`kelva_base::supervision::faults`), and the part takes it
   where it marks its heartbeat next. It goes on when the test lets go, and at the end of the test. The type
   needs the feature `fault-injection`, in `[dev-dependencies]` only as well.
+  What a panic carries can panic again when it is dropped. That the process goes on when a thread dies of such a
+  panic is tested with `die_again` (`kelva_base::supervision::dying`), under the same feature.
   A test of a whole node has no `Pulse`. It names the part by its code in the journal (`put_into` there), and
   the next mark of that part takes the fault, also when the part was started again meanwhile. There can be several at once.
   The list of them is one for the process, so two tests of one process that name the same part get in each other's way.
@@ -126,6 +128,15 @@ does ("Keeping tests fast and independent" below), and nextest alone runs one fo
   at an address of its own. A frame reaches the station that it names and no other.
   `bench/crates/kelva-bench-load` serves hundreds of plain ones whose points change all the time, for runs
   that measure the node, not for a test of what one device does ("Design loads" below).
+  The bench's tests have these sockets that are wider than loopback:
+  - The BACnet stack puts a second socket beside one that binds 127.0.0.1 itself, for broadcasts, at the same
+    port: for the simulated device, its test clients, and the devices and clients of `kelva-bench-load`. On
+    Linux it is at 255.255.255.255, and a broadcast to that address reaches it. On macOS and the BSDs it is at
+    0.0.0.0: any broadcast reaches it, and a unicast to another address of the machine at that port. The stack
+    drops, before it reads the frame, what was not sent to a broadcast address, and what came in on another
+    interface when the host tells both interfaces.
+  - Two tests look up another address of this machine with a socket on 0.0.0.0 that sends nothing
+    (`loopback_udp.rs` of the device, `run/tests.rs` of the load): on Linux, bound to 127.0.0.1, it finds no way.
 - **Integration test binaries.** Every file directly under a crate's `tests/` is linked as its own
   binary, and linking dominates a small test's cost. Put a crate's integration tests in one binary:
   `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of
@@ -270,9 +281,10 @@ To read the table:
   `tests/`, `examples/` or `benches/`, and files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Hygiene holds
   such a file to two of these places ("Keeping tests fast and independent" above).
 - **Two kinds of test code do count:** a test module inside a source file, and a file that a feature can turn
-  on for a build too. `kelva-base` has eight of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
+  on for a build too. `kelva-base` has nine of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
   and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, `src/store/faults.rs`,
-  `src/supervision/faults.rs` and the two files in `src/supervision/faults/` are under `feature = "fault-injection"`, and
+  `src/supervision/faults.rs` and the two files in `src/supervision/faults/` are under `feature = "fault-injection"`,
+  `src/supervision/dying.rs` is under `any(test, feature = "fault-injection")`, and
   `src/journal/schemas.rs` is under `any(test, feature = "journal-schemas")`.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was
@@ -338,14 +350,22 @@ read and the order of a step.
   that hour. Without an override the plant gives the bytes that it gave before there were any, which the kept digests hold.
 - **Well controlled days.** `tests/plant/days.rs` runs three days of each type and says in numbers what a well controlled day is. When
   it is red, the plant or its loops get other numbers, in `Params`, `Tuning` or `DayType`. The line is never moved to fit a fault rule.
-- **The kept digests.** `tests/plant/digest.rs` folds every value after each step of one run and compares the result with a
-  number that stands there. `tests/plant/digest_of_the_loops.rs` does the same with a run of the loops, over what they read,
-  give and keep. The gate of a pull request checks it on x86-64 and the daily run on ARM64. Each run has numbers of its own, so
-  a default that is tuned does not move it. Nor does a value of the physics that becomes readable: it is not added to the list
-  in `readable.rs`.
-- **When a digest is red,** the physics changed, or the loops and their sensors when only the second one is. If nobody meant to,
-  that is the fault. If the change is meant, put the number that the failed test prints into `DIGEST`, and say in the pull
-  request which balance or loop changed and why. Never do so for a number that differs between two machines.
+- **The two digests with numbers of their own.** `tests/plant/digest.rs` folds every value after each step of one run and compares
+  the result with a number that stands there. `tests/plant/digest_of_the_loops.rs` does the same with a run of the loops, over what
+  they read, give and keep. The gate of a pull request checks it on x86-64 and the daily run on ARM64. Each run has numbers of its
+  own, so a default that is tuned does not move it. Nor does a value of the physics that becomes readable: it is not added to the
+  list in `readable.rs`.
+- **The plant's version** is a third digest, `VERSION` in `src/lib.rs`. `tests/plant/version.rs` folds each number of the
+  plant's defaults, in `Params`, `Tuning` and `DayType`, and then the 62 points after each step of four runs with them: a day of each
+  type, and a winter day in which each override of the table in `src/overrides.rs` acts once. So it moves with each default, however
+  little that changes and also when the runs do not show it. A fault case names the version as its `source.plant_version`, and one for another is refused.
+  When the test is red and the change of the plant is meant, put the version that it prints into `VERSION`, and give it to each
+  case file that is kept in this repository, in the same pull request. An override that is new in the table gets a time in the
+  fourth run.
+- **When one of the other two is red,** the physics changed, or the loops and their sensors when only the second one is. If nobody
+  meant to, that is the fault. If the change is meant, put the number that the failed test prints into `DIGEST`, and say in the
+  pull request which balance or loop changed and why. Never do so for a number that differs between two machines, nor for the
+  version.
 
 ## A fault case
 
@@ -354,6 +374,22 @@ A fault case is a file `<id>.case.json` that says which faults a simulated or a 
 reads the same files for the bench, strictly: what it does not know is an error and never passed over. An error has a name of
 the format, the line, the place as a JSON Pointer, and what was expected there. The crate's page
 ([`lib.rs`](../bench/crates/kelva-bench-fault-case/src/lib.rs)) says what is refused and what is left to the library's reader.
+
+**On the gate plant.** `gate_plant::prepare` takes a case that was read and gives the plant with its loops at their start, and the
+overrides of each step. It makes no step. Whoever runs the case gives each step what `Faults::overrides` has for it, so a fault of a
+sensor reaches the loops too. It also says which readings are missing after a step and in which form, and in which seconds a device
+is silent, for the devices that stand in front of the plant. What the plant cannot do is refused before it is made, with
+`plant-mismatch`, `cannot-run-clock` or `cannot-apply`, the item's place in the file and the reason. So a fault is applied or it is an
+error. These are not obvious when you write a case:
+
+- It names the plant by its version (`VERSION`, "The gate plant" above), and its start less its warm-up is a midnight.
+- A fault from second 0 needs a warm-up, and every fault but a silent device needs a step of 10 s that ends in its time.
+- A fault of a sensor is seen by the controller and the recorder, and a silent device by the recorder alone.
+- No clock of its time zone changes in the case or its warm-up.
+- `warmup_s` and `step_s` are multiples of 10 s, the plant's step.
+
+The list of the kinds and the names is on the page of the module
+([`gate_plant.rs`](../bench/crates/kelva-bench-fault-case/src/gate_plant.rs)).
 
 A case never says what a fault rule should find. A file that names a rule, or has a field of the labels, is refused.
 
@@ -586,7 +622,7 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   what counts.
 - **npm licences.** [`scripts/check-npm-licences.py`](../scripts/check-npm-licences.py) holds every
   package in the lockfiles of `web/` and `guide/` to the licence list in `deny.toml`, except the
-  packages [`npm-licences.toml`](../npm-licences.toml) names build-only, each with a reason, which
+  packages [`npm-licences.json`](../npm-licences.json) names build-only, each with a reason, which
   may also use the licences listed there. The web part builds each workspace once more with source
   maps, outside `dist/`, and a build-only package whose files the maps name fails. CSS and files
   written outside the bundler have no maps, so a person classifies the packages behind them.

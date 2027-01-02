@@ -225,8 +225,8 @@ goes in a pull request of the design lead, and is reviewed like any other.
    Generate identifiers in tests instead of pasting them.
 10. A file whose format this repository defines is JSON, but for the kinds that
     `.claude/rules/data.md` lists (`docs/design/data-and-service-patterns.md`, "File formats"); TOML and
-    YAML are only for tools that are not ours (owner, 2026-12-23). The node file and `npm-licences.toml`
-    are TOML until AIO-1126 and AIO-1128 (v0.3 Collect).
+    YAML are only for tools that are not ours (owner, 2026-12-23). The node file
+    is TOML until AIO-1126 (v0.3 Collect).
     Formats and schemas this repository defines stay at revision 1 until 1.0 and change in place: no
     importer, no dual-read path. Two freezes are the exception. The first is one layout, that of v0.5.3
     Install, from its tag through its patches: a site on it keeps everything when it moves to `v0.12`

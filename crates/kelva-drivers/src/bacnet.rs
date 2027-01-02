@@ -20,7 +20,7 @@
 //!   identity under the instance that stands for any device, so that the health can name it.
 //! - A scan is one local Who-Is for the range of instances in its scope. Before the first Who-Is of
 //!   a BACnet/IP port the stack also asks the local network, once, for its number
-//!   (What-Is-Network-Number). That question is in no account and no exchange record. A scan whose link
+//!   (What-Is-Network-Number). That question has an exchange record of its own, and no account counts it. A scan whose link
 //!   fails under it fails as well, also when it had found devices by then.
 //! - Nothing else by itself. It subscribes to nothing and announces nothing.
 //! - A write or a release that command authority orders is one WriteProperty of the present value, at the
@@ -141,13 +141,28 @@
 //!
 //! # Why it polls in a loop of its own
 //!
-//! The stack has a watch hub that batches, subscribes and backs off by itself. The hub sends its own
-//! requests. The stack can report each of them, and what it was for, but the driver does not take those
-//! reports yet, so neither a cause nor an exchange record could be given for them. This driver therefore
-//! reads with the device handle, and writes one record for each call of it ([`Covers::Call`]), with the
-//! number of requests that the call made. It returns to the hub in v0.3.
+//! The stack has a watch hub that batches, subscribes and backs off by itself. The hub sends its own requests, which no
+//! call of the driver knows. This driver reads with the device handle instead, one call after the other.
+//!
+//! # What the exchange log has
+//!
+//! One record for each call of the driver ([`Covers::Call`]), with what the driver makes of it and the number of its
+//! requests. And one for each request, as the stack tells how it ended ([`Covers::Request`]): with the number, the cause
+//! and the operation of its call, or as the stack's own. The requests of a call stand before the call. A request in
+//! several parts is one record, and so is one whose answer comes in parts.
+//!
+//! For a request that writes, the gate before the link knows more than the stack. When the link refused the frame after it
+//! was handed over, nobody knows whether it went out, and the record says that the link failed.
+//!
+//! No record slows its request down. It waits in a queue until the call ends, until somebody asks for the log or the
+//! health, or for a second at the most. One that finds the queue full is dropped and counted in
+//! [`NetworkHealth::unrecorded`]. Some frames of the stack's own tasks have no record at all: queries about
+//! routers and routes, and the question for the network's number outside of a scan. They are rare, and no
+//! point waits for them. Nor has the question of a scan that is given up while the link still sends it.
 //!
 //! [`Covers::Call`]: crate::contract::Covers::Call
+//! [`Covers::Request`]: crate::contract::Covers::Request
+//! [`NetworkHealth::unrecorded`]: crate::contract::NetworkHealth::unrecorded
 //!
 //! # When a value arrived
 //!

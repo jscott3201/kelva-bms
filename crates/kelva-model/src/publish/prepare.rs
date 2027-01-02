@@ -5,10 +5,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::sync_channel;
-use std::thread;
 use std::time::Duration;
 
 use kelva_base::clock::Clock;
+use kelva_base::supervision::{Thread, let_go};
 use kelva_base::text::can_be_seen;
 
 use super::LOOK_AGAIN;
@@ -208,7 +208,7 @@ pub(crate) type Starts = fn(String, Box<dyn FnOnce() + Send>) -> bool;
 
 /// Starts a thread with this name for this work, and says whether there is one.
 pub(crate) fn start(name: String, work: Box<dyn FnOnce() + Send>) -> bool {
-    thread::Builder::new().name(name).spawn(work).is_ok()
+    Thread::spawn(&name, work).is_ok()
 }
 
 /// Asks all of them at the same time, each on what `start_one` starts, and takes what that has needed off the time that is
@@ -242,7 +242,10 @@ pub(super) fn ask(
             let asks = move || {
                 let answer = match catch_unwind(AssertUnwindSafe(|| subsystem.prepare(&what))) {
                     Ok(answer) => answer.map_err(|reason| NotReady::Refused(cleaned(&reason))),
-                    Err(_) => Err(NotReady::Failed),
+                    Err(carried) => {
+                        let_go(carried);
+                        Err(NotReady::Failed)
+                    }
                 };
                 drop(what);
                 drop(still);

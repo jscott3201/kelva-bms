@@ -74,7 +74,7 @@ async fn a_write_lands_in_its_slot_and_a_release_empties_it_with_one_request_eac
     let records = bench.exchanges().into_iter();
     let authority: Vec<_> = records
         .filter(|record| record.cause == Cause::CommandAuthority)
-        .map(|record| (record.operation, record.outcome))
+        .map(|record| (record.operation.unwrap(), record.outcome))
         .collect();
     let answered = |operation| (operation, Outcome::Answered);
     assert_eq!(
@@ -300,7 +300,7 @@ async fn a_write_that_waits_while_the_device_is_exchanged_is_not_sent() {
 
 /// A write or a release whose slot was read, and that the pace of the requests holds back for half a second
 /// more.
-async fn held_back(is_release: bool) -> (Bench, SimulatedDevice, Updates, Held) {
+pub async fn held_back(is_release: bool) -> (Bench, SimulatedDevice, Updates, Held) {
     let (bench, device) = Bench::with_limits(Limits {
         requests_per_second: 1,
         ..Limits::default()
@@ -322,7 +322,7 @@ async fn held_back(is_release: bool) -> (Bench, SimulatedDevice, Updates, Held) 
     (bench, device, updates, held)
 }
 
-type Held = tokio::task::JoinHandle<Result<Report, NotSent>>;
+pub type Held = tokio::task::JoinHandle<Result<Report, NotSent>>;
 
 #[tokio::test(start_paused = true)]
 async fn the_last_question_before_a_request_leaves_stops_it_when_another_device_was_found() {
@@ -462,7 +462,7 @@ async fn what_was_begun_goes_on_without_whoever_asked_for_it() {
     assert!(
         records
             .iter()
-            .any(|record| record.operation == Operation::Write
+            .any(|record| record.operation == Some(Operation::Write)
                 && record.outcome == Outcome::Answered)
     );
 }

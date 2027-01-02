@@ -1,6 +1,6 @@
 [package]
 name = "kelva-bench-fault-case"
-description = "Reads a fault case of the bench: which faults a simulated building has, and when."
+description = "Reads a fault case of the bench, and puts its faults on the gate plant."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,8 @@ publish.workspace = true
 [dependencies]
 # The strict reader of JSON, the classes of characters, and the time zones with their bundled data.
 kelva-base = { path = "../../../crates/kelva-base", features = ["time-zone"] }
+# The gate plant, which the module of that name puts the faults of a case on. The reader knows no plant.
+kelva-bench-plant = { path = "../kelva-bench-plant" }
 # The point dictionaries, for the units of points.
 open-control-library.workspace = true
 # The dictionaries alone are read with these. A case goes through the strict reader.

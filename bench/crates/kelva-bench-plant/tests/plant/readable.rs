@@ -142,7 +142,11 @@ impl Fold {
     }
 
     pub fn take_all(&mut self, values: Vec<f64>) {
-        for byte in values.into_iter().flat_map(f64::to_le_bytes) {
+        self.take_bytes(values.into_iter().flat_map(f64::to_le_bytes));
+    }
+
+    pub fn take_bytes(&mut self, bytes: impl IntoIterator<Item = u8>) {
+        for byte in bytes {
             self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
         }
     }

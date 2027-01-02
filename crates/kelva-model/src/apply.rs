@@ -55,6 +55,7 @@ use std::time::{Duration, SystemTime};
 
 use kelva_base::clock::{Clock, Moment, MonotonicTime};
 use kelva_base::store::{ChangeError, Shape, Store, StoreError, Writer};
+use kelva_base::supervision::let_go;
 use tracing::warn;
 
 use self::part::Part;
@@ -609,7 +610,10 @@ fn give(
         let number = revision.digests.revision();
         let answer = match catch_unwind(AssertUnwindSafe(|| subsystem.apply(&revision))) {
             Ok(answer) => answer.map_err(|reason| NotTaken::Refused(cleaned(&reason))),
-            Err(_) => Err(NotTaken::Failed),
+            Err(carried) => {
+                let_go(carried);
+                Err(NotTaken::Failed)
+            }
         };
         drop(revision);
         drop(still);

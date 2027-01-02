@@ -17,6 +17,24 @@ Install these:
 | [cargo-nextest](https://nexte.st) | Current | Rust tests |
 | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) | Current | Licence and advisory checks |
 
+You also need git, a C compiler, curl and `uuidgen`. On Debian and Ubuntu, this line installs them:
+
+```bash
+sudo apt update && sudo apt install git build-essential curl uuid-runtime
+```
+
+## Fetch the source
+
+Fetch the newest release, which this guide describes, and go into its folder:
+
+```bash
+git clone --branch v0.2.0 https://github.com/jscott3201/kelva-bms.git
+cd kelva-bms
+```
+
+To work on Kelva, clone `development` instead, as
+[CONTRIBUTING.md](https://github.com/jscott3201/kelva-bms/blob/development/CONTRIBUTING.md#build-and-test) says.
+
 ## Build and check
 
 1. From the repository root, run every check CI runs:
@@ -90,7 +108,7 @@ it yet. Its checks run on Node 22.24.0, the release that `.node-version` pins.
    ```
 
 Every package must be under a licence in the list in `deny.toml`. A tool that runs only while
-building may also use a licence listed in `npm-licences.toml`, at the repository root. Name the tool
+building may also use a licence listed in `npm-licences.json`, at the repository root. Name the tool
 there, with its reason.
 
 ## Work on this guide

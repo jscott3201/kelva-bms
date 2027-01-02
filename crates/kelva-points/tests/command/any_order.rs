@@ -14,6 +14,8 @@
 //!
 //! More cases than the gate runs, and the same ones again:
 //! `PROPTEST_CASES=20000 PROPTEST_RNG_SEED=1 cargo test -p kelva-points --test command any_order`.
+//! Two tests share the cases, so that neither takes long. A seed gives each of them cases of its own: the second one
+//! turns every bit of it round, because with the same seed both would try the same orders.
 
 mod events;
 
@@ -31,6 +33,7 @@ use kelva_points::command::{
 };
 use kelva_points::sample::Value;
 use proptest::prelude::*;
+use proptest::test_runner::{RngSeed, TestRunner};
 use tokio::task::JoinHandle;
 
 use self::events::any_event;
@@ -745,27 +748,47 @@ pub async fn all_goes_well(events: Vec<Event>) {
     world.settle().await;
 }
 
-/// The gate runs few cases, so that it stays fast. `PROPTEST_CASES` asks for more.
+/// How many cases both tests try in all. The gate runs few, so that it stays fast. `PROPTEST_CASES` asks for more.
 fn cases() -> u32 {
     let cases = std::env::var("PROPTEST_CASES").ok();
     cases.and_then(|cases| cases.parse().ok()).unwrap_or(64)
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig {
+/// Tries so many orders, each of which goes well. When somebody has set the seed, the `others` are not the same ones again.
+///
+/// This is no `proptest!`, because that takes the number and the seed from the environment once more, for each test.
+fn so_many_go_well(cases: u32, are_others: bool) {
+    let mut config = ProptestConfig {
+        cases,
         failure_persistence: None,
-        ..ProptestConfig::with_cases(cases())
-    })]
-
-    #[test]
-    fn no_order_of_events_breaks_a_rule(
-        events in proptest::collection::vec(any_event(), 1..25),
-    ) {
+        ..ProptestConfig::default()
+    };
+    if let (true, RngSeed::Fixed(seed)) = (are_others, &mut config.rng_seed) {
+        *seed = !*seed;
+    }
+    // As many steps to a small case as all the cases together would have, unless somebody has set another number.
+    if config.max_shrink_iters == u32::MAX {
+        config.max_shrink_iters = self::cases().saturating_mul(4);
+    }
+    let any_events = proptest::collection::vec(any_event(), 1..25);
+    let run = TestRunner::new(config).run(&any_events, |events| {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .start_paused(true)
             .build()
             .unwrap();
         runtime.block_on(all_goes_well(events));
-    }
+        Ok(())
+    });
+    run.unwrap_or_else(|failed| panic!("{failed}"));
+}
+
+#[test]
+fn no_order_of_events_breaks_a_rule() {
+    so_many_go_well(cases().div_ceil(2), false);
+}
+
+#[test]
+fn no_other_order_of_events_breaks_a_rule() {
+    so_many_go_well(cases() / 2, true);
 }

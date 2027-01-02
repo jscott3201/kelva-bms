@@ -1,15 +1,18 @@
 //! The device on UDP, in real time, as the node binary meets it.
 
+use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::time::Duration;
 
-use bacnet_client::client::BACnetClient;
 use bacnet_transport::bip::BipTransport;
+use bacnet_types::error::Error;
 use bacnet_types::primitives::PropertyValue::Real;
 use kelva_bench_device::{ACTIVE, DeviceOptions, INACTIVE, Point, SimulatedDevice};
 use tokio::time::timeout;
 
-use crate::support::{Client, REQUEST_TIMEOUT, client_config, went_unanswered};
+use crate::support::{
+    Client, REQUEST_TIMEOUT, free_port, udp_client, udp_client_at, went_unanswered,
+};
 
 /// How long a request waits for an answer that must not come. Over loopback the device answers
 /// within milliseconds.
@@ -22,13 +25,7 @@ async fn start() -> SimulatedDevice {
 }
 
 async fn client_of(device: &SimulatedDevice, request_timeout: Duration) -> Client<BipTransport> {
-    let loopback = Ipv4Addr::LOCALHOST;
-    let transport = BipTransport::new(loopback, 0, loopback);
-    let config = client_config(request_timeout);
-    Client {
-        bacnet: BACnetClient::start(config, transport).await.unwrap(),
-        device_mac: device.mac().to_vec(),
-    }
+    udp_client(device.mac().to_vec(), request_timeout).await
 }
 
 #[tokio::test]
@@ -75,6 +72,65 @@ async fn each_device_takes_a_free_port_on_loopback() {
     }
 }
 
+/// A client on the wildcard address would hold its port on every address of the machine.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_client_binds_127_0_0_1_itself_and_leaves_its_port_on_another_address() {
+    let device = start().await;
+    let client = client_of(&device, REQUEST_TIMEOUT).await;
+    let mac = client.bacnet.local_mac();
+    assert_eq!(mac[..4], Ipv4Addr::LOCALHOST.octets());
+    let port = u16::from_be_bytes([mac[4], mac[5]]);
+    UdpSocket::bind((Ipv4Addr::new(127, 0, 0, 2), port)).unwrap();
+}
+
+#[tokio::test]
+async fn a_port_that_another_socket_takes_first_is_given_up_for_another_client_port() {
+    let device = start().await;
+    let holder = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let taken = holder.local_addr().unwrap().port();
+    let mut probes = 0;
+    let probe = || {
+        probes += 1;
+        if probes == 1 { taken } else { free_port() }
+    };
+    let started = udp_client_at(device.mac().to_vec(), REQUEST_TIMEOUT, probe).await;
+    let status = started.unwrap().read(Point::SupplyFanStatus).await;
+    assert_eq!((status.unwrap(), probes), (INACTIVE, 2));
+}
+
+#[tokio::test]
+async fn a_client_whose_every_port_is_taken_gives_up_after_five() {
+    let holder = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let taken = holder.local_addr().unwrap().port();
+    let mut probes = 0;
+    let probe = || {
+        probes += 1;
+        taken
+    };
+    let refused = udp_client_at(Vec::new(), REQUEST_TIMEOUT, probe).await;
+    let refused = refused.err().unwrap();
+    let is_taken = matches!(&refused, Error::Transport(os) if os.kind() == ErrorKind::AddrInUse);
+    assert!(is_taken, "{refused}");
+    assert_eq!(probes, SimulatedDevice::FREE_PORT_TRIES);
+}
+
+#[tokio::test]
+async fn a_client_whose_start_fails_for_another_reason_is_tried_once() {
+    let mut probes = 0;
+    // The stack binds one address only at a port that it is given, so it refuses port 0.
+    let probe = || {
+        probes += 1;
+        0
+    };
+    let refused = udp_client_at(Vec::new(), REQUEST_TIMEOUT, probe).await;
+    let refused = refused.err().unwrap();
+    let is_refused =
+        matches!(&refused, Error::Transport(os) if os.kind() == ErrorKind::InvalidInput);
+    assert!(is_refused, "{refused}");
+    assert_eq!(probes, 1);
+}
+
 #[tokio::test]
 async fn a_datagram_that_is_not_bacnet_does_not_stop_the_device() {
     let device = start().await;
@@ -98,6 +154,7 @@ async fn a_datagram_that_is_not_bacnet_does_not_stop_the_device() {
 /// an address elsewhere. "Connecting" a UDP socket only chooses the route and sends nothing.
 /// `None` on a machine with no such route.
 fn an_address_of_this_machine_beside_loopback() -> Option<Ipv4Addr> {
+    // On the wildcard address: bound to 127.0.0.1, a socket finds no way to an address elsewhere.
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     // 192.0.2.1 is kept for documentation (RFC 5737) and names no machine.
     socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
@@ -130,7 +187,7 @@ fn read_of_the_object_name() -> Vec<u8> {
 /// A request to the device's port on another address of this machine gets no answer, as the issue
 /// asks. This guards that outcome, not the bind: it would hold with the device on the wildcard
 /// address too, on every OS, because the stack drops a unicast that was not sent to the device's
-/// own address and the device's link takes frames from a loopback source only. The guard of the
+/// own address. The guard of the
 /// bind itself is `the_device_binds_127_0_0_1_itself_and_leaves_the_port_on_another_address`, on
 /// Linux. The request goes to this machine itself and never leaves it.
 #[tokio::test]
@@ -141,7 +198,7 @@ async fn a_request_to_another_address_of_this_machine_gets_no_answer() {
     };
     let device = start().await;
     let port = device.udp_address().unwrap().port();
-    let asker = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+    let asker = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .unwrap();
     let request = read_of_the_object_name();

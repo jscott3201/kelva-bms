@@ -44,7 +44,6 @@ mod starts;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 pub use self::flash::{Flash, LifeUsed, PreEndOfLife, Wear};
@@ -53,6 +52,7 @@ pub use self::memory::Memory;
 pub use self::starts::Starts;
 use crate::clock::{Clock, Moment, MonotonicTime};
 use crate::store::{LockTimes, LongestWaits};
+use crate::supervision::Thread;
 
 const HOUR: u64 = 3600;
 
@@ -536,8 +536,7 @@ impl Asked {
         drop(looks);
         let mut out = Out(Arc::clone(self), None);
         let look = move || out.1 = Some((out.0.ask)());
-        let thread = thread::Builder::new().name("kelva-meter".to_owned());
-        drop(thread.spawn(look));
+        drop(Thread::spawn("kelva-meter", look));
         Some(before)
     }
 

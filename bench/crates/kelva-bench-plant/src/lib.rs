@@ -84,6 +84,8 @@
 //! multiplication with an addition, or change their order, so another build could give other bytes. The test also
 //! refuses what would bring in code that it does not read, or that only some builds have.
 //!
+//! [`VERSION`] names the defaults and these bytes with them, so a fault case can say which plant it was written for.
+//!
 //! # What it leaves out
 //!
 //! Humidity, the pressure in the ducts, the plants that make the hot and the chilled water, and faults inside
@@ -131,6 +133,14 @@ pub use refusal::{AdvanceError, OutOfRange, SetupError, TuningError};
 pub use sensors::{NoiseSizes, Readings, ZoneReadings};
 pub use state::{Coil, Limit, State, Zone};
 pub use tuning::Tuning;
+
+/// Which plant this is: what a fault case names as its `source.plant_version`. 16 lower-case hex digits.
+///
+/// It is a fold over each number of the defaults of [`Params`], [`Tuning`] and [`DayType`], and then over the 62 points after
+/// each step of four runs with them: a day of each type, and a winter day in which every override acts once. So it is another
+/// one as soon as a default changes, however little and also when no run shows it, or a balance, a loop or an override gives
+/// another value in the runs. Nobody raises it by hand: `tests/plant/version.rs` holds it, and prints the new one when it is red.
+pub const VERSION: &str = "c5cb864223b2cb1d";
 
 /// How many zones the plant has, each with a VAV box of its own.
 pub const ZONES: usize = 5;

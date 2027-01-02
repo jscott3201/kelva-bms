@@ -4,6 +4,10 @@
 [advisories]
 version = 2
 yanked = "deny"
+# A soundness fault is refused at any depth; unset, only in a crate that one of ours names directly.
+unsound = "all"
+# Unmaintained is no fault yet: refused only where one of ours names it (.claude/rules/tooling.md).
+unmaintained = "workspace"
 # An ignore needs a reason and an issue.
 ignore = []
 

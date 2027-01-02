@@ -271,7 +271,7 @@ node_notice() {
   fi
 }
 
-# The npm licence check (scripts/check-npm-licences.py, npm-licences.toml) learns which packages'
+# The npm licence check (scripts/check-npm-licences.py, npm-licences.json) learns which packages'
 # code a build holds from a second build with source maps, written to a folder of its own outside
 # dist/. This sets maps to that folder's physical path, so the paths in the maps lead back into the
 # workspace. It is called directly, never in $(...), where bash clears set -e: a failed mktemp stops

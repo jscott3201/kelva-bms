@@ -67,7 +67,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
 
 use rusqlite::config::DbConfig;
@@ -96,6 +96,7 @@ pub use self::service::{SHAPE as WRITER_SHAPE, ServiceWriter};
 use self::wait::Wait;
 pub use self::writer::{ChangeError, Writer};
 use crate::meter::{Answer, Found, Meter, Source};
+use crate::supervision::Thread;
 
 /// How long a change waits for the others that write, and a statement for another process that does.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -234,7 +235,7 @@ struct Shared {
     services: Mutex<BTreeMap<&'static str, Service>>,
     checkpointer: Arc<Checkpointer>,
     /// The thread of the checkpoint, until the store ends.
-    thread: Option<JoinHandle<()>>,
+    thread: Option<Thread>,
     #[cfg(feature = "fault-injection")]
     faults: Arc<faults::Faults>,
     /// The thread of the checkpoint has it as well. It is the last field: when nobody has it any more, the connection above
@@ -489,7 +490,6 @@ impl Shared {
             let _has_it_open = has_it_open;
             runs.run(&its_files);
         };
-        let thread = thread::Builder::new().name("store checkpoint".to_owned());
         Ok(Self {
             reads: Reads::of(&files),
             files,
@@ -497,7 +497,7 @@ impl Shared {
             queue: Arc::default(),
             services: Mutex::default(),
             checkpointer,
-            thread: Some(thread.spawn(run)?),
+            thread: Some(Thread::spawn("store checkpoint", run)?),
             #[cfg(feature = "fault-injection")]
             faults: Arc::default(),
             #[cfg(feature = "fault-injection")]
