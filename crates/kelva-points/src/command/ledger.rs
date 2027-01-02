@@ -45,7 +45,8 @@
 //!   change or a look at the files: else the next end would wait for a second of its own. When it brings back that the
 //!   store was busy, a new rest begins.
 //! - A claim whose time comes while another one is being ended is decided only after that. Until then it can wait for three
-//!   calls, just under three seconds together, and then for up to a second until the node looks.
+//!   calls, just under three seconds together, and then for up to a second until the node looks. That holds while nobody
+//!   releases a claim: a person's release in that time can add a call.
 //!
 //! The price: an end is not stored before its release is sent while the store rests, as with a disk that fails. With calls
 //! of more than a second it stays unrecorded for the second of the rest too. If the node crashes in that time, the next
