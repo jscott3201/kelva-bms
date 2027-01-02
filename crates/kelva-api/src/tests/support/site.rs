@@ -78,10 +78,12 @@ pub fn records() -> Vec<Point> {
             unit: Unit::DegreesCelsius,
             scale: Scale::Absolute,
         }),
+        unit_is_stated: false,
         range: Some(-40.0..=80.0),
     };
     let plain = Accepts::Number {
         unit: None,
+        unit_is_stated: false,
         range: None,
     };
     let state = Accepts::Multistate { range: Some(1..=3) };
@@ -225,6 +227,7 @@ impl Site {
     pub fn observe(&self, number: u8, value: Result<Value, FieldText>, flags: Option<DeviceFlags>) {
         let observation = Observation {
             value,
+            unit_stated: false,
             flags,
             via: Via::Poll,
             arrived: self.clock.clock().now(),

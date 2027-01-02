@@ -70,6 +70,13 @@ pub(super) fn units() -> Vec<(&'static str, Option<Unit>)> {
     units.chain([("none", None)]).collect()
 }
 
+/// The units that a person can state for a device that does not say one. A number that has none leaves nothing to state.
+pub(super) fn units_to_state() -> Vec<(&'static str, Option<Unit>)> {
+    let mut units = units();
+    units.retain(|(_, unit)| unit.is_some());
+    units
+}
+
 /// What `text` names in this table.
 pub(super) fn named<T: Copy>(table: &[(&'static str, T)], text: &str) -> Result<T, Problem> {
     let named = table.iter().find(|(name, _)| *name == text);

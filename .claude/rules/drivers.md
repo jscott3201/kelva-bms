@@ -33,7 +33,7 @@ so this file is corrected.
   may carry a physical place; a BACnet point row may name the Trend Log that logs it, proposed from the inventory and accepted by a person
   (`device-onboarding.md`). From v0.11.1 a profile travels as one file, read as hostile input into a draft.
 - Every poll of a present value asks for the status flags and, where the object type has Units, the
-  unit: a number counts only with the unit that the device says.
+  unit: a number counts only with the unit that the device says, or that a person stated where the device says none.
 - Poll classes (candidate 5 s, 30 s, 5 min; floor 1 s). COV with a check read (two disagreeing reads in a row
   make a silence) and a per-device subscription budget over all classes: the driver picks the points, because the
   hub's cap counts for one hub. Never write COV_Increment.

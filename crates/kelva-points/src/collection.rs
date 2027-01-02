@@ -11,6 +11,12 @@
 //! up anew, or because the driver does not ask for it. A point that declares no unit takes the number as
 //! it is.
 //!
+//! A person can [state](crate::point::Point::unit_is_stated) that the device gives the value in the point's unit. That
+//! speaks only where the device is silent: it says "no-units", its object has no such property, or the driver does not ask.
+//! Such a number is taken with the [mark](Observation::unit_stated) that its unit was stated and not read. A statement never
+//! stands against a device that names another unit, and it cures no failed read of the unit. Each sample is judged alone,
+//! because a device can be replaced or set up anew between two of them.
+//!
 //! A down mark is told once, when the driver finds the loss. The table keeps it while the point is
 //! disabled, and takes one that comes then, or after the enabling although it was found before. So a
 //! point that is enabled again while its device is lost or replaced is down, with the driver's reason
@@ -29,9 +35,9 @@ use std::time::Duration;
 use kelva_base::supervision::Heartbeat;
 use kelva_drivers::contract::{self, DeviceText, DeviceUnit, ReadProblem, Update, Updates};
 
-use crate::point::{PointUnit, Unit};
+use crate::point::{Point, PointUnit, Unit};
 use crate::sample::{DeviceFlags, Observation, Value, Via};
-use crate::table::{Intake, LatestValues, NotTaken};
+use crate::table::{Intake, LatestValues, NotTaken, Reading};
 use crate::text::FieldText;
 
 /// Takes what drivers report into the table.
@@ -101,9 +107,8 @@ impl Collector {
         let (taken, is_sample) = match update {
             Update::Sample(sample) => {
                 self.note_device_time(&sample);
-                let unit = self.latest.read(point).ok();
-                let unit = unit.and_then(|reading| reading.point().unit());
-                let observation = observation(sample, unit);
+                let reading = self.latest.read(point);
+                let observation = observation(sample, reading.as_ref().ok().map(Reading::point));
                 (self.intake.take(point, observation), true)
             }
             Update::Down(down) => {
@@ -148,43 +153,63 @@ impl Collector {
     }
 }
 
-/// What the table takes for `sample`, of a point whose values are in `unit`.
-fn observation(sample: contract::Sample, unit: Option<PointUnit>) -> Observation {
+/// What the table takes for `sample` of `point`, which is `None` when the table has no such point.
+fn observation(sample: contract::Sample, point: Option<&Point>) -> Observation {
+    let mut unit_stated = false;
     let value = match sample.value {
-        Ok(value) => check_unit(&value, sample.unit, unit).and_then(|()| converted(value)),
+        Ok(value) => check_unit(&value, sample.unit, point).and_then(|by_statement| {
+            unit_stated = by_statement;
+            converted(value)
+        }),
         Err(problem) => Err(FieldText::new(&problem.to_string())),
     };
     Observation {
         value,
+        unit_stated,
         flags: sample.flags.map(flags),
         via: via(sample.via),
         arrived: sample.arrived,
     }
 }
 
-/// Refuses a number in another unit than its point's, and one whose unit is not known, whether the
-/// device did not give it or was not asked. A value that has no unit in its protocol, and a point that
-/// declares none, leave nothing to compare.
+/// Refuses a number in another unit than its point's, and one whose unit is not known. Gives back whether the number passes
+/// only because a person states its unit: the device did not say it.
 ///
-/// The scale comes from the point and never from the device: the code of a difference at a point that is
-/// none names another unit.
+/// A value that has no unit in its protocol, and a point that declares none, leave nothing to compare. A device that names the
+/// point's unit needs no statement, and one that names another is never overruled by it. The scale comes from the point and
+/// never from the device: the code of a difference at a point that is none names another unit.
 fn check_unit(
     value: &contract::Value,
     given: Result<Option<DeviceUnit>, ReadProblem>,
-    declared: Option<PointUnit>,
-) -> Result<(), FieldText> {
+    point: Option<&Point>,
+) -> Result<bool, FieldText> {
+    let declared = point.and_then(Point::unit);
     let (contract::Value::Number(_), Some(declared)) = (value, declared) else {
-        return Ok(());
+        return Ok(false);
     };
+    let is_stated = point.is_some_and(Point::unit_is_stated);
     let reason = match given {
-        Ok(None) => return Ok(()),
-        Ok(Some(given)) if is_named_by(declared, given) => return Ok(()),
+        Ok(None) => return Ok(false),
+        // First, because "no-units" is the code of a unit too.
+        Ok(Some(given)) if is_named_by(declared, given) => return Ok(false),
+        given if is_stated && is_silent(given) => return Ok(true),
         Ok(Some(given)) => {
             format!("the device gives the value in {given}, which is not the point's unit")
         }
         Err(problem) => format!("the unit of the value is not known: {problem}"),
     };
     Err(FieldText::new(&reason))
+}
+
+/// Whether the device said nothing about the unit of a number: "no-units", or that its object has no property for it. So it
+/// is when nobody asked it. Every other answer names a unit or is a failed read, and a failed read says nothing of what the
+/// device would have answered.
+fn is_silent(given: Result<Option<DeviceUnit>, ReadProblem>) -> bool {
+    match given {
+        Ok(given) => given == Some(device_unit(Unit::Unitless)),
+        Err(ReadProblem::NotAsked) => true,
+        Err(problem) => problem.is_no_such_property(),
+    }
 }
 
 /// Whether a device that names the unit of a number `given` gives it in `declared`.

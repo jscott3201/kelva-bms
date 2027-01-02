@@ -53,6 +53,7 @@ fn every_value_of_the_file_is_in_the_configuration() {
             "Supply air temperature",
             Accepts::Number {
                 unit: Some(celsius),
+                unit_is_stated: false,
                 range: Some(-40.0..=85.5),
             },
             60,
@@ -61,6 +62,7 @@ fn every_value_of_the_file_is_in_the_configuration() {
             "Outdoor air damper",
             Accepts::Number {
                 unit: None,
+                unit_is_stated: false,
                 range: Some(0.0..=100.0),
             },
             900,

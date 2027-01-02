@@ -35,6 +35,7 @@ fn observation(number: u64, arrived: Moment) -> Observation {
     let bit = |place: u64| number >> place & 1 == 1;
     Observation {
         value: Ok(Value::Number(number as f64)),
+        unit_stated: bit(4),
         flags: Some(DeviceFlags {
             in_alarm: bit(0),
             fault: bit(1),
@@ -80,8 +81,8 @@ fn whole(reading: &Reading) -> u64 {
     let expected = observation(number, Clock::system().now());
     let arrival = reading.arrival().unwrap();
     assert_eq!(
-        (arrival.flags, arrival.via),
-        (expected.flags, expected.via),
+        (arrival.flags, arrival.via, reading.unit_stated_not_read()),
+        (expected.flags, expected.via, expected.unit_stated),
         "{reading:?}"
     );
     number

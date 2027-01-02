@@ -42,7 +42,7 @@ impl Entry {
         let records = size_of::<(PointId, Slot)>() + size_of::<Self>() + size_of::<Point>();
         let down = self.down.as_ref().map(|mark| of_text(&mark.reason));
         let last = self.last.as_ref().map(|sample| match &sample.value {
-            Ok(value) => of_value(value),
+            Ok(passed) => of_value(&passed.value),
             Err(Refused { cause, last_good }) => {
                 let cause = match cause {
                     BadCause::Unreadable(text) | BadCause::PublisherSaysBad(text) => of_text(text),
@@ -51,7 +51,8 @@ impl Entry {
                     | BadCause::OutOfRange
                     | BadCause::TextTooLong => 0,
                 };
-                cause + last_good.as_ref().map_or(0, |(value, _)| of_value(value))
+                let last_good = last_good.as_ref();
+                cause + last_good.map_or(0, |(passed, _)| of_value(&passed.value))
             }
         });
         let texts = of_text(&self.point.name) + down.unwrap_or(0) + last.unwrap_or(0);
