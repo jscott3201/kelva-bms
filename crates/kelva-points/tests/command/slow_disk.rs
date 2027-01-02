@@ -306,8 +306,9 @@ async fn all_are_released(slots: &Slots, end: Instant) {
 }
 
 async fn all_go_out(slots: &Slots, end: Instant) {
-    // One second for the disk, up to another until the worker looks, and what a busy machine needs. Ends that wait for the
-    // disk one after the other need 6.4 s at least.
+    // One second for the disk, up to another until the worker looks, and what a busy machine needs. When a write goes before
+    // each end and waits 0.8 s for the store, the last end goes out after 6.4 s at least. Ends that wait for the store
+    // themselves, one after the other, take longer.
     let longest = 6 * SECOND;
     while slots.released().len() < COUNT.into() {
         assert!(end.elapsed() < longest, "{:?}", slots.released());
