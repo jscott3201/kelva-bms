@@ -8,7 +8,8 @@
 //!   first start over a stop and a kill to its last.
 //! - In this process, on a simulated clock and a link in memory ([`building`]): [`story`] tells the whole story of
 //!   one fan, the same way every time. [`core_story`] walks what the core claims: its parts die, the clock is set back, and
-//!   the next node goes on. It reads the log of all threads ([`whole_log`]).
+//!   the next node goes on. It reads the log of all threads ([`whole_log`]), and so does [`replaced_recorder`], where a
+//!   node starts after the event recorder of the last one was replaced.
 //! - [`outside_checker`] reads the store of a node that has stopped, as a program does that knows nothing of the node.
 //! - Started as root, the node refuses ([`as_root`]). A test that runs as root starts every other node as another user
 //!   ([`node_user`]).
@@ -44,6 +45,7 @@ mod overrunning;
 mod parked_loader;
 mod recording;
 mod refusing;
+mod replaced_recorder;
 mod restarted_api;
 mod running;
 mod service_manager;

@@ -198,7 +198,12 @@ fn change() -> impl Strategy<Value = Change> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig {
+        failure_persistence: None,
+        // A failing case is lost when CI ends the job while it is still made smaller.
+        max_shrink_time: 10_000,
+        ..ProptestConfig::default()
+    })]
 
     #[test]
     fn no_bytes_make_the_check_panic(file in vec(any::<u8>(), 0..2_000)) {
