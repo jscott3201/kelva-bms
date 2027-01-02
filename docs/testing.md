@@ -64,8 +64,8 @@ hide: timing, ordering or a shared resource is wrong.
   whoever holds its `Pulse` puts a `Fault` in (`kelva_base::supervision::faults`), and the part takes it
   where it marks its heartbeat next. It goes on when the test lets go, and at the end of the test. The type
   needs the feature `fault-injection`, in `[dev-dependencies]` only as well.
-  What a panic carries can panic again when it is dropped. A thread that is to outlive that is tested with `die_again`
-  (`kelva_base::supervision::dying`), under the same feature.
+  What a panic carries can panic again when it is dropped. That the process goes on when a thread dies of such a
+  panic is tested with `die_again` (`kelva_base::supervision::dying`), under the same feature.
   A test of a whole node has no `Pulse`. It names the part by its code in the journal (`put_into` there), and
   the next mark of that part takes the fault, also when the part was started again meanwhile. There can be several at once.
   The list of them is one for the process, so two tests of one process that name the same part get in each other's way.

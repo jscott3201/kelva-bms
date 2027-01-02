@@ -412,8 +412,8 @@ fn a_defect_in_the_thread_of_the_checkpoint_is_told_and_stops_no_change_and_no_e
     assert_eq!(notes(&folder).len(), 2_200);
 }
 
-/// The store joins the thread at its end, or lets go of one that takes too long. What the thread died of ends the process
-/// of whoever has it then, unless the thread itself has let go of it.
+/// The store joins the thread at its end, or lets go of one that takes too long. A plain
+/// thread that it let go would end the process with what it died of, and one that it joins would hand it that panic.
 #[test]
 fn a_checkpoint_that_dies_of_what_panics_again_ends_no_process_before_or_after_the_store_and_loses_nothing()
  {
