@@ -1,4 +1,8 @@
-//! Every state that the rule can reach, and every step from each of them.
+//! Every state that the rule can reach with a call a second and short times, and every step from each of them.
+//!
+//! The walk does not reach a state in which more than three states that are over still count. `times` has the stair through
+//! all eight. Nor has it gaps longer than a step, two calls at one instant, earlier times or a count that falls: the random
+//! histories have those.
 
 use std::collections::{HashSet, VecDeque};
 
@@ -65,7 +69,7 @@ fn walk<S: Set>(hold_back: u64, better_for: u64, looks: usize) -> (usize, usize)
 }
 
 #[test]
-fn from_every_state_that_the_rule_can_reach_each_step_tells_what_the_words_say() {
+fn from_every_state_that_the_walk_reaches_each_step_tells_what_the_words_say() {
     for hold_back in [0, 2] {
         let walks = [
             walk::<Device>(hold_back, 3, 0),

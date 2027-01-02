@@ -214,6 +214,35 @@ fn a_bad_spell_within_the_ten_minutes_is_told_or_begins_them_again() -> Result<(
     case(Slow, looks(&spells, (0..1_100, 1), &told))
 }
 
+/// The worst pattern: every state that is over still counts, until ten minutes after its own end.
+#[test]
+fn a_thing_that_improves_through_every_state_is_told_each_of_them_in_its_turn()
+-> Result<(), Failure> {
+    let spells = [
+        (0, Some(Replaced)),
+        (60, Some(NoRoute)),
+        (120, Some(Offline)),
+        (180, Some(Moved)),
+        (240, Some(Changed)),
+        (300, Some(NotConfirmed)),
+        (360, Some(Slow)),
+        (420, Some(Online)),
+        (480, Some(Slow)),
+        (540, Some(Online)),
+    ];
+    let told = [
+        (660, Tells(NoRoute, 60, 9)),
+        (720, Tells(Offline, 120, 0)),
+        (780, Tells(Moved, 180, 0)),
+        (840, Tells(Changed, 240, 0)),
+        (900, Tells(NotConfirmed, 300, 0)),
+        (960, Tells(Slow, 360, 0)),
+        // Slow came back at 480 and ended at 540.
+        (1_140, Tells(Online, 540, 0)),
+    ];
+    case(Replaced, looks(&spells, (0..1_500, 1), &told))
+}
+
 #[test]
 fn an_end_that_nobody_saw_has_the_time_of_the_first_look_and_not_that_of_the_state_of_now()
 -> Result<(), Failure> {
@@ -276,6 +305,21 @@ fn a_clock_that_is_set_forward_or_back_changes_nothing_that_is_told() -> Result<
                 .set_civil(noon() - 24 * HOUR)
                 .expect_nothing(),
             after(SECOND).expect(Tells(Online, -3_600, 1)),
+        ],
+    )
+}
+
+#[test]
+fn a_look_at_the_instant_of_the_one_before_has_its_own_time_of_day() -> Result<(), Failure> {
+    case(
+        Online,
+        [
+            at_once().set(is(Online)).expect_nothing(),
+            at_once()
+                .set_civil(noon() + HOUR)
+                .set(goes(Offline))
+                .expect_nothing(),
+            after(MINUTE).expect(Tells(Offline, 3_600, 1)),
         ],
     )
 }

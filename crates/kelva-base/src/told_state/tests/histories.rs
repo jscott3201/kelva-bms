@@ -74,7 +74,7 @@ impl<S: Set> Both<S> {
                 new,
                 counts_anew,
             } => {
-                // One that has passed the last number again is not noticed, so there is none here.
+                // One that has reached the last number again is not noticed, so there is none here.
                 let is_noticed = counts_anew && new < self.count;
                 self.count = if is_noticed { new } else { self.count + new };
                 let tells = self.rule.look(at, state, self.count);

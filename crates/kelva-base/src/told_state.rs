@@ -12,8 +12,9 @@
 //! | Better than what is told | The worst state of the last [`better_for`](Damping::better_for), once that time has passed since the look that first showed something better. A look that shows a state as bad as what is told, or a worse one that was held back, begins the time again |
 //! | Not known | Nothing. Both times begin anew at the next look that knows the state |
 //!
-//! A thing that is new begins as told in its [best](Ranked::BEST) state. One that is no longer looked at is told well at
-//! once, when something worse was told ([`end`](ToldState::end)).
+//! A thing that is new begins as told in its [best](Ranked::BEST) state. **When the looks just stop, what was told last stays
+//! told for ever.** So whoever no longer looks at a thing says so with [`end`](ToldState::end), and that tells it well at
+//! once when something worse was told.
 //!
 //! # When a state ends
 //!
@@ -34,7 +35,7 @@
 //!
 //! What came and went in between is only a number ([`Change::changes`]), from a count of the caller's that runs on. A look
 //! with a lower number than the one before means that the counting began anew. **That is not noticed when the new count has
-//! passed the old one before the next look.** The number that is told is too low then, and the state is right.
+//! reached or passed the old one before the next look.** The number that is told is too low then, and the state is right.
 //!
 //! # Over a start
 //!
@@ -96,7 +97,7 @@ pub trait Ranked: Copy + Ord {
     const BEST: Self;
 }
 
-/// How long something has to be so before it is told. Both times are the caller's, and measured on the boot clock.
+/// The two times by which a change is held back. Both are the caller's, and measured on the boot clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Damping {
     /// For how long a worse state is held back from the look on that knows the state for the first time: after a start, and
@@ -123,7 +124,8 @@ pub struct Change<S> {
     ///   that knew the state again.
     /// - At an end by the caller: the time of that call.
     pub since: Moment,
-    /// How often the thing changed since the last change that was told, or since the start. It stops at the largest number.
+    /// How often the thing changed since the last of these: a change that was told, an [end by the caller](ToldState::end)
+    /// that told nothing, or the start. It stops at the largest number.
     pub changes: u64,
 }
 
