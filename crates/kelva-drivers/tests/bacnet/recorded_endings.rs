@@ -209,3 +209,31 @@ async fn a_link_that_ends_fails_the_call_and_no_request_of_it_reads_as_unanswere
         assert!(requests.iter().all(|one| one.outcome != Outcome::NoAnswer));
     }
 }
+
+/// Only a request that writes may be out when the link refused it. The one write before it changes nothing in that.
+#[tokio::test(start_paused = true)]
+async fn a_read_that_the_link_refused_was_not_sent_also_after_a_write_that_went_out() {
+    let (bench, _device, _updates) = collecting().await;
+    let report = finished(&bench, bench.write.apply(write(&bench, 21.0))).await;
+    assert_eq!(report.unwrap().answer, WriteAnswer::Accepted);
+    bench.link.cut_off_node();
+    let read = finished(&bench, bench.reading(&[1])).await;
+    assert_eq!(read, Err(CallError::LinkFailed));
+    let read = bench.only(Operation::ReadNow);
+    assert_eq!(read.outcomes(), [Outcome::NotSent]);
+    assert_eq!(read.call.outcome, Outcome::LinkFailed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_request_began_before_it_waited_for_the_limits() {
+    let (bench, _device, _updates) = collecting_with(slow()).await;
+    finished(&bench, bench.reading(&[1])).await.unwrap();
+    let read = bench.only(Operation::ReadNow);
+    let request = &read.requests[0];
+    assert_eq!(request.outcome, Outcome::Answered);
+    let took = request.ended.monotonic();
+    let took = took.checked_duration_since(request.began.monotonic());
+    // It was answered at once, so nearly all of its time is the wait.
+    assert!(took.unwrap() > SECOND / 2, "{took:?}");
+    assert!(request.wire.round_trip.unwrap() < SECOND / 10);
+}
