@@ -14,7 +14,9 @@ use kelva_drivers::contract::{
 use tokio::runtime::{Builder, Runtime};
 use tokio::time::timeout;
 
-use crate::support::{Bench, POLL, READ, SECOND, device_id, person, point, samples, waiting};
+use crate::support::{
+    Bench, POLL, READ, SECOND, calls_in, device_id, person, point, samples, waiting,
+};
 
 /// Looks for every device there could be, which takes as long as the limit for a scan.
 fn everything() -> ScanScope {
@@ -79,7 +81,7 @@ async fn a_silent_device_is_probed_at_its_pace_while_a_long_call_keeps_the_link_
     let scan = bench.read.scan(everything(), person());
     let probes = || {
         let records = bench.exchanges().into_iter();
-        let probes = records.filter(|record| record.operation == Operation::Probe);
+        let probes = records.filter(|record| record.operation == Some(Operation::Probe));
         probes.count()
     };
     let (found, ()) = tokio::join!(scan, async {
@@ -271,11 +273,11 @@ async fn a_call_that_is_kept_ends_with_the_driver_and_sends_nothing_after_it() {
         let late = read.read_now(&points, person()).await;
         assert_eq!(late, Err(CallError::NotWatched(point(1))));
         // What was under way is in the log, with what it had cost.
-        let records = log.exchanges(None, usize::MAX).records;
+        let records = calls_in(&*log);
         let abandoned = records
             .iter()
             .filter(|one| one.outcome == Outcome::Abandoned);
-        let mut abandoned: Vec<_> = abandoned.map(|one| one.operation).collect();
+        let mut abandoned: Vec<_> = abandoned.filter_map(|one| one.operation).collect();
         abandoned.retain(|one| *one != Operation::Poll);
         abandoned.sort_by_key(|one| *one == Operation::Scan);
         assert_eq!(abandoned, [Operation::Inventory, Operation::Scan]);

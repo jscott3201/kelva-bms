@@ -7,8 +7,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use bacnet_client::client::{BACnetClient, ClientConfig, ReceiveEnd, RequestSettings};
+use bacnet_client::client::{
+    BACnetClient, ClientConfig, ClientOptions, ReceiveEnd, RequestSettings,
+};
 use bacnet_ops::limits::RequestLimits;
+use bacnet_ops::limits::records::caller_records;
 use bacnet_ops::{Client, Device, OpsError, PropertyError, PropertyRef, Reading};
 use bacnet_transport::port::TransportPort;
 use bacnet_types::enums::PropertyIdentifier;
@@ -17,10 +20,9 @@ use bacnet_types::primitives::ObjectIdentifier;
 use kelva_base::clock::{Clock, Moment};
 use tokio::time::timeout;
 
-use super::board::{Board, Call, Mark, Place, Target};
+use super::board::{Board, Call, Mark, Place, Sink, Target};
 use super::gate::Gate;
 use super::listening::Listening;
-use super::settings::Checked;
 use super::values::{
     Identity, any_device, flags_of, identity_of, instance_of, raw_text_of, reading_of, unit_of,
     value_of,
@@ -136,12 +138,14 @@ fn divided(targets: &[Target], most_points: usize) -> Vec<Vec<Target>> {
 }
 
 impl<T: TransportPort + 'static> Connection<T> {
-    /// Opens the link. Nothing is sent: where the device is, is known from the settings.
+    /// Opens the link of `board`, which gets a record of each request over it. Nothing is sent: where the device is, is
+    /// known from the settings.
     pub(super) async fn open(
         transport: T,
-        settings: &Checked,
+        board: &Board,
         limits: Arc<RequestLimits>,
     ) -> Result<Self, OpsError> {
+        let settings = &board.settings;
         let timeout = settings.limits.request_timeout;
         // The stack takes whole milliseconds.
         let segment_timeout = (timeout / SEGMENT_WAITS).as_millis();
@@ -158,7 +162,9 @@ impl<T: TransportPort + 'static> Connection<T> {
         };
         let gate = Arc::new(Gate::default());
         let transport = Listening::new(transport, Arc::clone(&gate));
-        let client = BACnetClient::start(config, transport).await?;
+        let sink = Sink::new(Arc::clone(&board.requests), Arc::clone(&gate));
+        let options = ClientOptions::default().with_request_records(caller_records(Arc::new(sink)));
+        let client = BACnetClient::start_with_options(config, transport, options).await?;
         let identity = settings.identity;
         let instance = identity.instance_number();
         client.add_device(instance, settings.address.mac()).await?;
@@ -621,7 +627,7 @@ mod tests {
         let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
         let link = InMemoryLink::new();
         let limits = Arc::new(RequestLimits::new(1));
-        let connection = Connection::open(link.node_port(), &board.settings, limits);
+        let connection = Connection::open(link.node_port(), &board, limits);
         let connection = connection.await.unwrap();
         link.end_receiving();
         let end = connection.client.receive_ended().await;

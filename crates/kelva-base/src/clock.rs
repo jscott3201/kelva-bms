@@ -152,6 +152,20 @@ impl Moment {
     pub const fn civil(self) -> SystemTime {
         self.civil
     }
+
+    /// The moment that lies `duration` before this one on both clocks, for when something began that is known
+    /// by its end and by how long it took.
+    ///
+    /// No clock was read then. If the civil time was set in between, a reading would have had another one. When
+    /// `duration` goes back past the origin of the monotonic time, that is the origin, and a civil time that its
+    /// type cannot hold stays the one of this moment.
+    #[must_use]
+    pub fn before(self, duration: Duration) -> Self {
+        Self {
+            monotonic: MonotonicTime(self.monotonic.0.saturating_sub(duration)),
+            civil: self.civil.checked_sub(duration).unwrap_or(self.civil),
+        }
+    }
 }
 
 /// An instant on a clock's monotonic time.

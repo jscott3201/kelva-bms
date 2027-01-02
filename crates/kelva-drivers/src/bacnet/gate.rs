@@ -10,6 +10,7 @@
 //! announces of itself. Who answers at that address is what the question of the order is about.
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use bacnet_encoding::apdu::{Apdu, decode_apdu};
@@ -28,7 +29,11 @@ use crate::contract::NotSent;
 /// this level. Any other that could change something is stopped, whoever sends it. So no write goes out
 /// twice, none goes out without an order, and none is another than was ordered.
 #[derive(Default)]
-pub(super) struct Gate(Mutex<State>);
+pub(super) struct Gate {
+    state: Mutex<State>,
+    /// Whether the frame of the last opening was handed to the link. It can be read without the lock.
+    handed: AtomicBool,
+}
 
 /// The last question before a frame goes out, or why it may not.
 pub(super) type Question = Box<dyn FnOnce() -> Result<(), NotSent> + Send>;
@@ -85,7 +90,11 @@ impl Drop for Opening<'_> {
 impl Gate {
     /// Lets `request` out once, if `question` still allows it when it comes.
     pub(super) fn open(&self, request: WritePropertyRequest, question: Question) -> Opening<'_> {
-        *self.state() = State::Open(request, question);
+        let mut state = self.state();
+        // Not when the gate closes: whoever asks later still has to hear that the frame may be out.
+        self.handed.store(false, Ordering::Release);
+        *state = State::Open(request, question);
+        drop(state);
         Opening(self)
     }
 
@@ -115,6 +124,7 @@ impl Gate {
                 match question() {
                     Ok(()) => {
                         *state = State::Handed;
+                        self.handed.store(true, Ordering::Release);
                         return Ok(Frame::Writes);
                     }
                     Err(why) => State::Stopped(why),
@@ -128,6 +138,12 @@ impl Gate {
         )))
     }
 
+    /// Whether the frame that the gate was opened for last was handed to the link, so that it may be on its way
+    /// whatever the link said. This waits for nothing.
+    pub(super) fn has_handed(&self) -> bool {
+        self.handed.load(Ordering::Acquire)
+    }
+
     /// The link took the frame that the gate was opened for.
     pub(super) fn taken(&self) {
         let mut state = self.state();
@@ -138,7 +154,7 @@ impl Gate {
 
     fn state(&self) -> MutexGuard<'_, State> {
         // A question that panics leaves the gate closed.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

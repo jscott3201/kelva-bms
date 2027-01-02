@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use bacnet_encoding::apdu::{AbortPdu, Apdu, ComplexAck, RejectPdu, decode_apdu, encode_apdu};
+use bacnet_encoding::apdu::{
+    AbortPdu, Apdu, ComplexAck, ErrorPdu, RejectPdu, decode_apdu, encode_apdu,
+};
 use bacnet_encoding::npdu::{Npdu, decode_npdu, encode_npdu};
 use bacnet_encoding::primitives::encode_property_value;
 use bacnet_encoding::tags::{encode_closing_tag, encode_opening_tag};
@@ -35,6 +37,15 @@ pub enum Instead {
     OfAnotherObject(ObjectIdentifier),
 }
 
+/// What is wrong with an answer in segments, so that nobody can put it together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flaw {
+    /// The first segment has the number of the second.
+    FirstNumber,
+    /// After the first segment an error comes in the place of the next.
+    ErrorInside,
+}
+
 /// Everything the script changed about the device's answers.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Answers {
@@ -63,6 +74,7 @@ pub(crate) struct Segments {
     pub(crate) count: u8,
     /// The time between one piece and the next.
     pub(crate) pause: Duration,
+    pub(crate) flaw: Option<Flaw>,
 }
 
 /// The frames that go out for one answer.
@@ -144,7 +156,7 @@ impl Answers {
                        answer: fn(&[u8]) -> Option<(Npdu, ComplexAck)>| {
             segments.and_then(|segments| Some((segments, answer(npdu)?)))
         };
-        let Some((Segments { count, pause }, (frame, answer))) =
+        let Some((Segments { count, pause, flaw }, (frame, answer))) =
             divided(self.segments, read_property_multiple_answer)
                 .or_else(|| divided(self.list_segments, whole_list_in))
         else {
@@ -154,10 +166,14 @@ impl Answers {
         let length = whole.len().div_ceil(usize::from(count)).max(1);
         let last = whole.chunks(length).count() - 1;
         let frames = whole.chunks(length).enumerate().map(|(number, octets)| {
+            if flaw == Some(Flaw::ErrorInside) && number == 1 {
+                return encoded(&frame, &broken_off(&answer));
+            }
+            let skipped = usize::from(flaw == Some(Flaw::FirstNumber) && number == 0);
             let piece = Apdu::ComplexAck(ComplexAck {
                 segmented: true,
                 more_follows: number < last,
-                sequence_number: u8::try_from(number).ok(),
+                sequence_number: u8::try_from(number + skipped).ok(),
                 proposed_window_size: Some(1),
                 service_ack: Bytes::copy_from_slice(octets),
                 ..answer.clone()
@@ -202,6 +218,17 @@ impl Answers {
         }
         Ok(buf.freeze())
     }
+}
+
+/// An error in the middle of `answer`.
+fn broken_off(answer: &ComplexAck) -> Apdu {
+    Apdu::Error(ErrorPdu {
+        invoke_id: answer.invoke_id,
+        service_choice: answer.service_choice,
+        error_class: ErrorClass::DEVICE,
+        error_code: ErrorCode::OPERATIONAL_PROBLEM,
+        error_data: Bytes::new(),
+    })
 }
 
 /// What a device says when its answer does not fit into one message.

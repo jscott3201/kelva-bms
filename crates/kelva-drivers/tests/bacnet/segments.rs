@@ -76,7 +76,7 @@ async fn an_answer_that_does_not_end_is_given_up_at_the_limit_of_a_call() {
     bench.pass(45 * SECOND).await;
     let polls = bench.exchanges().into_iter().skip(1);
     let polls: Vec<_> = polls
-        .filter(|record| record.operation == Operation::Poll)
+        .filter(|record| record.operation == Some(Operation::Poll))
         .collect();
     assert_eq!(polls.len(), 3);
     for record in polls {

@@ -34,7 +34,7 @@ fn last_order(bench: &Bench) -> (Operation, Outcome) {
     let records = bench.exchanges().into_iter().rev();
     let mut orders = records.filter(|record| record.cause == Cause::CommandAuthority);
     let record = orders.next().unwrap();
-    (record.operation, record.outcome)
+    (record.operation.unwrap(), record.outcome)
 }
 
 #[tokio::test(start_paused = true)]

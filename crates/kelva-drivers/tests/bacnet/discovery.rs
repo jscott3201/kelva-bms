@@ -31,7 +31,10 @@ async fn a_scan_for_one_instance_finds_that_device_with_one_question() {
     assert_eq!(found, [expected]);
     assert_eq!(bench.link.sent_by_node().len(), 1);
     let record = bench.exchanges().pop().unwrap();
-    assert_eq!((record.operation, record.device), (Operation::Scan, None));
+    assert_eq!(
+        (record.operation, record.device),
+        (Some(Operation::Scan), None)
+    );
     assert_eq!(record.cause, person());
 
     // Found is not collected.
@@ -89,7 +92,7 @@ async fn an_inventory_lists_every_point_with_its_name_its_unit_and_whether_it_ta
     let records = bench.exchanges();
     assert!(records.len() >= 3);
     for record in &records {
-        assert_eq!(record.operation, Operation::Inventory);
+        assert_eq!(record.operation, Some(Operation::Inventory));
         assert_eq!(record.device, Some(device_id()));
     }
 }

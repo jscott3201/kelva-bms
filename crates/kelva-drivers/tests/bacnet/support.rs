@@ -23,8 +23,9 @@ use kelva_base::supervision::{Heartbeat, Pulse};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, NodePort, Point, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
 use kelva_drivers::contract::{
-    Cause, DeviceHealth, DiagnoseHalf, Down, Driver, DriverTask, Exchange, PointAddress,
-    PointSource, Principal, ReadHalf, Sample, StationAddress, Update, Updates, Value, WriteHalf,
+    Asker, Cause, Covers, DeviceHealth, DiagnoseHalf, Down, Driver, DriverTask, Exchange,
+    PointAddress, PointSource, Principal, ReadHalf, Sample, StationAddress, Update, Updates, Value,
+    WriteHalf,
 };
 use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
@@ -310,9 +311,19 @@ impl Bench {
         self.read.health().devices.remove(0)
     }
 
-    /// Every exchange that the log holds, the oldest first.
+    /// The record of every call that the log holds, the oldest first.
     pub fn exchanges(&self) -> Vec<Arc<Exchange>> {
-        self.diagnose.exchanges(None, usize::MAX).records
+        calls_in(&*self.diagnose)
+    }
+
+    /// The record of every request that the log holds, the oldest first, with who made it.
+    pub fn requests(&self) -> Vec<(Asker, Arc<Exchange>)> {
+        let records = self.diagnose.exchanges(None, usize::MAX).records;
+        let of_a_request = |one: Arc<Exchange>| match one.covers {
+            Covers::Request { by } => Some((by, one)),
+            Covers::Call { .. } => None,
+        };
+        records.into_iter().filter_map(of_a_request).collect()
     }
 
     /// Whether this moment is no more than a step and a half before now.
@@ -324,6 +335,13 @@ impl Bench {
             .unwrap();
         age <= 2 * STEP
     }
+}
+
+/// The record of every call that the log holds, the oldest first.
+pub fn calls_in(log: &dyn DiagnoseHalf) -> Vec<Arc<Exchange>> {
+    let is_call = |one: &Arc<Exchange>| matches!(one.covers, Covers::Call { .. });
+    let records = log.exchanges(None, usize::MAX).records;
+    records.into_iter().filter(is_call).collect()
 }
 
 /// Every update that waits in the stream now.

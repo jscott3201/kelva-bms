@@ -112,7 +112,7 @@ async fn all_points_are_read_in_one_request_at_every_poll_interval() {
             panic!("{record:?}");
         };
         assert_eq!((requests, record.outcome), (1, Outcome::Answered));
-        assert_eq!(record.operation, Operation::Poll);
+        assert_eq!(record.operation, Some(Operation::Poll));
     }
     assert_eq!(bench.link.sent_by_node().len(), 4);
     assert_eq!(bench.read.health().late_polls, 0);
@@ -264,7 +264,10 @@ async fn a_device_that_reads_one_property_at_a_time_is_read_and_its_values_are_n
     // The device's name, three properties of the one and two of the other, and the name again. The
     // first call also learns that the device knows no better.
     for (record, sample, sent) in [(learns, &first[0], 8), (knows, &second[1], 7)] {
-        let Covers::Call { requests, waited } = record.covers else {
+        let Covers::Call {
+            requests, waited, ..
+        } = record.covers
+        else {
             panic!("{record:?}");
         };
         assert_eq!(requests, sent);

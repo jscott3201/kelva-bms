@@ -74,7 +74,7 @@ async fn a_write_lands_in_its_slot_and_a_release_empties_it_with_one_request_eac
     let records = bench.exchanges().into_iter();
     let authority: Vec<_> = records
         .filter(|record| record.cause == Cause::CommandAuthority)
-        .map(|record| (record.operation, record.outcome))
+        .map(|record| (record.operation.unwrap(), record.outcome))
         .collect();
     let answered = |operation| (operation, Outcome::Answered);
     assert_eq!(
@@ -462,7 +462,7 @@ async fn what_was_begun_goes_on_without_whoever_asked_for_it() {
     assert!(
         records
             .iter()
-            .any(|record| record.operation == Operation::Write
+            .any(|record| record.operation == Some(Operation::Write)
                 && record.outcome == Outcome::Answered)
     );
 }

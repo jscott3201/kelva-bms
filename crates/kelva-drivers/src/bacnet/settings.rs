@@ -78,8 +78,13 @@ pub struct Limits {
     /// doubles. A point that is down alone is asked for in the same way. While a device is silent,
     /// the link is also closed and opened again, at most once in this time.
     pub longest_probe_wait: Duration,
-    /// How many exchanges the log keeps, from 1 to 1,000,000. 10,000 by default.
+    /// How many records the exchange log keeps, from 1 to 1,000,000. There is one for each request and one for
+    /// each call. 20,000 by default.
     pub exchanges_kept: usize,
+    /// How many records of requests can wait to be written into the exchange log, from 1 to 65,536. 1,024 by
+    /// default. They wait for a second at the most while the driver runs. One that finds no room is dropped and
+    /// counted in [`NetworkHealth::unrecorded`](crate::contract::NetworkHealth::unrecorded).
+    pub exchanges_waiting: usize,
     /// How many octets of device text the log keeps in all its records together, at most 16 MiB.
     /// 256 KiB by default. 0 keeps none.
     pub text_octets_kept: usize,
@@ -105,7 +110,8 @@ impl Default for Limits {
             longest_call: Duration::from_secs(15),
             requests_per_second: 10,
             longest_probe_wait: MINUTE,
-            exchanges_kept: 10_000,
+            exchanges_kept: 20_000,
+            exchanges_waiting: 1_024,
             text_octets_kept: 256 << 10,
             longest_text: 1_024,
             inventory_objects: 4_096,
@@ -132,13 +138,14 @@ pub(super) struct Checked {
     /// The same as it was configured.
     pub(super) station: StationAddress,
     pub(super) exchanges_kept: NonZeroUsize,
+    pub(super) exchanges_waiting: NonZeroUsize,
     pub(super) limits: Limits,
 }
 
 impl NetworkSettings {
     pub(super) fn check(self) -> Result<Checked, InvalidSettings> {
         let limits = self.limits;
-        let exchanges_kept = limits.check()?;
+        let (exchanges_kept, exchanges_waiting) = limits.check()?;
         let DeviceSettings {
             id,
             instance,
@@ -155,14 +162,16 @@ impl NetworkSettings {
             address: station(&address)?,
             station: address,
             exchanges_kept,
+            exchanges_waiting,
             limits,
         })
     }
 }
 
 impl Limits {
-    /// Checks every limit, and gives back the one that a type can hold.
-    fn check(&self) -> Result<NonZeroUsize, InvalidSettings> {
+    /// Checks every limit, and gives back the two of the exchange log that a type can hold: how many records it keeps, and
+    /// how many can wait for it.
+    fn check(&self) -> Result<(NonZeroUsize, NonZeroUsize), InvalidSettings> {
         let ok = [
             (
                 (Duration::from_secs(1)..=DAY).contains(&self.poll_interval),
@@ -187,6 +196,7 @@ impl Limits {
                 "longest_probe_wait",
             ),
             (self.exchanges_kept <= 1_000_000, "exchanges_kept"),
+            (self.exchanges_waiting <= 64 << 10, "exchanges_waiting"),
             (self.text_octets_kept <= 16 << 20, "text_octets_kept"),
             ((1..=64 << 10).contains(&self.longest_text), "longest_text"),
             (
@@ -202,7 +212,11 @@ impl Limits {
         if let Some((_, name)) = ok.into_iter().find(|(ok, _)| !ok) {
             return Err(InvalidSettings::Limit(name));
         }
-        NonZeroUsize::new(self.exchanges_kept).ok_or(InvalidSettings::Limit("exchanges_kept"))
+        let held = |number, name| NonZeroUsize::new(number).ok_or(InvalidSettings::Limit(name));
+        Ok((
+            held(self.exchanges_kept, "exchanges_kept")?,
+            held(self.exchanges_waiting, "exchanges_waiting")?,
+        ))
     }
 
     /// How long an order may wait for its turn at the device.
@@ -352,7 +366,7 @@ mod tests {
     #[test]
     fn a_limit_out_of_its_range_is_refused_by_name() {
         type Change = fn(&mut Limits);
-        let changes: [(&str, &[Change]); 12] = [
+        let changes: [(&str, &[Change]); 13] = [
             (
                 "poll_interval",
                 &[
@@ -400,6 +414,13 @@ mod tests {
                 &[
                     |limits| limits.exchanges_kept = 0,
                     |limits| limits.exchanges_kept = usize::MAX,
+                ],
+            ),
+            (
+                "exchanges_waiting",
+                &[
+                    |limits| limits.exchanges_waiting = 0,
+                    |limits| limits.exchanges_waiting = usize::MAX,
                 ],
             ),
             (
