@@ -560,6 +560,9 @@ fn claims_that_end_together_are_released_in_seconds_while_another_connection_kee
             assert!(slots.held.lock().unwrap().is_empty());
         }
         assert!(waited[2] < 2 * SECOND, "{waited:?}");
+        // Each has tried for its turn once. Twice takes 1.6 s, also on a machine that is not busy.
+        let shortest = waited.iter().min().unwrap();
+        assert!(*shortest < 3 * SECOND / 2, "{waited:?}");
 
         let open = "SELECT count(*) FROM points_claim WHERE state NOT IN ('over', 'refused')";
         let open = || -> u8 { other.query_row(open, [], |row| row.get(0)).unwrap() };
