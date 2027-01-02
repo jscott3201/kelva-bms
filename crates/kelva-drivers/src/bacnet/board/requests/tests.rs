@@ -2,6 +2,8 @@
 
 use std::time::UNIX_EPOCH;
 
+use bacnet_client::client::{BACnetClient, ClientConfig, ClientOptions, RequestSettings};
+use bacnet_ops::limits::records::caller_records;
 use bacnet_ops::limits::{RequestLimits, charged};
 use bacnet_ops::{Device, PropertyRef};
 use bacnet_types::enums::{AbortReason, ErrorClass, ErrorCode, PropertyIdentifier, RejectReason};
@@ -358,6 +360,44 @@ async fn the_task_of_the_network_empties_the_queue_once_a_second_whoever_has_the
         () = asks => {}
     }
     assert_eq!(records(&board).len(), 10);
+}
+
+/// The client of the driver never holds a request back by itself. This one does, for two seconds after the last.
+#[tokio::test(start_paused = true)]
+async fn a_request_that_the_client_held_back_took_that_long_and_was_not_sent_if_it_was_given_up_there()
+ {
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    clock.advance(100 * SECOND);
+    let board = board(&clock);
+    let link = InMemoryLink::new();
+    let _device = SimulatedDevice::start_on(&link, DeviceOptions::default())
+        .await
+        .unwrap();
+    let sink = Sink::new(Arc::clone(&board.requests), Arc::default());
+    let options = ClientOptions::default().with_request_records(caller_records(Arc::new(sink)));
+    let config = ClientConfig {
+        requests: RequestSettings::new().with_min_request_interval(2 * SECOND),
+        ..ClientConfig::default()
+    };
+    let client = BACnetClient::start_with_options(config, link.node_port(), options);
+    let client = client.await.unwrap();
+    let air = Point::SupplyAirTemperature.object();
+    for (longest, outcome, is_sent, took) in [
+        (5 * SECOND, Outcome::Answered, true, Duration::ZERO),
+        (SECOND / 2, Outcome::NotSent, false, SECOND / 2),
+        (5 * SECOND, Outcome::Answered, true, 3 * SECOND / 2),
+    ] {
+        let value = PropertyIdentifier::PRESENT_VALUE;
+        let read = client.read_property(&InMemoryLink::DEVICE_MAC, air, value, None);
+        let _ = timeout(longest, read).await;
+        let record = records(&board).pop().unwrap();
+        assert_eq!(record.outcome, outcome);
+        assert_eq!(record.wire.transaction.is_some(), is_sent);
+        let (began, ended) = (record.began.monotonic(), record.ended.monotonic());
+        let found = ended.checked_duration_since(began).unwrap();
+        // The timer of Tokio has whole milliseconds.
+        assert!(found.abs_diff(took) < SECOND / 50, "{found:?} {took:?}");
+    }
 }
 
 /// A device on a link, and a hub that asks it. Its requests are made here as the hub of the stack makes them: on its
