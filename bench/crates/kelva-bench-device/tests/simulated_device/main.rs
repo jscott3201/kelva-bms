@@ -17,4 +17,5 @@ mod priorities;
 mod program;
 mod scenario;
 mod script;
+mod segment;
 mod support;

@@ -129,7 +129,7 @@ impl WriteHalf for Slots {
         Ok(())
     }
 
-    fn losses(&self) -> u64 {
+    fn losses(&self, _: DeviceId) -> u64 {
         0
     }
 
