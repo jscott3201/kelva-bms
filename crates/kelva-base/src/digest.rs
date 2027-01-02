@@ -81,26 +81,74 @@ impl Error for NotADigest {}
 mod tests {
     use super::*;
 
-    /// The two examples that the publisher of the algorithm gives for a short message and an empty one.
+    /// The publisher of the algorithm gives these values: in FIPS 180-2, appendix B, for "abc" (one block, B.1), for
+    /// 448 bits (two blocks, B.2) and for a million times "a" (15,626 blocks, B.3), and for the empty input in the
+    /// test vectors of its validation program (SHA256ShortMsg, length 0).
     #[test]
     fn a_digest_is_the_sha_256_of_the_bytes_and_prints_as_hex() {
+        let million = vec![b'a'; 1_000_000];
         for (content, text) in [
             (
-                "abc",
+                &b""[..],
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            ),
+            (
+                b"abc",
                 "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             ),
             (
-                "",
-                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+            ),
+            (
+                &million,
+                "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
             ),
         ] {
-            let digest = Digest::of(content.as_bytes());
+            let digest = Digest::of(content);
             assert_eq!(digest.to_string(), text);
             assert_eq!(format!("{digest:?}"), text);
             assert_eq!(Digest::from_bytes(*digest.as_bytes()), digest);
             assert_eq!(text.parse(), Ok(digest));
         }
         assert_ne!(Digest::of(b"abc"), Digest::of(b"abd"));
+    }
+
+    /// Lengths on both sides of where the padding takes another block, and of a full block. The values are what
+    /// `sha256sum` of GNU coreutils gives for that many times "a". Each input starts at an odd address too, because
+    /// the code of a processor may read the blocks where they are.
+    #[test]
+    fn the_digest_is_right_around_the_end_of_a_block_wherever_the_bytes_start() {
+        #[repr(align(16))]
+        struct Aligned([u8; 66]);
+        let bytes = Aligned([b'a'; 66]);
+        for (length, text) in [
+            (
+                55,
+                "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318",
+            ),
+            (
+                56,
+                "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a",
+            ),
+            (
+                63,
+                "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34",
+            ),
+            (
+                64,
+                "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb",
+            ),
+            (
+                65,
+                "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0",
+            ),
+        ] {
+            for start in [0, 1] {
+                let digest = Digest::of(&bytes.0[start..start + length]);
+                assert_eq!(digest.to_string(), text, "{length} bytes from {start}");
+            }
+        }
     }
 
     #[test]

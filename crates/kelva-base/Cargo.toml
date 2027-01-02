@@ -43,6 +43,11 @@ serde_json = { version = "1.0.157", optional = true }
 sha2 = "0.10.9"
 tokio = { version = "1.54.2", optional = true, features = ["time"] }
 
+# On 64-bit ARM sha2 0.10 uses the processor's SHA-256 instructions only with this feature, and in software where the
+# processor has none. Cargo builds one sha2 for a binary, so every crate in it gets them.
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+sha2 = { version = "0.10.9", features = ["asm"] }
+
 [dev-dependencies]
 # Without the default features: they add process forking, which no test here uses.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
