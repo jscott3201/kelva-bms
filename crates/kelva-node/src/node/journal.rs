@@ -8,9 +8,10 @@
 //!
 //! `node.process.stopped` is the last thing that the node writes. It is there whenever the node came to its own end,
 //! also when a start failed after it was counted. So a start that has none was killed, lost its power, ended its process
-//! because it [could not go on](super::CoreFault), had a store that refused it when it was asked, or never learned that it
-//! was counted: the store took the start and could not say so in time. A part that was given up may write until the process
-//! ends, and then its entry comes after this one.
+//! because it [could not go on](super::CoreFault), or its stop could not store it: the store refused it when it was asked
+//! or did not answer before the [step was given up](super::specs), or a panic had ended the thread that [has the
+//! journal](super::entries). Or it never learned that it was counted: the store took the start and could not say so in time.
+//! A part that was given up may write until the process ends, and then its entry comes after this one.
 //!
 //! `node.part.changed` is a change of the [state](kelva_base::supervision::ChildState) of a part that belongs to no
 //! ordinary start or stop. It is [stored](super::entries) a moment after the change and has the time of the change. One

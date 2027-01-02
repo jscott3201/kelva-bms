@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
-mod last_entries;
+pub mod last_entries;
 
 use std::fs;
 use std::mem::replace;
@@ -202,6 +202,12 @@ pub fn without_room_so_far(entries: &Entries) -> u64 {
 /// How many tries have failed.
 pub fn failed_so_far(entries: &Entries) -> u64 {
     entries.failed.load(Ordering::Acquire)
+}
+
+/// The same for whoever asks when the entries are somewhere else.
+pub fn failures(entries: &Entries) -> impl Fn() -> u64 + Send + use<> {
+    let failed = Arc::clone(&entries.failed);
+    move || failed.load(Ordering::Acquire)
 }
 
 /// The kind, whether it is late, and the body of each entry after that of the start.

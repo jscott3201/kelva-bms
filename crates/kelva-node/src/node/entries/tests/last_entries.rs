@@ -48,6 +48,16 @@ fn fail(folder: &Folder, writer: &mut Writer) {
     move_store(folder, false);
 }
 
+/// The entries of a whole node, with the journal that they had. Its disk has [failed](fail) a moment ago.
+pub fn after_an_error(folder: &Folder, all: Entries) -> Entries {
+    drop((all.hand_over, all.queue));
+    let mut journal = all.keeper.join().unwrap().unwrap().journal;
+    fail(folder, &mut journal.writer);
+    let mut all = Entries::start(all.stop.clock.clone()).unwrap();
+    all.keep(journal);
+    all
+}
+
 /// A node whose disk has [failed](fail) a moment ago. Its clock stands still.
 struct AfterAnError {
     folder: Folder,
@@ -300,6 +310,32 @@ fn a_stop_with_a_disk_that_is_still_broken_asks_it_twice_and_the_log_says_what_i
     assert_eq!(entries(&node.folder), []);
 }
 
+/// Nobody else calls it here. The thread gets its journal after that, so each of its tries begins after the call.
+#[test]
+fn the_end_of_the_entries_calls_the_stop_when_nobody_has() {
+    let folder = Folder::new();
+    let journal = journal(&folder);
+    let clock = SimulatedClock::starting_at(UNIX_EPOCH);
+    let mut all = Entries::start(clock.clock()).unwrap();
+    all.stamps = Some(journal.stamps());
+    for part in PARTS {
+        all.put(message(part));
+    }
+    move_store(&folder, true);
+    let (stop, hand_over) = (Arc::clone(&all.stop), all.hand_over.clone());
+    let hands_over = thread::spawn(move || {
+        let began = Instant::now();
+        while !stop.is_called() && began.elapsed() < Duration::from_secs(10) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        hand_over.send(journal).is_ok()
+    });
+    let failed = Arc::clone(&all.failed);
+    assert!(all.stop(last()).is_err());
+    assert!(hands_over.join().unwrap());
+    assert_eq!(failed.load(Ordering::Acquire), 1);
+}
+
 /// Somebody has the store from before the stop on, or lets go of it right after the first try. Then the others are not
 /// tried all the same, and the entry of the stop is stored.
 #[test]
@@ -436,7 +472,7 @@ fn act() -> impl Strategy<Value = Act> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 50, failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: 100, failure_persistence: None, ..ProptestConfig::default() })]
 
     /// Two entries have room at a time, and some are made before there is a journal.
     #[test]
@@ -444,7 +480,7 @@ proptest! {
         early in vec(0..5_usize, 0..4),
         acts in vec(act(), 1..24),
     ) {
-        let folder = Folder::new();
+        let folder = Folder::in_memory();
         let (mut all, mut by_hand) = ByHand::start(journal(&folder), Clock::system());
         by_hand.room = 2;
         by_hand.run(&mut all);

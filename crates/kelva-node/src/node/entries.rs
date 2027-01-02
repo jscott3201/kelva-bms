@@ -19,6 +19,10 @@
 //! The step of the journal has the time for this second, for a try at a busy store that began in it, and for the entry of
 //! the stop.
 //!
+//! Some of the last entries are made by the stop itself, of what the scan threads and the clock have told since the last
+//! look. So the stop is [called](Entries::call_the_stop) before these are put into the queue, and the second counts from
+//! there. That is a moment before the step of the journal begins, because nothing waits in between.
+//!
 //! After an error of the disk the [writer](kelva_base::store::Writer) leaves the store alone for a while and refuses every
 //! change with the last error. That holds while the node runs. Nobody tries again after a stop, so two tries [ask the store
 //! itself](kelva_base::store::Writer::pass_over_the_pause) then, whatever that pause says: the first that begins after the
@@ -136,8 +140,8 @@ struct Stop {
 }
 
 impl Stop {
+    /// The first call counts.
     fn call(&self) {
-        // It is called once.
         let _ = self.called.set(self.clock.now().monotonic());
     }
 
@@ -215,6 +219,12 @@ impl Entries {
         let _ = self.hand_over.send(journal);
     }
 
+    /// Tells the thread that the node stops. A try that begins after this asks the store itself, and [the last
+    /// second](LAST_TRY) counts from here. The supervisor calls it before it puts in what the stop has still found.
+    pub(super) fn call_the_stop(&self) {
+        self.stop.call();
+    }
+
     /// Whether there is a journal.
     pub(super) fn has_journal(&self) -> bool {
         self.stamps.is_some()
@@ -273,11 +283,11 @@ impl Entries {
     }
 
     /// Ends the thread and writes the last entry of this start. It may block, for [a second](LAST_TRY) and two tries at
-    /// the store.
+    /// the store. That holds also when nobody has [called the stop](Self::call_the_stop) before, because this does it then.
     ///
     /// The error says why the last entry is not stored, or that nobody knows whether it is.
     pub(super) fn stop(self, mut last: Stopped) -> Result<(), String> {
-        self.stop.call();
+        self.call_the_stop();
         // The thread hears that nothing more comes.
         drop((self.hand_over, self.queue));
         let Ok(Some(keeper)) = self.keeper.join() else {
