@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use DeviceState::{Offline, Online};
+use DeviceState::{Offline, Online, Replaced};
 use kelva_base::id::ID_LEN;
 
 use super::*;
@@ -42,15 +42,17 @@ fn flips(path: &Path, from_subject: isize, mask: u8) {
     fs::write(path, bytes).unwrap();
 }
 
-/// Device 0 has the damaged row. Device 1 was lost too and is back with the start, and device 2 is lost ten minutes later.
+/// Device 0 has the damaged row. Device 1 was lost too and is back with the start, and device 2 is replaced ten minutes later.
 #[test]
 fn a_damaged_row_of_one_device_takes_nothing_from_what_is_told_of_the_others() {
     let last_letter = ID_LEN.cast_signed() - 1;
-    for (what, place, mask, is_read) in [
-        ("another valid id", last_letter, 1, true),
-        ("no id any more", last_letter, 0x80, false),
-        ("the type of the subject", -3, 1, false),
-        ("the type of the state", -2, 1, false),
+    for (what, place, mask, is_read, was) in [
+        ("another valid id", last_letter, 1, true, "online"),
+        // So that one goes on from this row.
+        ("the id of device 2", 15, 1, true, "offline"),
+        ("no id any more", last_letter, 0x80, false, "online"),
+        ("the type of the subject", -3, 1, false, "online"),
+        ("the type of the state", -2, 1, false, "online"),
     ] {
         for state in [Offline, Online] {
             let log = Log::new();
@@ -61,13 +63,13 @@ fn a_damaged_row_of_one_device_takes_nothing_from_what_is_told_of_the_others() {
             site.says(0, state);
             site.says(1, Online);
             site.run(11 * MINUTE, 30 * SECOND);
-            site.says(2, Offline);
+            site.says(2, Replaced);
             site.run(11 * MINUTE, 30 * SECOND);
             let what = format!("{what}, {state:?}: {:?}", site.store.kept.told());
             let of = |device| site.says_of(&device_id(device).to_string());
             let back = [("online", "offline", 30, 1), ("offline", "online", 690, 1)];
             assert_eq!(of(1), says(&back), "{what}");
-            assert_eq!(of(2), says(&[("online", "offline", 1350, 1)]), "{what}");
+            assert_eq!(of(2), says(&[(was, "replaced", 1350, 1)]), "{what}");
             // Nobody has changed anything by hand, and the log does not say so each second.
             assert_eq!(log.with("somebody has changed the row").len(), 0, "{what}");
             let unreadable = log.with("cannot be read and is taken away").len();
