@@ -26,7 +26,7 @@
 //!
 //! | The row | What it means |
 //! | --- | --- |
-//! | As it was before the try | The try was not stored. What is told by now is tried |
+//! | As it was before the try | The try was not stored. What is told by now is tried. A first row that somebody takes away before this reading looks the same, and its trouble is then told again |
 //! | As the try wanted it, with another number, or gone as it wanted | It was stored. Its changes are not counted again, and what is told by now is held against this row |
 //! | Anything else | Somebody has changed it by hand. The log says so, and everything begins anew from the rows, as after a start |
 //!
@@ -36,14 +36,16 @@
 //!
 //! It is taken away, in a change of its own, before anything is told of its network or device, and the log says what stood
 //! there. That device then begins as a new one: still lost, it has one more entry. It does so at a start and when a reading
-//! finds the row while this runs, and then all others go on as they were. When the whole table cannot be read, nothing is taken
+//! finds the row while this runs, and then all others go on as they were. But when it is the subject that cannot be read while
+//! this runs, nobody knows whose row it was, so everything begins anew. When the whole table cannot be read, nothing is taken
 //! away and nothing is told of anything. Each look tries it once again, and the log says it once until it can be read.
 //!
 //! # A damaged file
 //!
 //! A damaged row that can still be read counts as what it says, and no change of another network or device turns on it. The
-//! store may refuse to change it or to take it away, because its index has something else. Then each look tries that once, and
-//! all others are told.
+//! store may refuse to take it away. It also takes no new row for the network or device whose row it was, because the index
+//! still has that one. Each look tries each of the two once. That one is told nothing new until somebody builds the index anew,
+//! and all others are told.
 //!
 //! When the index itself is out of order, the store refuses each change that has to pass the damaged place. So some of the
 //! networks and devices, and in the worst case all, are told nothing until somebody builds the index anew. No entry
