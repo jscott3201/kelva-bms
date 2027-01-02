@@ -35,8 +35,9 @@ impl ChangeClass {
     }
 }
 
-/// The classes of the change of one row. One that is new or goes away has one, an edited row that of every field that
-/// changes, and a row that stays as it is has none.
+/// The classes of the change of one row. One that goes away has one. A new one has its own and that of every field it has that
+/// [counts there](super::Field::counts_on_a_new_row), an edited row that of every field that changes, and a row that stays as
+/// it is has none.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Classes(u8);
 
@@ -57,7 +58,13 @@ impl Classes {
         };
         match (before, after) {
             (None, None) => {}
-            (None, Some(_)) => add(Change::Added),
+            (None, Some(after)) => {
+                add(Change::Added);
+                let fields = record.map_or(&[][..], |record| record.fields);
+                let counting = fields.iter().filter(|field| field.counts_on_a_new_row);
+                let there = counting.filter(|field| after.contains_key(field.name));
+                there.for_each(|field| add(Change::Edited(field.name)));
+            }
             (Some(_), None) => add(Change::Removed),
             (Some(before), Some(after)) => {
                 let names = before.keys().chain(after.keys());

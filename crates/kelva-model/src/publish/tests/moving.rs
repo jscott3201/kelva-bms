@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::channel;
 
 use super::*;
+use crate::document::tests::texts;
 use crate::draft::{Bound, DraftRef, NoMatch, NotAsPublished, discard};
 use crate::revision::tests::by_hand;
 
@@ -102,11 +103,15 @@ fn rows_with(site: &mut Writer, what: &ToPublish) -> usize {
     let head = head.unwrap();
     let sections = crate::section::Section::ALL.map(|section| {
         let theirs = what.sections.iter().find(|it| it.section() == section);
-        let text = theirs.unwrap_or(head.document(section)).text();
-        serde_json::from_str::<BTreeMap<String, BTreeMap<String, Value>>>(text).unwrap()
+        let section = theirs.unwrap_or(head.document(section));
+        let rows = texts(section).into_iter().map(|(_, text)| {
+            let part: BTreeMap<String, BTreeMap<String, Value>> =
+                serde_json::from_str(text).unwrap();
+            part.values().map(BTreeMap::len).sum::<usize>()
+        });
+        rows.sum::<usize>()
     });
-    let records = sections.iter().flat_map(BTreeMap::values);
-    records.map(BTreeMap::len).sum()
+    sections.iter().sum()
 }
 
 /// A subsystem has room for two rows. The draft brings the second one, and so does what somebody else publishes while it is
@@ -195,7 +200,7 @@ fn a_publish_that_would_make_the_head_too_large_is_refused_and_the_head_stays() 
     let draft = site.change(draft, &json!([["point", pt(9), { "name": "Pump" }]]));
     let base = site.writer.read(revision::Base::read).unwrap();
     let mut publisher = willing(&site);
-    publisher.rules.heaviest_head = base.weight_with(&[]).unwrap() + 2_000;
+    publisher.rules.heaviest_head = base.weight_with(&[]) + 5_000;
     let planned = publisher.plan(draft.id).unwrap();
     let points = (1..=5).map(|number| (pt(number), json!({ "name": "Fan" })));
     let theirs = json!({ "point": points.collect::<serde_json::Map<_, _>>() });

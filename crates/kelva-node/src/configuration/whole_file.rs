@@ -281,6 +281,7 @@ fn stand_in_for(input: &str, id: PointId, kind: Kind) -> Slot {
     let accepts = match kind {
         Kind::Number => Accepts::Number {
             unit: None,
+            unit_is_stated: false,
             range: None,
         },
         Kind::Boolean => Accepts::Boolean,

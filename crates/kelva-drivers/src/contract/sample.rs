@@ -161,6 +161,20 @@ pub enum ReadProblem {
     },
 }
 
+impl ReadProblem {
+    /// Whether the device said that the object has no property of this kind. The code of its error says that alone,
+    /// whatever class comes with it. A Reject or an Abort with the same number says something else.
+    ///
+    /// It is an answer, so a later read may find the property: the object may have been set up anew.
+    #[must_use]
+    pub const fn is_no_such_property(self) -> bool {
+        let Self::Refused(ProtocolError::Bacnet(BacnetError::Error { code, .. })) = self else {
+            return false;
+        };
+        code == ErrorCode::UNKNOWN_PROPERTY.to_raw()
+    }
+}
+
 impl fmt::Display for ReadProblem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -262,6 +276,29 @@ mod tests {
     fn the_debug_form_of_device_text_escapes_what_would_steer_a_terminal() {
         let shown = format!("{:?}", DeviceText::new("\u{1b}[2J\nfan", 64));
         assert!(!shown.chars().any(char::is_control), "{shown}");
+    }
+
+    #[test]
+    fn only_the_error_code_unknown_property_says_that_an_object_has_no_such_property() {
+        let refused = |error| ReadProblem::Refused(ProtocolError::Bacnet(error));
+        for number in 0..=u8::MAX {
+            for class in [0, 1, 2, u16::MAX] {
+                let code = number.into();
+                let problem = refused(BacnetError::Error { class, code });
+                assert_eq!(problem.is_no_such_property(), number == 32, "{problem}");
+            }
+            for error in [BacnetError::Reject(number), BacnetError::Abort(number)] {
+                assert!(!refused(error).is_no_such_property(), "{error}");
+            }
+        }
+        for problem in [
+            ReadProblem::LeftOut,
+            ReadProblem::NotAsked,
+            ReadProblem::Undecodable,
+            ReadProblem::WrongType { found: "a date" },
+        ] {
+            assert!(!problem.is_no_such_property(), "{problem}");
+        }
     }
 
     #[test]

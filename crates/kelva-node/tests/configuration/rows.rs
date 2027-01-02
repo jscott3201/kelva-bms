@@ -92,13 +92,15 @@ pub fn from_json(records: &Value) -> SiteRows {
     all
 }
 
-/// The rows after a revision has held them: as the text of each section, read again. `None` when none can.
+/// The rows after a revision has held them: as the texts of the parts of each section, read again. `None` when none can.
 pub fn through_a_revision(rows: &SiteRows) -> Option<SiteRows> {
     let mut all = SiteRows::new();
     for section in Section::ALL {
         let document = as_json(rows, |it| it == section);
         let document = SectionDocument::new(section, &document).ok()?;
-        all.append(&mut from_json(&canonical::read(document.text()).unwrap()));
+        for part in document.parts().parts().values() {
+            all.append(&mut from_json(&canonical::read(part.text()).unwrap()));
+        }
     }
     Some(all)
 }
@@ -211,6 +213,7 @@ const TABLE: &[Declared] = &[
             ("property", RegisterName, Needed, BindingBasis),
             ("kind", Word, Needed, BindingBasis),
             ("unit", RegisterName, Optional, ReadBehaviour),
+            ("stated_unit", RegisterName, Optional, ReadBehaviour),
             ("scale", Word, Optional, ReadBehaviour),
             ("lowest", Number, Optional, ReadBehaviour),
             ("highest", Number, Optional, ReadBehaviour),
@@ -266,6 +269,13 @@ fn the_records_of_a_site_are_those_of_the_table() {
         let declared: Vec<_> = record.fields().iter().map(edited).collect();
         assert_eq!(declared, *fields, "{name}");
     }
+    // What a person has to see on a new row too.
+    let all = RECORDS
+        .iter()
+        .flat_map(|it| it.fields().iter().map(|field| (it.name(), field)));
+    let counts = all.filter(|(_, field)| field.counts_on_a_new_row);
+    let counts: Vec<_> = counts.map(|(record, field)| (record, field.name)).collect();
+    assert_eq!(counts, [("point", "stated_unit")]);
 }
 
 /// A store whose head a node has published from this file, and who has changed the time zone in it.
@@ -323,6 +333,15 @@ fn each_field_that_is_edited_is_one_row_of_the_plan_with_the_class_of_the_table(
             &["scale", "unit"],
             "# damper",
             &[("unit", "\"DEG_C\"\nscale = \"absolute\"")],
+        ),
+        (
+            "point",
+            &["stated_unit", "unit"],
+            "# temperature",
+            &[
+                ("scale", "\"absolute\"\nstated_unit = \"DEG_C\""),
+                ("unit", ""),
+            ],
         ),
         (
             "point",

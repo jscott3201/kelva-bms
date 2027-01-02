@@ -19,7 +19,7 @@ use serde_json::Value as Json;
 
 /// Every entry that the journal has so far, in the order of their numbers. The node may run.
 pub fn entries(store: &Path) -> Vec<StoredEntry> {
-    let reader = Reader::open(store).unwrap();
+    let reader = Reader::open(store, "checker").unwrap();
     let limit = NonZeroUsize::new(Reader::LONGEST_PAGE).unwrap();
     let mut entries = Vec::new();
     let mut cursor = reader.beginning().unwrap();
@@ -64,7 +64,7 @@ pub fn check(store: &Path) -> Vec<StoredEntry> {
     let numbers = entries.iter().map(|entry| entry.sequence);
     assert!(numbers.eq(1..=last), "{entries:#?}");
 
-    let reader = open_to_read(store, &[SHAPE, SUBJECT_SHAPE]).unwrap();
+    let reader = open_to_read(store, "checker", &[SHAPE, SUBJECT_SHAPE]).unwrap();
     // It stands still, so the check has all the time that it needs.
     let clock = SimulatedClock::starting_at(UNIX_EPOCH).clock();
     let second = Duration::from_secs(1);

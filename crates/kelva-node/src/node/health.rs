@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use kelva_api::ApiFootprint;
 use kelva_base::clock::{Clock, MonotonicTime};
-use kelva_base::store::{Checkpoints, LongHold, Store, StoreError};
+use kelva_base::store::{Checkpoints, LongHold, ReadTime, ReadTimes, Store, StoreError};
 use kelva_drivers::contract::{
     DeviceHealth, DeviceIdentity, DeviceState, FailureKind, NetworkHealth, NetworkState, ReadHalf,
 };
@@ -48,6 +48,8 @@ pub struct Health {
     pub checkpoints: Checkpoints,
     /// Who held the lock of the store for long since the node started.
     pub long_holds: Vec<LongHold>,
+    /// Who reads the store now, and who did for long.
+    pub read_times: ReadTimes,
 }
 
 /// How the ledger of the claims is doing.
@@ -112,6 +114,7 @@ impl Sources {
             },
             checkpoints: self.store.checkpoints(),
             long_holds: self.store.long_holds(),
+            read_times: self.store.read_times(),
         }
     }
 }
@@ -212,6 +215,8 @@ impl Health {
         tell_ledger(before.map(|it| &it.ledger), &self.ledger);
         tell_checkpoints(before.map(|it| &it.checkpoints), &self.checkpoints);
         tell_long_holds(before.map_or(&[], |it| &it.long_holds), &self.long_holds);
+        let long_before = before.map_or(&[][..], |it| &it.read_times.long);
+        tell_long_reads(long_before, &self.read_times.long);
     }
 }
 
@@ -448,6 +453,18 @@ pub(super) fn tell_long_holds(before: &[LongHold], now: &[LongHold]) {
                 held_s,
                 "a program outside of the node held the store for long"
             ),
+        }
+    }
+}
+
+/// Each long reading has one line, while it goes on or after it. The store names one for as long as it is open, and then until
+/// 32 later ones are over. So what it named at the look before is all that has a line already. The highest number of them does
+/// not say that: one that began earlier can be long, or over, after a later one was told.
+pub(super) fn tell_long_reads(before: &[ReadTime], now: &[ReadTime]) {
+    for read in now {
+        if before.iter().all(|it| it.number != read.number) {
+            let (by, read_s) = (read.by, read.lasts.as_secs());
+            warn!(by, read_s, "a part of the node read the store for long");
         }
     }
 }

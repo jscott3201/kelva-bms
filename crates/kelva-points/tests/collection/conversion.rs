@@ -15,6 +15,8 @@ use kelva_points::sample::{BadCause, DeviceFlags, Value, Via};
 use kelva_points::table::{Intake, LatestValues, PointState, Quality};
 use kelva_points::text::FieldText;
 
+mod stated_unit;
+
 const SECOND: Duration = Duration::from_secs(1);
 
 const CELSIUS: Accepts = Accepts::Number {
@@ -22,11 +24,13 @@ const CELSIUS: Accepts = Accepts::Number {
         unit: Unit::DegreesCelsius,
         scale: Scale::Absolute,
     }),
+    unit_is_stated: false,
     range: None,
 };
 
 const PLAIN_NUMBER: Accepts = Accepts::Number {
     unit: None,
+    unit_is_stated: false,
     range: None,
 };
 
@@ -309,6 +313,7 @@ fn a_number_is_taken_as_it_is_under_a_code_of_its_points_unit_and_scale_and_is_b
         ] {
             let table = Table::of(Accepts::Number {
                 unit: Some(PointUnit { unit, scale }),
+                unit_is_stated: false,
                 range: None,
             });
             for code in codes() {

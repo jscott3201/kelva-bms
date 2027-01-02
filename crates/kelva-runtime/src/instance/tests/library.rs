@@ -151,6 +151,7 @@ impl<'r> Start<'r> {
                 Kind::Boolean => Accepts::Boolean,
                 _ => Accepts::Number {
                     unit: None,
+                    unit_is_stated: false,
                     range: None,
                 },
             },
@@ -194,6 +195,7 @@ impl<'r> Start<'r> {
     fn takes(&self, input: usize, value: &Value, via: Via) {
         let observation = Observation {
             value: Ok(value.clone()),
+            unit_stated: false,
             flags: None,
             via,
             arrived: self.table.now(),

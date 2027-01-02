@@ -1,6 +1,8 @@
 //! The list of what can be read, and its bytes.
 
-use kelva_bench_plant::{Coil, Control, Limit, LoopState, Readings, State, ZoneControl};
+use kelva_bench_plant::{
+    Coil, Control, Limit, LoopState, Points, Readings, State, Value, ZoneControl,
+};
 
 /// Every value that the physics alone makes readable, in the order in which the digest of `digest.rs` takes them.
 /// What is no number is one here: the status as 0 or 1, a limit as 0, 1 or 2.
@@ -61,6 +63,10 @@ pub fn values_of_loops(readings: &Readings, control: &Control) -> Vec<f64> {
     values.extend(zones.map(|zone| zone.discharge_air));
 
     let Control {
+        // The readings are those above, or the last number of a sensor that gives none. Neither was there when the digest
+        // was made.
+        period: _,
+        readings: _,
         fan,
         commands,
         setpoints,
@@ -89,6 +95,17 @@ pub fn values_of_loops(readings: &Readings, control: &Control) -> Vec<f64> {
         values.push(airflow_setpoint);
     }
     values
+}
+
+/// The 62 points of a row. What has no value is no number here.
+pub fn values_of_points(row: &Points) -> Vec<f64> {
+    let number = |value| match value {
+        Some(Value::Real(value)) => value,
+        Some(Value::Bool(value)) => f64::from(u8::from(value)),
+        Some(Value::Int(value)) => f64::from(value),
+        None => f64::NAN,
+    };
+    row.iter().map(|it| number(it.2)).collect()
 }
 
 /// Looks at every number of the state in its `Debug` text and not in the list above, so a value that a later change

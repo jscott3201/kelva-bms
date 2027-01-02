@@ -286,7 +286,7 @@ fn an_entry_is_found_by_who_acted_and_by_the_whole_id_of_what_it_is_about() {
 /// What belongs to one thing does not cost a walk through a journal of many years, and nothing is sorted.
 #[test]
 fn the_entries_of_an_entity_and_of_a_range_are_found_in_an_index() {
-    let reader = read(&stored(&[]));
+    let reader = plain(&stored(&[]));
     let plans = |filter: &Filter| {
         let plan = |question: String| {
             let mut plan = reader

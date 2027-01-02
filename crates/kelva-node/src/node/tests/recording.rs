@@ -221,7 +221,7 @@ async fn the_journal_keeps_the_id_of_its_first_start_and_gets_one_when_it_has_no
         assert_eq!((first.len(), second.len()), (1, 1), "{does}");
         assert_eq!(first == second, is_kept, "{does}");
 
-        let reader = Reader::open(&building.store()).unwrap();
+        let reader = Reader::open(&building.store(), "node").unwrap();
         let beginning = reader.beginning().unwrap();
         assert_eq!(beginning.journal.to_string(), second[0]);
         let page = reader.page(beginning, NonZeroUsize::MAX).unwrap();

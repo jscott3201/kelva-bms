@@ -215,6 +215,7 @@ pub fn answer_at(
 ) {
     let observation = Observation {
         value,
+        unit_stated: false,
         flags,
         via: Via::Poll,
         arrived,
