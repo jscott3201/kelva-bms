@@ -315,6 +315,15 @@ read and the order of a step.
   `tests/plant/no_std.rs` looks for them in the code. It reads the files directly in `src/`, so it also refuses what it would not
   see: code from elsewhere (`path` and `include`, and in the manifest `path` and `build`), code that only some builds have (`cfg`
   and `debug_assert`), and a value from the environment of a build (`env` and `option_env`).
+- **Read it through the points.** `Loops::points` gives a row of 62 points with the names and units of the library's point
+  dictionaries: 12 of the air handler and 10 of each box. `src/points.rs` is the one place for a name or a unit, and
+  `tests/plant/points.rs` compares it with the dictionaries at the library's pin. When that is red after the pin moved, take
+  the name or the unit that the dictionary has now. A name that no dictionary has is marked as ours in the table and stands
+  in a list in that test. A row is that of the last step that was made, so a step that the plant refuses changes none of it.
+- **A fault goes through the overrides.** `src/overrides.rs` has what can be done to a sensor, the fan, an actuator, a command and
+  the water, and in which order when there are several on one. They are given in each step beside its commands, in
+  `StepInput::overrides`, and the plant keeps no times: the test that wants a fault from 09:00 to 10:00 gives it in each step of
+  that hour. Without an override the plant gives the bytes that it gave before there were any, which the kept digests hold.
 - **Well controlled days.** `tests/plant/days.rs` runs three days of each type and says in numbers what a well controlled day is. When
   it is red, the plant or its loops get other numbers, in `Params`, `Tuning` or `DayType`. The line is never moved to fit a fault rule.
 - **The kept digests.** `tests/plant/digest.rs` folds every value after each step of one run and compares the result with a
