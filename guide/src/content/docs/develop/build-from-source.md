@@ -108,7 +108,7 @@ it yet. Its checks run on Node 22.24.0, the release that `.node-version` pins.
    ```
 
 Every package must be under a licence in the list in `deny.toml`. A tool that runs only while
-building may also use a licence listed in `npm-licences.toml`, at the repository root. Name the tool
+building may also use a licence listed in `npm-licences.json`, at the repository root. Name the tool
 there, with its reason.
 
 ## Work on this guide
