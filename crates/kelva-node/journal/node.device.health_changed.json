@@ -1,0 +1,194 @@
+{
+  "$defs": {
+    "ErrorSeen": {
+      "description": "What went wrong with a request.",
+      "properties": {
+        "at_utc_us": {
+          "description": "When, by the civil clock, in microseconds since 1970.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "text": {
+          "description": "What, in the words of the driver, in at most 256 bytes. They can quote the device.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_utc_us",
+        "text"
+      ],
+      "type": "object"
+    },
+    "OtherDevice": {
+      "description": "A device that was found in the place of another one.",
+      "properties": {
+        "at_utc_us": {
+          "description": "When it was found, by the civil clock, in microseconds since 1970.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "bacnet_instance": {
+          "description": "The instance that it gives itself as a BACnet device. It is null when it has not said one.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "at_utc_us",
+        "bacnet_instance"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A trouble of this network or device began, grew, eased or is over. What is told is the worst of its states in the last ten\nminutes. So one that comes and goes has one entry when that begins and one when it is over.",
+  "properties": {
+    "after": {
+      "description": "The state that is told from here on.",
+      "oneOf": [
+        {
+          "const": "online",
+          "description": "It answers.",
+          "type": "string"
+        },
+        {
+          "const": "slow",
+          "description": "It answers, and too slowly.",
+          "type": "string"
+        },
+        {
+          "const": "back_unconfirmed",
+          "description": "It answers again, and nobody has confirmed yet that it is the one that was configured.",
+          "type": "string"
+        },
+        {
+          "const": "changed",
+          "description": "It is another one than it was: its version, its objects or what it can do.",
+          "type": "string"
+        },
+        {
+          "const": "moved",
+          "description": "It answers at another address.",
+          "type": "string"
+        },
+        {
+          "const": "offline",
+          "description": "It does not answer.",
+          "type": "string"
+        },
+        {
+          "const": "no_route",
+          "description": "There is no way to it.",
+          "type": "string"
+        },
+        {
+          "const": "replaced",
+          "description": "Another device answers in its place.",
+          "type": "string"
+        }
+      ]
+    },
+    "before": {
+      "description": "The state that the entry of this network or device before this one has. For the first one it is the best state.",
+      "oneOf": [
+        {
+          "const": "online",
+          "description": "It answers.",
+          "type": "string"
+        },
+        {
+          "const": "slow",
+          "description": "It answers, and too slowly.",
+          "type": "string"
+        },
+        {
+          "const": "back_unconfirmed",
+          "description": "It answers again, and nobody has confirmed yet that it is the one that was configured.",
+          "type": "string"
+        },
+        {
+          "const": "changed",
+          "description": "It is another one than it was: its version, its objects or what it can do.",
+          "type": "string"
+        },
+        {
+          "const": "moved",
+          "description": "It answers at another address.",
+          "type": "string"
+        },
+        {
+          "const": "offline",
+          "description": "It does not answer.",
+          "type": "string"
+        },
+        {
+          "const": "no_route",
+          "description": "There is no way to it.",
+          "type": "string"
+        },
+        {
+          "const": "replaced",
+          "description": "Another device answers in its place.",
+          "type": "string"
+        }
+      ]
+    },
+    "changes": {
+      "description": "How often the state has changed since the entry before, counted at most from the last start of the part of the node that\nwrites these entries.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "last_error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErrorSeen"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The last thing that went wrong with a request to the device, whether or not that is over. It is null when nothing did\nsince the node started."
+    },
+    "other_device": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OtherDevice"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The other device that was found in its place. It is null unless the state before or after is that there is one."
+    },
+    "reason": {
+      "description": "Why the trouble is over although nobody saw that it is. An entry of anything else does not have this at all.",
+      "oneOf": [
+        {
+          "const": "no_longer_in_the_site",
+          "description": "The site has the network or the device no longer.",
+          "type": "string"
+        }
+      ]
+    },
+    "since_utc_us": {
+      "description": "The one time of the trouble, by the civil clock, in microseconds since 1970. For a worse state: when it was first\nseen. For a better one: when the state before was first seen to be over. When nobody saw that, after a start of the\nnode or while the state was not known, it is the first look that knew the state again.",
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "before",
+    "after",
+    "since_utc_us",
+    "changes",
+    "last_error",
+    "other_device"
+  ],
+  "title": "node.device.health_changed",
+  "type": "object"
+}

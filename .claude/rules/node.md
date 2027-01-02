@@ -94,6 +94,20 @@ move in here with the code of that release.
 - The API and the log writer are never parked or stopped by a person (`part_not_stoppable`). The log writer: after three abandoned
   threads that hang at one time it is wedged, journal only, with a High alarm, until `parts.restart` or a node restart.
 
+## What is told of networks and devices
+
+- `node.network.health_changed` and `node.device.health_changed` tell the worst state of the last ten minutes, by the rule
+  `kelva_base::told_state`: one entry when a trouble begins and one when it is over, however often it comes and goes
+  (`docs/design/troubleshooting-toolbox.md`, "Health events on the timeline"; AIO-1316). A trouble is told once, where it
+  is: a device whose network is down is not known.
+- What is told and is not online or up is a row of `node_told_health`, written in one change with its entry, on the condition that
+  the row is as it was left. Nothing is told before the rows were read. After a try without an answer the row is read before anything
+  of that subject is tried; a row that somebody changed by hand makes everything begin anew from the rows.
+- A row that cannot be read is taken away in a change of its own, right after a reading that succeeded, before anything is told of
+  its subject. A table that cannot be read loses no row, and nothing is told. Each look reads once at most.
+- A late entry has the stamp, the network and the evidence of the look that told it.
+- Nothing runs this yet: the service comes with the next piece of AIO-1316.
+
 ## Later releases, in their notes
 
 | Release | What | Note |

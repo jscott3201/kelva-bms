@@ -1,7 +1,7 @@
 //! What the node writes into the [journal](kelva_base::journal) of itself: that it started, what became of its parts, and
-//! that it stopped.
+//! that it stopped. And what it tells of the networks and the devices.
 //!
-//! Each entry is by the service [`NodeService::Node`], and about it.
+//! Each entry is by the service [`NodeService::Node`], and about it. The two kinds of the networks and the devices are not.
 //!
 //! `node.process.started` is stored in the change that counts the start, so there is no start without it. It says
 //! [how the run before ended](RunBefore).
@@ -36,7 +36,10 @@
 //! rule can go on from them. That kind is one of the runtime too. The start that finds them stores it right after it was
 //! counted, and goes on when the store does not take it.
 //!
-//! None holds a text from outside, with three exceptions, and each has a bound. Why a part ended can quote a device, and that
+//! `node.network.health_changed` and `node.device.health_changed` tell that a network or a device is in [trouble, or no
+//! longer](super::told). They are by the service [`NodeService::HealthEvents`], and about the network or the device.
+//!
+//! None holds a text from outside, with five exceptions, and each has a bound. Why a part ended can quote a device, and that
 //! is in the log.
 //!
 //! - The name of the site's time zone comes from the node file or from the head of the store. The zone data has it, and it
@@ -45,6 +48,8 @@
 //!   before it was read from the store, where anybody can have written it: 16 letters and digits at most.
 //! - The `engine_version` of the refused snapshots was read from the store too. Only one that looks like a version gets into
 //!   the entry: it has 64 characters at most, and they are letters, digits, dots, hyphens and plus signs.
+//! - The last error of a device can quote that device, and the last failure of a network what the operating system said. Each
+//!   is [cleaned](kelva_points::text::FieldText) and has 256 bytes at most.
 //!
 //! The design is the data schema note, `docs/design/data-and-service-patterns.md` (AIO-446), "The start and the stop
 //! of the node".
@@ -69,6 +74,7 @@ use serde::Serialize;
 use super::file_authority::FileAuthorityChanged;
 use super::supervisor::Change;
 use super::timekeeping::entries::{ClockStepped, ClockTrustChanged};
+use super::told::entries::{DeviceHealthChanged, NetworkHealthChanged};
 use super::zone_data::ZoneDataChanged;
 use super::{ClaimsLeft, Part, StartFailed, StepEnd};
 
@@ -76,7 +82,9 @@ journal_kinds! {
     Started = "node.process.started";
     ClockStepped = "node.clock.stepped";
     ClockTrustChanged = "node.clock.trust_changed";
+    DeviceHealthChanged = "node.device.health_changed";
     FileAuthorityChanged = "node.file_authority.changed";
+    NetworkHealthChanged = "node.network.health_changed";
     PartChanged = "node.part.changed";
     Stopped = "node.process.stopped";
     ZoneDataChanged = "node.zone_data.changed";
@@ -198,9 +206,12 @@ impl Journal {
     }
 
     /// The one who writes the entries of the health of the networks and the devices.
-    #[expect(
-        dead_code,
-        reason = "the service that writes them comes with the next pull request"
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the service that writes them comes with the next pull request"
+        )
     )]
     pub(super) const fn health_events(&self) -> ServiceId {
         self.health_events
