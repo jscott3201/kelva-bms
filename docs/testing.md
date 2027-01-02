@@ -116,6 +116,16 @@ hide: timing, ordering or a shared resource is wrong.
   at an address of its own. A frame reaches the station that it names and no other.
   `bench/crates/kelva-bench-load` serves hundreds of plain ones whose points change all the time, for runs
   that measure the node, not for a test of what one device does ("Design loads" below).
+  The bench's tests have these sockets that are wider than loopback:
+  - The BACnet stack puts a second socket beside one that binds 127.0.0.1 itself, for broadcasts, at
+    255.255.255.255 and the same port (on macOS and the BSDs at 0.0.0.0): for the simulated device, its test
+    clients, and the devices and clients of `kelva-bench-load`. A broadcast of the network reaches it. In the
+    stack's code, one that came in on another interface is dropped before its frame is read, when the host
+    tells both interfaces.
+  - Two tests look up another address of this machine with a socket on 0.0.0.0 that sends nothing
+    (`loopback_udp.rs` of the device, `run/tests.rs` of the load): on Linux, bound to 127.0.0.1, it finds no way.
+  - The same two ask a device from a socket on 0.0.0.0, at 127.0.0.1 and at that other address, so that the
+    second request comes from an address that is not a loopback one.
 - **Integration test binaries.** Every file directly under a crate's `tests/` is linked as its own
   binary, and linking dominates a small test's cost. Put a crate's integration tests in one binary:
   `tests/<topic>/main.rs` with a module per scenario file, and shared fixtures in a module of

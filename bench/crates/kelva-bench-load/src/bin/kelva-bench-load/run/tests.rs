@@ -423,6 +423,7 @@ async fn a_run_whose_devices_cannot_start_or_whose_list_cannot_be_written_ends_w
 /// The address from which this machine would send to another one, when it has one beside loopback. Nothing is sent:
 /// to connect a UDP socket only chooses the way.
 fn an_address_beside_loopback() -> Option<Ipv4Addr> {
+    // On the wildcard address: bound to 127.0.0.1, a socket finds no way to an address elsewhere.
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
     match socket.local_addr().ok()?.ip() {
@@ -446,6 +447,7 @@ async fn a_request_to_another_address_of_this_machine_gets_no_answer() {
     let mut request = vec![0x81, 0x0A, 0, 17, 1, 4, 0, 5, 1, 12, 0x0C];
     request.extend(((8 << 22) | place.instance).to_be_bytes());
     request.extend([0x19, 77]);
+    // On the wildcard address, so that the request to `other` comes from an address that is not a loopback one.
     let socket = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await;
     let socket = socket.unwrap();
     for (address, within, answers) in [

@@ -1,9 +1,12 @@
 //! What the tests share: a BACnet client beside the device, and the values it reads.
 
+use std::io::ErrorKind;
+use std::net::{Ipv4Addr, UdpSocket};
 use std::time::Duration;
 
 use bacnet_client::client::{BACnetClient, ClientConfig, RequestSettings};
 use bacnet_encoding::primitives::{decode_application_value, encode_property_value};
+use bacnet_transport::bip::BipTransport;
 use bacnet_transport::loopback::LoopbackTransport;
 use bacnet_transport::port::TransportPort;
 use bacnet_types::enums::{AbortReason, ObjectType, PropertyIdentifier};
@@ -42,6 +45,51 @@ pub async fn start(options: DeviceOptions) -> (SimulatedDevice, Client<LoopbackT
         device_mac: device.mac().to_vec(),
     };
     (device, client)
+}
+
+/// How many ports a client on UDP tries before it gives up.
+pub const PORTS_TRIED: u8 = 5;
+
+/// A client on UDP at 127.0.0.1 and a free port of it, beside the device at `device_mac`.
+pub async fn udp_client(device_mac: Vec<u8>, timeout: Duration) -> Client<BipTransport> {
+    udp_client_at(device_mac, timeout, free_port).await.unwrap()
+}
+
+/// [`udp_client`], with `probe` to find a free port.
+///
+/// The stack binds one address only at a port that it is given. So the port is found first and let
+/// go of, and when another socket takes it in between, the start tries another one.
+///
+/// # Errors
+///
+/// The start failed for another reason, or each of [`PORTS_TRIED`] ports was taken.
+pub async fn udp_client_at(
+    device_mac: Vec<u8>,
+    timeout: Duration,
+    mut probe: impl FnMut() -> u16,
+) -> Result<Client<BipTransport>, Error> {
+    let loopback = Ipv4Addr::LOCALHOST;
+    let mut tried = 0;
+    loop {
+        let mut transport = BipTransport::new(loopback, probe(), loopback);
+        // Binds 127.0.0.1 itself, and not every address of this machine.
+        transport.set_share_port_by_address(true);
+        tried += 1;
+        match BACnetClient::start(client_config(timeout), transport).await {
+            Err(Error::Transport(os))
+                if os.kind() == ErrorKind::AddrInUse && tried < PORTS_TRIED => {}
+            started => {
+                let bacnet = started?;
+                return Ok(Client { bacnet, device_mac });
+            }
+        }
+    }
+}
+
+/// A UDP port of 127.0.0.1 that nothing held a moment ago.
+pub fn free_port() -> u16 {
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    socket.local_addr().unwrap().port()
 }
 
 impl<T: TransportPort + 'static> Client<T> {
