@@ -470,9 +470,9 @@ mod tests {
         let mut node = link.node_port();
         let mut at_node = node.start().await.unwrap();
         let (mut old, mut new) = (link.device_port(None), link.device_port(None));
-        let mut at_old = old.start().await.unwrap();
+        let at_old = old.start().await.unwrap();
         let mut at_new = new.start().await.unwrap();
-        assert!(at_old.recv().await.is_none());
+        assert!(at_old.is_closed());
         link.move_device(at(7));
         send(&node, Some(7)).await;
         assert_eq!(heard(&mut at_new).len(), 1);
@@ -482,11 +482,13 @@ mod tests {
         let expected = [FIRST, 7].map(|number| (mac(number).to_vec(), false));
         assert_eq!(heard(&mut at_node), expected);
 
-        // Its end leaves the one that has the place now.
-        old.stop().await.unwrap();
-        assert!(old.send_broadcast(b"a frame").await.is_err());
-        assert!(old.closed_on_purpose() && !new.closed_on_purpose());
+        // The end of one leaves the place to the one that took it.
+        let mut last = link.device_port(None);
+        let mut at_last = last.start().await.unwrap();
+        new.stop().await.unwrap();
+        assert!(new.send_broadcast(b"a frame").await.is_err());
+        assert!(new.closed_on_purpose() && !last.closed_on_purpose());
         send(&node, Some(7)).await;
-        assert_eq!(heard(&mut at_new).len(), 1);
+        assert_eq!(heard(&mut at_last).len(), 1);
     }
 }

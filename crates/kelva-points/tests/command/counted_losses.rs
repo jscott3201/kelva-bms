@@ -55,7 +55,7 @@ struct State {
     away: Vec<u8>,
     /// The device that is lost, and back, right after the path has asked whether it is there.
     is_lost_when_asked: Option<u8>,
-    /// The device that the driver does not have any more.
+    /// The device that the driver does not have.
     unknown: Option<u8>,
     /// Whether the point 1 is on the second device now.
     has_moved: bool,
@@ -127,8 +127,12 @@ impl WriteHalf for Devices {
 
     fn place_of(&self, point: PointId) -> Result<WritePlace, NotSent> {
         let number = (1..=4).find(|number| id(*number) == point).unwrap();
-        let is_on_second = number > 2 || self.state().has_moved;
-        Ok(place(number, 1 + u8::from(is_on_second)))
+        let state = self.state();
+        let on = 1 + u8::from(number > 2 || state.has_moved);
+        if state.unknown == Some(on) {
+            return Err(NotSent::NotCollected(point));
+        }
+        Ok(place(number, on))
     }
 
     fn place_named(&self, name: &str) -> Result<WritePlace, NotSent> {
@@ -384,6 +388,24 @@ async fn a_claim_on_a_device_that_the_driver_does_not_have_stays_as_it_is_whatev
     building.pass(A_WHILE).await;
     assert_eq!(building.devices.looked_at(), places_on(&[2]));
     assert_eq!(claims(&commands)[0], before[0]);
+}
+
+/// It was lost before, which is no matter of this path.
+#[tokio::test(start_paused = true)]
+async fn a_device_that_the_driver_has_only_later_is_read_once_and_each_loss_from_then_on_is_heard()
+{
+    let building = Building::new();
+    building.devices.state().unknown = Some(1);
+    building.devices.lose(&[1], 4);
+    let (_commands, _path) = building.start(&[1, 2, 3, 4]);
+    building.pass(A_WHILE).await;
+    assert_eq!(building.devices.looked_at(), places_on(&[2]));
+    building.devices.state().unknown = None;
+    building.pass(2 * A_WHILE).await;
+    assert_eq!(building.devices.looked_at(), places_on(&[1]));
+    building.devices.lose(&[1], 1);
+    building.pass(A_WHILE).await;
+    assert_eq!(building.devices.looked_at(), places_on(&[1]));
 }
 
 /// The value of the earlier claim is on the first device, and its release is done by the write itself, which goes to the
