@@ -72,8 +72,12 @@ fn a_damaged_row_of_one_device_takes_nothing_from_what_is_told_of_the_others() {
             assert_eq!(of(2), says(&[(was, "replaced", 1350, 1)]), "{what}");
             // Nobody has changed anything by hand, and the log does not say so each second.
             assert_eq!(log.with("somebody has changed the row").len(), 0, "{what}");
-            let unreadable = log.with("cannot be read and is taken away").len();
-            assert_eq!(unreadable, usize::from(!is_read), "{what}");
+            let unreadable = log.with("cannot be read and is taken away");
+            assert_eq!(unreadable.len(), usize::from(!is_read), "{what}");
+            // The line has what stands there, of whatever type it is.
+            let there = [&device_id(0).to_string()[..ID_LEN - 1], "offline"];
+            let has_it = |line: &String| there.iter().all(|it| line.contains(it));
+            assert!(unreadable.iter().all(has_it), "{unreadable:?}");
         }
     }
 }
