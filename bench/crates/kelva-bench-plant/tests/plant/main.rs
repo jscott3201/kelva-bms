@@ -31,4 +31,5 @@ mod sensors;
 mod supply_air;
 mod time;
 mod tuning;
+mod version;
 mod zones_and_lags;

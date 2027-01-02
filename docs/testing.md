@@ -326,14 +326,22 @@ read and the order of a step.
   that hour. Without an override the plant gives the bytes that it gave before there were any, which the kept digests hold.
 - **Well controlled days.** `tests/plant/days.rs` runs three days of each type and says in numbers what a well controlled day is. When
   it is red, the plant or its loops get other numbers, in `Params`, `Tuning` or `DayType`. The line is never moved to fit a fault rule.
-- **The kept digests.** `tests/plant/digest.rs` folds every value after each step of one run and compares the result with a
-  number that stands there. `tests/plant/digest_of_the_loops.rs` does the same with a run of the loops, over what they read,
-  give and keep. The gate of a pull request checks it on x86-64 and the daily run on ARM64. Each run has numbers of its own, so
-  a default that is tuned does not move it. Nor does a value of the physics that becomes readable: it is not added to the list
-  in `readable.rs`.
-- **When a digest is red,** the physics changed, or the loops and their sensors when only the second one is. If nobody meant to,
-  that is the fault. If the change is meant, put the number that the failed test prints into `DIGEST`, and say in the pull
-  request which balance or loop changed and why. Never do so for a number that differs between two machines.
+- **The two digests with numbers of their own.** `tests/plant/digest.rs` folds every value after each step of one run and compares
+  the result with a number that stands there. `tests/plant/digest_of_the_loops.rs` does the same with a run of the loops, over what
+  they read, give and keep. The gate of a pull request checks it on x86-64 and the daily run on ARM64. Each run has numbers of its
+  own, so a default that is tuned does not move it. Nor does a value of the physics that becomes readable: it is not added to the
+  list in `readable.rs`.
+- **The plant's version** is a third digest, `VERSION` in `src/lib.rs`. `tests/plant/version.rs` folds the 62 points after each step
+  of four runs with the plant's defaults: a day of each type, and a winter day in which each override of the table in
+  `src/overrides.rs` acts once. So it does move with a default. Each was changed by 1 % once by hand, and only the hysteresis of
+  the economizer took more, 5 %. A fault case names the version as its `source.plant_version`, and one for another is refused.
+  When the test is red and the change of the plant is meant, put the version that it prints into `VERSION`, and give it to each
+  case file that is kept in this repository, in the same pull request. An override that is new in the table gets a time in the
+  fourth run.
+- **When one of the other two is red,** the physics changed, or the loops and their sensors when only the second one is. If nobody
+  meant to, that is the fault. If the change is meant, put the number that the failed test prints into `DIGEST`, and say in the
+  pull request which balance or loop changed and why. Never do so for a number that differs between two machines, and nor for the
+  version.
 
 ## A fault case
 
