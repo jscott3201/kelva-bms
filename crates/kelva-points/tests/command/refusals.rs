@@ -2,8 +2,9 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
+use bacnet_types::enums::PropertyIdentifier;
 use bacnet_types::primitives::PropertyValue;
-use kelva_bench_device::Point as Simulated;
+use kelva_bench_device::{Instead, Point as Simulated};
 use kelva_points::command::{
     Answer, AskedEnd, Claim, ClaimState, CommandSettings, Level, LevelTable, Outcome, Sent,
     WriteRequest,
@@ -54,6 +55,10 @@ async fn each_rule_refuses_by_its_own_code_with_a_row_and_without_a_request_that
         unit: Unit::DegreesCelsius,
         scale: Scale::Difference,
     };
+    let fahrenheit = PointUnit {
+        unit: Unit::DegreesFahrenheit,
+        scale: Scale::Absolute,
+    };
     let long = "r".repeat(300);
     let cases = [
         (with(&|ask| ask.point = id(3)), "point_not_allowed"),
@@ -79,6 +84,8 @@ async fn each_rule_refuses_by_its_own_code_with_a_row_and_without_a_request_that
         ),
         (with(&|ask| ask.unit = None), "wrong_unit"),
         (with(&|ask| ask.unit = Some(difference)), "wrong_unit"),
+        // 21 is in the point's range. It would be a warm room in the one unit, and ice in the other.
+        (with(&|ask| ask.unit = Some(fahrenheit)), "wrong_unit"),
         (
             with(&|ask| ask.value = Value::Number(30.01)),
             "out_of_range",
@@ -226,6 +233,65 @@ async fn what_the_device_cannot_take_is_refused_before_it_is_sent() {
         check_row(&site, &node, &answer).await;
     }
     assert_eq!(site.sent(), (0, 0));
+}
+
+/// A reading may come with a further code of the unit, such as 29 for relative humidity, and a write goes out with the plain
+/// one. So the device that names another is asked to take nothing (AIO-535).
+#[tokio::test(start_paused = true)]
+async fn a_write_lands_only_on_a_device_that_names_the_unit_by_its_plain_code() {
+    for (name, scale, plain, others) in [
+        ("PERCENT", Scale::Absolute, 98, [29, 95]),
+        ("DEG_C", Scale::Difference, 62, [121, 64]),
+        ("DEG_F", Scale::Difference, 64, [120, 62]),
+        ("K", Scale::Difference, 63, [121, 62]),
+        ("FT3-PER-MIN", Scale::Absolute, 84, [85, 87]),
+        ("M3-PER-SEC", Scale::Absolute, 85, [84, 87]),
+    ] {
+        let unit = Unit::from_code(name).unwrap();
+        let unit = Some(PointUnit { unit, scale });
+        let range = Some(10.0..=30.0);
+        let point = Point {
+            accepts: Accepts::Number { unit, range },
+            ..setpoint()
+        };
+        let site = Site::new().await;
+        let settings = CommandSettings {
+            allowed: vec![point],
+            ..settings(boot("first", false))
+        };
+        let node = site.start_node_on(settings, &[SETPOINT]).await.unwrap();
+        let write_while_it_says = async |code| {
+            let says = Instead::Value(PropertyValue::Enumerated(code));
+            let (object, units) = (SETPOINT.object(), PropertyIdentifier::UNITS);
+            site.device.answer_with(object, units, says);
+            let request = WriteRequest {
+                unit,
+                ..set(&format!("key-{code}"), 21.0)
+            };
+            site.write(&node, request).await
+        };
+        for code in others {
+            let answer = write_while_it_says(code).await;
+            assert_eq!(
+                refusal(&answer).0,
+                "device_unit_differs",
+                "{code} at {name}"
+            );
+            let claim = check_row(&site, &node, &answer).await;
+            assert_eq!(claim.unit, unit);
+        }
+        // Nor does anything of them come later.
+        site.pass(MINUTE).await;
+        assert_eq!(node.commands.open_claims(), []);
+        assert_eq!(site.slots(SETPOINT).await, []);
+        assert_eq!(site.sent(), (0, 0));
+
+        let answer = write_while_it_says(plain).await;
+        assert_eq!(answer.outcome, Outcome::Applied, "{plain} at {name}");
+        let held = vec![(8, PropertyValue::Real(21.0))];
+        assert_eq!(site.slots(SETPOINT).await, held);
+        assert_eq!(site.sent(), (1, 0));
+    }
 }
 
 #[tokio::test(start_paused = true)]
