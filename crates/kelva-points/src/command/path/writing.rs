@@ -181,6 +181,10 @@ impl CommandPath {
         if self.is_unsettled(request) {
             self.decide_releases().await;
             self.visit(point).await;
+            // The earlier claim may be over now, and then the slots are where the point is, which can be another place.
+            // The path has to hear of that before the order goes out. Heard after it, it shuts the time in which a
+            // read tells what the device has made of the value, and the value would stay there without a claim.
+            self.notice_losses(self.clock.now()).await;
         }
         // To take its place here would leave its value there, with nobody to release it. It may be one that the
         // node cannot end: the device has another name in the settings now.

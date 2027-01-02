@@ -149,7 +149,8 @@ async fn a_device_that_the_driver_has_only_later_is_read_once_and_each_loss_from
 }
 
 /// The value of the earlier claim is on the first device, and its release is done by the write itself, which goes to the
-/// second. That one was lost since the point was there before, and its slot is read because the point comes back.
+/// second. That one was lost since the point was there before. The write reads its slot, so without another loss nothing
+/// else has to.
 #[tokio::test(start_paused = true)]
 async fn a_claim_hears_of_the_losses_of_its_device_from_its_write_on_also_when_its_point_has_moved()
 {
@@ -183,7 +184,8 @@ async fn a_claim_hears_of_the_losses_of_its_device_from_its_write_on_also_when_i
         let outcome = building.write(&commands, second).await;
         assert_eq!(outcome, Outcome::Applied);
         building.pass(A_WHILE).await;
-        let second = [place(1, 2).to_string()];
+        let second = is_lost.then(|| place(1, 2).to_string());
+        let second: Vec<_> = second.into_iter().collect();
         assert_eq!(building.devices.looked_at(), second, "{is_lost}");
         assert_eq!(states(&commands), [APPLIED]);
     }

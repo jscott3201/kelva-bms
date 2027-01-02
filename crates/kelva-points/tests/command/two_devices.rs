@@ -74,6 +74,8 @@ pub struct State {
     pub are_swapped: bool,
     /// Whether a release gets no answer.
     pub keeps_all: bool,
+    /// Whether a device adds a half to each number that it is given, and the read right after the write gets lost.
+    pub rounds_unseen: bool,
     /// What happens at the next calls of these kinds, in this order.
     script: VecDeque<(Call, Event)>,
     /// The places that were looked at, in order, by the names of the beginning.
@@ -211,7 +213,23 @@ impl WriteHalf for Devices {
     fn apply(&self, order: WriteOrder) -> Pending<'static, Result<Report, NotSent>> {
         self.at(Call::Apply);
         let place = Self::in_slots(order.place);
-        self.slots.apply(WriteOrder { place, ..order })
+        let rounds_unseen = self.state().rounds_unseen;
+        let value = match order.value {
+            Value::Number(number) if rounds_unseen => Value::Number(number + 0.5),
+            value => value,
+        };
+        let report = self.slots.apply(WriteOrder {
+            place,
+            value,
+            ..order
+        });
+        Box::pin(async move {
+            let mut report = report.await?;
+            if rounds_unseen {
+                report.after = Err(CallError::NoAnswer);
+            }
+            Ok(report)
+        })
     }
 
     fn release(&self, order: ReleaseOrder) -> Pending<'static, Result<Report, NotSent>> {

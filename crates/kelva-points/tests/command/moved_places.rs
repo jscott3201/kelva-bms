@@ -4,7 +4,9 @@
 //! The BACnet driver has one device, so only another object can happen on it.
 
 use kelva_base::id::ClaimId;
-use kelva_points::command::{AskedEnd, ClaimState, EndCause, NodeCommands, Outcome, Slot};
+use kelva_points::command::{
+    AskedEnd, ClaimState, EndCause, NodeCommands, Outcome, RequestKey, Slot, WriteRequest,
+};
 use kelva_points::sample::Value;
 
 use crate::slow_disk::request;
@@ -193,6 +195,41 @@ async fn a_claim_is_in_doubt_at_the_next_look_when_its_order_went_to_a_place_tha
         building.pass(A_WHILE).await;
         assert_eq!(building.devices.looked_at(), [place(1, on).to_string()]);
         assert_eq!(states(&commands), [APPLIED]);
+    }
+}
+
+/// The write itself ends the claim before it, at the first object, and then goes to where the point is. What a later read
+/// finds there tells what the device has made of 21, as it does when the point has not moved.
+#[tokio::test(start_paused = true)]
+async fn a_rounded_value_of_a_write_at_another_place_has_a_claim_that_ends_it_also_when_its_read_got_lost()
+ {
+    for at in [(1, 1), (4, 1), (1, 2)] {
+        let building = Building::new();
+        let (commands, _) = building.start(&[1]);
+        let first = request(1, AskedEnd::After(5 * SECOND));
+        let outcome = building.write(&commands, first).await;
+        assert_eq!(outcome, Outcome::Applied);
+        building.devices.state().keeps_all = true;
+        building.pass(7 * SECOND).await;
+        assert_ne!(states(&commands), [APPLIED]);
+
+        building.devices.state().keeps_all = false;
+        building.devices.state().moved.insert(1, at);
+        building.devices.state().rounds_unseen = true;
+        let second = WriteRequest {
+            key: RequestKey::new("second").unwrap(),
+            ..request(1, AskedEnd::Default)
+        };
+        let answer = building.answer(commands.write(second)).await;
+        assert_eq!(answer.outcome, Outcome::Unknown, "{at:?}");
+        building.pass(A_WHILE).await;
+        assert_eq!(states(&commands), [APPLIED], "{at:?}");
+        assert!(left(&commands).is_empty(), "{at:?}");
+        let release = commands.release(end_of(answer.claim.unwrap().id));
+        building.answer(release).await.unwrap();
+        building.pass(A_WHILE).await;
+        let held = building.devices.slots.held.lock().unwrap().clone();
+        assert!(held.is_empty(), "{at:?}: {held:?}");
     }
 }
 
