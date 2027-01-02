@@ -28,6 +28,8 @@ mod read_back_withheld;
 mod reader;
 mod receive_end;
 mod receiving;
+mod recorded;
+mod recorded_endings;
 mod releasing;
 mod replaced;
 mod segments;

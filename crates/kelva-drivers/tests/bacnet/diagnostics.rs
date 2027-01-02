@@ -42,14 +42,15 @@ async fn every_record_names_its_cause_and_each_cause_has_its_own_account() {
     ];
     assert_eq!(causes, expected);
     let numbers: Vec<_> = records.iter().map(|record| record.id.get()).collect();
-    assert_eq!(numbers, [1, 2, 3, 4]);
+    // The record of its one request stands before each.
+    assert_eq!(numbers, [2, 4, 6, 8]);
     for record in &records {
         assert_eq!(record.device, Some(device_id()));
         assert!(matches!(record.covers, Covers::Call { requests: 1, .. }));
-        // Nothing is known of a single request, and nothing is made up.
+        // A call has nothing of a single request, and nothing is made up.
         assert_eq!(record.wire, Wire::default());
     }
-    assert_eq!(records[1].operation, Operation::ReadNow);
+    assert_eq!(records[1].operation, Some(Operation::ReadNow));
 
     let usage = bench.read.health().usage;
     let exchanges = |spent: Spent| (spent.exchanges, spent.requests);
@@ -111,10 +112,10 @@ async fn the_exchange_log_holds_its_limit_and_tells_what_was_missed() {
     bench.settle().await;
     bench.pass(99 * POLL).await;
     let page = bench.diagnose.exchanges(None, usize::MAX);
-    assert_eq!((page.records.len(), page.missed), (10, 90));
+    assert_eq!((page.records.len(), page.missed), (10, 190));
     assert!(page.records.iter().all(|record| record.texts.is_empty()));
     let last = page.records[9].id;
-    assert_eq!(last.get(), 100);
+    assert_eq!(last.get(), 200);
     let page = bench.diagnose.exchanges(Some(last), usize::MAX);
     assert_eq!((page.records.len(), page.missed), (0, 0));
     let some = bench.diagnose.exchanges(None, 4).records;

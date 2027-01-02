@@ -1,6 +1,7 @@
 //! A driver and a simulated device on one in-memory link, and time that moves for both clocks.
 
 use std::future::pending;
+use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -23,14 +24,15 @@ use kelva_base::supervision::{Heartbeat, Pulse};
 use kelva_bench_device::{DeviceOptions, InMemoryLink, NodePort, Point, SimulatedDevice};
 use kelva_drivers::bacnet::{DeviceSettings, Limits, NetworkSettings, start_on};
 use kelva_drivers::contract::{
-    Cause, DeviceHealth, DiagnoseHalf, Down, Driver, DriverTask, Exchange, PointAddress,
-    PointSource, Principal, ReadHalf, Sample, StationAddress, Update, Updates, Value, WriteHalf,
+    Asker, Cause, Covers, DeviceHealth, DiagnoseHalf, Down, Driver, DriverTask, Exchange,
+    PointAddress, PointSource, Principal, ReadHalf, Sample, StationAddress, Update, Updates, Value,
+    WriteHalf,
 };
 use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
 
 /// Both clocks move in steps of this length, so they are never further apart.
-const STEP: Duration = Duration::from_millis(50);
+pub const STEP: Duration = Duration::from_millis(50);
 
 /// The poll interval of every network here, unless a test sets another.
 pub const POLL: Duration = Duration::from_secs(5);
@@ -198,6 +200,8 @@ pub struct Bench {
     pub stuck: Arc<AtomicBool>,
     /// While it is set, a request that writes is lost on the way to the device.
     pub loses_writes: Arc<AtomicBool>,
+    /// While it is set, the link takes no request that writes, and every other one.
+    pub refuses_writes: Arc<AtomicBool>,
     /// While it is set, the device keeps whole numbers only: every number that is written to it is rounded.
     pub rounds_writes: Arc<AtomicBool>,
 }
@@ -218,11 +222,13 @@ impl Bench {
         let closing = Arc::default();
         let stuck = Arc::new(AtomicBool::new(false));
         let loses_writes = Arc::new(AtomicBool::new(false));
+        let refuses_writes = Arc::new(AtomicBool::new(false));
         let rounds_writes = Arc::new(AtomicBool::new(false));
         let (port, trap, end) = (link.clone(), Arc::clone(&defect), Arc::clone(&closed));
         let (opens, is_stuck) = (Arc::clone(&opening), Arc::clone(&stuck));
         let closes = Arc::clone(&closing);
         let loses = Arc::clone(&loses_writes);
+        let refuses = Arc::clone(&refuses_writes);
         let rounds = Arc::clone(&rounds_writes);
         let Driver {
             read,
@@ -238,6 +244,7 @@ impl Bench {
                 closing: Arc::clone(&closes),
                 stuck: Arc::clone(&is_stuck),
                 loses_writes: Arc::clone(&loses),
+                refuses_writes: Arc::clone(&refuses),
                 rounds_writes: Arc::clone(&rounds),
             })
         })
@@ -256,6 +263,7 @@ impl Bench {
             closing,
             stuck,
             loses_writes,
+            refuses_writes,
             rounds_writes,
         }
     }
@@ -310,9 +318,19 @@ impl Bench {
         self.read.health().devices.remove(0)
     }
 
-    /// Every exchange that the log holds, the oldest first.
+    /// The record of every call that the log holds, the oldest first.
     pub fn exchanges(&self) -> Vec<Arc<Exchange>> {
-        self.diagnose.exchanges(None, usize::MAX).records
+        calls_in(&*self.diagnose)
+    }
+
+    /// The record of every request that the log holds, the oldest first, with who made it.
+    pub fn requests(&self) -> Vec<(Asker, Arc<Exchange>)> {
+        let records = self.diagnose.exchanges(None, usize::MAX).records;
+        let of_a_request = |one: Arc<Exchange>| match one.covers {
+            Covers::Request { by } => Some((by, one)),
+            Covers::Call { .. } => None,
+        };
+        records.into_iter().filter_map(of_a_request).collect()
     }
 
     /// Whether this moment is no more than a step and a half before now.
@@ -324,6 +342,13 @@ impl Bench {
             .unwrap();
         age <= 2 * STEP
     }
+}
+
+/// The record of every call that the log holds, the oldest first.
+pub fn calls_in(log: &dyn DiagnoseHalf) -> Vec<Arc<Exchange>> {
+    let is_call = |one: &Arc<Exchange>| matches!(one.covers, Covers::Call { .. });
+    let records = log.exchanges(None, usize::MAX).records;
+    records.into_iter().filter(is_call).collect()
 }
 
 /// Every update that waits in the stream now.
@@ -390,6 +415,7 @@ pub struct Trapped {
     closing: Arc<Closing>,
     stuck: Arc<AtomicBool>,
     loses_writes: Arc<AtomicBool>,
+    refuses_writes: Arc<AtomicBool>,
     rounds_writes: Arc<AtomicBool>,
 }
 
@@ -430,10 +456,12 @@ impl TransportPort for Trapped {
 
     async fn send_unicast(&self, npdu: &[u8], mac: &[u8]) -> Result<(), Error> {
         self.check();
-        let is_lost = self.loses_writes.load(Ordering::Relaxed)
-            && confirmed(Bytes::copy_from_slice(npdu))
-                .is_some_and(|(service, _)| service == ConfirmedServiceChoice::WRITE_PROPERTY);
-        if is_lost {
+        let writes = confirmed(Bytes::copy_from_slice(npdu))
+            .is_some_and(|(service, _)| service == ConfirmedServiceChoice::WRITE_PROPERTY);
+        if writes && self.refuses_writes.load(Ordering::Relaxed) {
+            return Err(Error::Transport(io::Error::other("not now")));
+        }
+        if writes && self.loses_writes.load(Ordering::Relaxed) {
             return Ok(());
         }
         let rounded = self.rounds_writes.load(Ordering::Relaxed);
