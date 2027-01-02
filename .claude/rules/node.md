@@ -96,17 +96,14 @@ move in here with the code of that release.
 
 ## What is told of networks and devices
 
-- `node.network.health_changed` and `node.device.health_changed` tell the worst state of the last ten minutes, by the rule
-  `kelva_base::told_state`: one entry when a trouble begins and one when it is over, however often it comes and goes
-  (`docs/design/troubleshooting-toolbox.md`, "Health events on the timeline"; AIO-1316). A trouble is told once, where it
-  is: a device whose network is down is not known.
-- What is told and is not online or up is a row of `node_told_health`, written in one change with its entry, on the condition that
-  the row is as it was left. Nothing is told before the rows were read. After a try without an answer the row is read before anything
-  of that subject is tried; a row that somebody changed by hand makes everything begin anew from the rows.
-- A row that cannot be read is taken away in a change of its own, right after a reading that succeeded, before anything is told of
-  its subject. A table that cannot be read loses no row, and nothing is told. Each look reads once at most.
-- A late entry has the stamp, the network and the evidence of the look that told it.
-- Nothing runs this yet: the service comes with the next piece of AIO-1316.
+- `node.network.health_changed` and `node.device.health_changed` tell the worst state of the last ten minutes, by
+  `kelva_base::told_state` (`troubleshooting-toolbox.md`, AIO-1316; nothing runs it yet). A trouble is told once, where it is: a
+  device whose network is down is not known.
+- What is told and is not online or up is a row of `node_told_health`, written in one change with its entry, and only when the row
+  is as it was left. Nothing is told before the rows were read. After a try without an answer the row is read first; one that
+  somebody changed by hand makes everything begin anew from the rows.
+- An unreadable row is taken away by itself, right after a reading, before anything is told of its subject. An unreadable table
+  loses no row, and nothing is told.
 
 ## Later releases, in their notes
 
