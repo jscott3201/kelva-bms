@@ -1,11 +1,10 @@
 //! A recorder whose change holds the store for too long: by its own doing, and by that of the disk.
 
-use std::hint::spin_loop;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use kelva_base::store::faults::At;
+use kelva_base::store::faults::{At, stand_in_computed};
 
 use super::replaced::Site;
 use super::*;
@@ -36,29 +35,29 @@ fn is_quick(store: &Store) {
     store.put_in(At::TheWork, || ());
 }
 
+/// The guard is told that the thread computed all the time. One that really does so gets less than half of the time on a busy
+/// machine, which is rightly the disk's doing. That the guard reads what a thread computes, `kelva-base` tests.
 #[test]
 fn a_recorder_that_computes_for_too_long_ends_after_the_first_time_and_the_next_one_stores_the_event()
  {
     let mut site = Site::new(ROOM);
     site.finds(1);
-    site.store.put_in(At::TheWork, || {
-        let began = Instant::now();
-        while began.elapsed() < LIMIT * 2 {
-            spin_loop();
-        }
+    let tries = Arc::new(AtomicU64::new(0));
+    let count = Arc::clone(&tries);
+    site.store.put_in(At::TheWork, move || {
+        count.fetch_add(1, Ordering::Relaxed);
+        thread::sleep(LIMIT * 2);
+        // More than any change can have had the store.
+        stand_in_computed(Duration::from_secs(3600));
     });
-    // On a busy machine its thread may get less than half of the time. Then this is rightly the disk's doing, and it goes on.
-    let ended = (0..100).find_map(|_| {
-        let (worker, tells) = next(&site);
-        let recording = recording_of(worker, tells);
-        wait_until(|| recording.has_ended() || recording.trips.of_the_disk() > 0);
-        if recording.has_ended() {
-            return Some(recording.own_trips());
-        }
-        let _ = recording.stop().unwrap();
-        None
-    });
-    assert_eq!(ended, Some(1));
+    let (worker, tells) = next(&site);
+    let recording = recording_of(worker, tells);
+    wait_until(|| recording.has_ended());
+    assert_eq!(
+        (recording.own_trips(), recording.trips.of_the_disk()),
+        (1, 0)
+    );
+    assert_eq!(tries.load(Ordering::Relaxed), 1);
     let status = site.backlog.monitor().status();
     let held = StoreError::HeldTooLong(LIMIT);
     assert_eq!(status.last_error.unwrap().error, held);
