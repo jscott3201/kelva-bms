@@ -2,6 +2,8 @@
 
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -51,11 +53,32 @@ impl ExchangeId {
     }
 }
 
+/// The number of one call of the driver. Numbers rise by one from 1 in the order in which the calls begin, for as
+/// long as the driver runs. They have nothing to do with the numbers of the records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CallId(u64);
+
+impl CallId {
+    pub(crate) const fn new(number: u64) -> Self {
+        Self(number)
+    }
+
+    /// The number itself.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// One record of the exchange log: what was asked, for whom, and what came of it.
 ///
 /// **Look at [`covers`](Self::covers) first.** A record stands for one request with its answer, or
 /// for one call of the driver that may have made several. A record of a call must not be read as one
-/// request: its duration is no round trip, and its outcome is that of all its requests together.
+/// request: its duration is no round trip, and its outcome is what the driver makes of all its requests
+/// together. The outcome of a request is what the protocol stack says, and never the driver's judgement.
+///
+/// The records of a call's requests stand before the record of the call. Otherwise the log has the order in
+/// which the records came, which is not quite that of time: whoever needs that sorts by [`ended`](Self::ended).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Exchange {
     /// Its number in the log.
@@ -66,9 +89,13 @@ pub struct Exchange {
     pub device: Option<DeviceId>,
     /// Why it was asked.
     pub cause: Cause,
-    /// What was asked.
-    pub operation: Operation,
+    /// What it was for. A request has the operation of its call. One that no call made has none, and its
+    /// [`Origin`] says what it was for.
+    pub operation: Option<Operation>,
     /// When it began, before any wait for the request limits.
+    ///
+    /// The waits of several requests that one call has under way at once could not be told apart: the first that
+    /// ends would begin too early, though never before its call, and the others too late. No call does that today.
     pub began: Moment,
     /// When it ended: the answer arrived, or nobody waited for one any more.
     pub ended: Moment,
@@ -85,18 +112,52 @@ pub struct Exchange {
 /// What one [`Exchange`] stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Covers {
-    /// One request and its answer. No driver gives this yet.
-    Request,
+    /// One request and its answer, also when the answer came in several parts.
+    Request {
+        /// Who made it.
+        by: Asker,
+    },
     /// One call of the driver, with every request it made.
     Call {
-        /// How many requests were sent. 0 when the call failed before it sent any.
+        /// The number of the call, which the records of its requests have too.
+        call: CallId,
+        /// How many requests were sent. 0 when the call failed before it sent any. The log can hold another
+        /// number of records for them: the oldest go first, one that found no room was
+        /// [dropped](super::NetworkHealth::unrecorded). The question for the number of the node's own network
+        /// and a question to a whole network that the link refused have a record and do not count here. One that
+        /// was given up while the link still sent it counts and has none.
         requests: u32,
         /// How long they waited for the request limits, all together.
         waited: Duration,
     },
 }
 
-/// What a request was for.
+/// Who made one request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Asker {
+    /// This call of the driver.
+    Call(CallId),
+    /// The protocol stack, in its own time and for no call. Its [cause](Exchange::cause) is always
+    /// [`Cause::Collection`].
+    Stack(Origin),
+}
+
+/// What the protocol stack made a request of its own for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Origin {
+    /// To begin to collect points that it was told to watch: their first read, or a subscription.
+    Asked,
+    /// To renew a subscription.
+    Renewal,
+    /// To read points that the device sends nothing of by itself.
+    Poll,
+    /// To hold what the device sent by itself against a read.
+    Check,
+    /// For something that this version of the node does not know.
+    Other,
+}
+
+/// What a call was for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Operation {
     /// Looking for devices.
@@ -118,6 +179,11 @@ pub enum Operation {
 }
 
 /// What came of a request, or of all the requests of a call.
+///
+/// [`Sent`](Self::Sent), [`NotSent`](Self::NotSent) and [`Other`](Self::Other) are said of a request only.
+/// [`AnsweredInPart`](Self::AnsweredInPart), [`WrongDevice`](Self::WrongDevice) and [`Withheld`](Self::Withheld)
+/// are what the driver makes of a call, and no request has them. So a request can be answered, and its call
+/// unreadable, because only the driver looks at what the answer holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Outcome {
     /// The device answered, with everything asked.
@@ -129,21 +195,30 @@ pub enum Outcome {
     },
     /// The device turned the whole request down.
     Refused(ProtocolError),
-    /// An answer came that cannot be read, or that does not say which device gave it.
+    /// Of a call: an answer came that cannot be read, or that does not say which device gave it. Of a request:
+    /// the answer had the wrong form, or its parts could not be put together and the node broke it off.
     Unreadable,
     /// Another device answered than the one that was meant.
     WrongDevice,
-    /// No answer came in time, or not all of it.
+    /// No answer came in time that the node could read, or not all of it.
     NoAnswer,
-    /// A router on the way refused it, or the node knows no way to the device.
+    /// A router refused it, or there is no route.
     NoRoute,
-    /// The node's own link failed.
+    /// The node's own link failed or was closed. The request may have gone out.
     LinkFailed,
+    /// It went out, and no answer is waited for.
+    Sent,
+    /// It never left the node. Of a write that is certain. A read that the link refused is called so too, and
+    /// nobody knows whether the link had sent it all the same.
+    NotSent,
     /// The driver sent nothing of what was to change the device: what it read before spoke against it, or
     /// something that happened meanwhile.
     Withheld,
-    /// Nobody waited for the end: the caller left or had no more time, or the driver failed.
+    /// Nobody waited for the end: the caller left or had no more time, or the driver failed. The request may
+    /// have gone out.
     Abandoned,
+    /// It ended in a way that has no word here. The request may have gone out.
+    Other,
 }
 
 /// What went over the wire for one request.
@@ -152,20 +227,32 @@ pub enum Outcome {
 /// because a call has no one transaction, size or round trip.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wire {
-    /// The protocol's number for the service or function.
-    pub service: Option<u32>,
+    /// The service or function that was asked for.
+    pub service: Option<Service>,
     /// The protocol's transaction number, such as a BACnet invoke id.
     pub transaction: Option<u32>,
-    /// The size of the request in octets.
+    /// The size of the request in octets. BACnet counts the data of the service only, without any header.
     pub request_octets: Option<u32>,
-    /// The size of the answer in octets.
+    /// The size of the answer in octets, counted in the same way. `None` when there was none, and
+    /// when the device refused: that is an answer too, and its size is not known.
     pub answer_octets: Option<u32>,
-    /// From the moment the request was sent to the arrival of its answer.
+    /// From the moment the request was ready to go to its end: the arrival of its answer, or when nobody waited any more.
     pub round_trip: Option<Duration>,
     /// The error that the device answered with.
     pub error: Option<ProtocolError>,
     /// The number of the request's frame in the capture that ran.
     pub frame: Option<u64>,
+}
+
+/// A service by the number that its protocol gives it. The kinds share numbers, so one says nothing without its kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Service {
+    /// A request that wants an answer.
+    Confirmed(u32),
+    /// A request that wants none.
+    Unconfirmed(u32),
+    /// A message of the network layer, which is no service of a device.
+    Network(u32),
 }
 
 /// Octets from one point's answer, as the device sent them. They are not safe to show as text.
@@ -193,24 +280,34 @@ pub(crate) struct Ended {
     pub(crate) covers: Covers,
     pub(crate) device: Option<DeviceId>,
     pub(crate) cause: Cause,
-    pub(crate) operation: Operation,
+    pub(crate) operation: Option<Operation>,
     pub(crate) began: Moment,
     pub(crate) ended: Moment,
     pub(crate) outcome: Outcome,
+    pub(crate) wire: Wire,
     pub(crate) texts: Vec<RawText>,
 }
 
 /// The last exchanges of one network, in memory. It holds no more records and no more octets of text
 /// than its limits.
-#[derive(Debug)]
+///
+/// A request must not wait for the log, so its record goes into a [queue](Self::queue) before it. Whoever looks
+/// into the log, or [records](Self::record) the end of a call, writes down first what waits there. Both happen under
+/// the one lock of the log. So nobody has the last requests of a call in his hand while the call writes its own record.
 pub(crate) struct ExchangeLog {
     ring: Mutex<Ring>,
     longest: NonZeroUsize,
     text_octets: usize,
+    queue: SyncSender<Ended>,
+    /// How many records the queue can hold.
+    places: NonZeroUsize,
+    /// How many found no place there.
+    dropped: AtomicU64,
 }
 
-#[derive(Debug, Default)]
 struct Ring {
+    /// The other end of the queue.
+    waiting: Receiver<Ended>,
     records: VecDeque<Arc<Exchange>>,
     /// The number given last.
     last: u64,
@@ -223,17 +320,64 @@ struct Ring {
 }
 
 impl ExchangeLog {
-    pub(crate) fn new(longest: NonZeroUsize, text_octets: usize) -> Self {
+    /// A log for the `longest` last records, with a queue before it that has so many `places`.
+    pub(crate) fn new(longest: NonZeroUsize, text_octets: usize, places: NonZeroUsize) -> Self {
+        let (queue, waiting) = sync_channel(places.get());
         Self {
-            ring: Mutex::default(),
+            ring: Mutex::new(Ring {
+                waiting,
+                records: VecDeque::new(),
+                last: 0,
+                text_octets: 0,
+                texts: 0,
+                with_texts: VecDeque::new(),
+            }),
             longest,
             text_octets,
+            queue,
+            places,
+            dropped: AtomicU64::new(0),
         }
     }
 
-    /// Records an exchange that ended, and lets go of what no longer fits.
-    pub(crate) fn record(&self, ended: Ended) -> ExchangeId {
+    /// Puts the record of a request into the queue, or drops it and counts it when there is no place. This takes
+    /// no lock and never waits for a place.
+    pub(crate) fn queue(&self, ended: Ended) {
+        if self.queue.try_send(ended).is_err() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// How many records found no place in the queue.
+    pub(crate) fn dropped(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
+    }
+
+    /// Writes down what waits in the queue.
+    pub(crate) fn take_in(&self) {
+        drop(self.up_to_date());
+    }
+
+    /// The log with everything in it that had ended when this was called.
+    fn up_to_date(&self) -> MutexGuard<'_, Ring> {
         let mut ring = self.ring();
+        // No more than that were there, however fast others come.
+        for _ in 0..self.places.get() {
+            let Ok(ended) = ring.waiting.try_recv() else {
+                break;
+            };
+            self.write(&mut ring, ended);
+        }
+        ring
+    }
+
+    /// Records a call that ended, after every request that ended before it.
+    pub(crate) fn record(&self, ended: Ended) -> ExchangeId {
+        self.write(&mut self.up_to_date(), ended)
+    }
+
+    /// Writes one record down, and lets go of what no longer fits.
+    fn write(&self, ring: &mut Ring, ended: Ended) -> ExchangeId {
         ring.last += 1;
         let id = ExchangeId(ring.last);
         if ring.records.len() >= self.longest.get()
@@ -254,7 +398,7 @@ impl ExchangeLog {
             began: ended.began,
             ended: ended.ended,
             outcome: ended.outcome,
-            wire: Wire::default(),
+            wire: ended.wire,
             texts: ended.texts,
         };
         if !record.texts.is_empty() {
@@ -269,7 +413,7 @@ impl ExchangeLog {
 
     /// Up to `at_most` records that follow `after`, or the oldest ones when it is `None`.
     pub(crate) fn page(&self, after: Option<ExchangeId>, at_most: usize) -> ExchangePage {
-        let ring = self.ring();
+        let ring = self.up_to_date();
         let wanted = after.map_or(0, ExchangeId::get).saturating_add(1);
         let oldest = ring.records.front().map_or(wanted, |record| record.id.0);
         let from = usize::try_from(wanted.saturating_sub(oldest)).unwrap_or(usize::MAX);
@@ -293,7 +437,9 @@ impl ExchangeLog {
         let places = size_of_val(&ring.last) * ring.with_texts.capacity()
             + size_of::<Arc<Exchange>>() * ring.records.capacity();
         let texts = size_of::<RawText>() * ring.texts + ring.text_octets;
-        places + RECORD * ring.records.len() + texts
+        // The queue has its room from the start, and a mark beside each place.
+        let queue = size_of::<(usize, Ended)>() * self.places.get();
+        queue + places + RECORD * ring.records.len() + texts
     }
 
     fn ring(&self) -> MutexGuard<'_, Ring> {
@@ -336,7 +482,13 @@ mod tests {
     use super::*;
 
     fn log(longest: usize, text_octets: usize) -> ExchangeLog {
-        ExchangeLog::new(NonZeroUsize::new(longest).unwrap(), text_octets)
+        log_behind(4, longest, text_octets)
+    }
+
+    /// A log with a queue of so many places before it.
+    fn log_behind(places: usize, longest: usize, text_octets: usize) -> ExchangeLog {
+        let [places, longest] = [places, longest].map(|one| NonZeroUsize::new(one).unwrap());
+        ExchangeLog::new(longest, text_octets, places)
     }
 
     fn ended(text: usize) -> Ended {
@@ -349,15 +501,17 @@ mod tests {
         });
         Ended {
             covers: Covers::Call {
+                call: CallId(1),
                 requests: 1,
                 waited: Duration::ZERO,
             },
             device: None,
             cause: Cause::Collection,
-            operation: Operation::Poll,
+            operation: Some(Operation::Poll),
             began: now,
             ended: now,
             outcome: Outcome::Answered,
+            wire: Wire::default(),
             texts: texts.into_iter().collect(),
         }
     }
@@ -414,13 +568,18 @@ mod tests {
     #[test]
     fn the_log_takes_what_its_records_and_their_texts_take_and_no_more_once_it_is_full() {
         let log = log(100, 1_000);
-        assert_eq!(log.memory(), 0);
+        let queue = log.memory();
+        assert!((4 * size_of::<Ended>()..5 * size_of::<Ended>()).contains(&queue));
         for _ in 0..100 {
             log.record(ended(0));
         }
         let full = log.memory();
+        let full_ring = full - queue;
         let records = 100 * size_of::<Exchange>();
-        assert!((records..records * 3 / 2).contains(&full), "{full}");
+        assert!(
+            (records..records * 3 / 2).contains(&full_ring),
+            "{full_ring}"
+        );
         log.record(ended(0));
         assert_eq!(log.memory(), full);
         let text = |octets| {
@@ -442,6 +601,79 @@ mod tests {
         log.record(several);
         let texts = 3 * (size_of::<RawText>() + 10);
         assert_eq!(log.memory(), full + places + texts);
+    }
+
+    fn request(answer_octets: u32) -> Ended {
+        Ended {
+            covers: Covers::Request {
+                by: Asker::Call(CallId(1)),
+            },
+            wire: Wire {
+                answer_octets: Some(answer_octets),
+                ..Wire::default()
+            },
+            ..ended(0)
+        }
+    }
+
+    /// What is known of the wire in each record, which only a request has here.
+    fn octets(page: &ExchangePage) -> Vec<Option<u32>> {
+        let records = page.records.iter();
+        records.map(|record| record.wire.answer_octets).collect()
+    }
+
+    #[test]
+    fn what_waits_in_the_queue_stands_before_the_call_that_ends_and_in_every_page() {
+        let log = log(10, 0);
+        log.queue(request(1));
+        log.queue(request(2));
+        assert_eq!(log.record(ended(0)), ExchangeId(3));
+        log.queue(request(3));
+        let page = log.page(None, 10);
+        assert_eq!(octets(&page), [Some(1), Some(2), None, Some(3)]);
+        assert_eq!((ids(&page), log.dropped()), (vec![1, 2, 3, 4], 0));
+    }
+
+    #[test]
+    fn a_full_queue_drops_what_comes_and_counts_it_and_takes_more_once_it_is_empty() {
+        let log = log_behind(2, 10, 0);
+        for number in 1..=5 {
+            log.queue(request(number));
+        }
+        assert_eq!(log.dropped(), 3);
+        // A call never goes through the queue.
+        log.record(ended(0));
+        assert_eq!(octets(&log.page(None, 10)), [Some(1), Some(2), None]);
+        log.queue(request(6));
+        log.take_in();
+        assert_eq!(log.dropped(), 3);
+        let page = log.page(None, 10);
+        assert_eq!(octets(&page), [Some(1), Some(2), None, Some(6)]);
+    }
+
+    /// Somebody else empties the queue again and again meanwhile, as the task of the network does.
+    #[test]
+    fn the_requests_of_a_call_stand_before_it_whoever_empties_the_queue_at_that_moment() {
+        const CALLS: u32 = 20_000;
+        let log = log_behind(8, 3 * CALLS as usize, 0);
+        let is_over = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                while !is_over.load(Ordering::Relaxed) {
+                    log.take_in();
+                }
+            });
+            for call in 0..CALLS {
+                log.queue(request(2 * call));
+                log.queue(request(2 * call + 1));
+                log.record(ended(0));
+            }
+            is_over.store(true, Ordering::Relaxed);
+        });
+        assert_eq!(log.dropped(), 0);
+        let found = octets(&log.page(None, usize::MAX));
+        let expected = |call| [Some(2 * call), Some(2 * call + 1), None];
+        assert_eq!(found, (0..CALLS).flat_map(expected).collect::<Vec<_>>());
     }
 
     #[test]

@@ -106,7 +106,7 @@ async fn an_order_that_nobody_ever_polls_is_carried_out_and_holds_up_nobody() {
     assert_eq!(slots(&device).await.0, PropertyValue::Null);
     let polls = || {
         let records = bench.exchanges().into_iter();
-        let polls = records.filter(|one| one.operation == Operation::Poll);
+        let polls = records.filter(|one| one.operation == Some(Operation::Poll));
         polls.count()
     };
     let before = polls();
@@ -183,7 +183,7 @@ async fn nothing_else_is_asked_of_the_device_between_the_two_reads_of_a_slot() {
     let count = |operation| {
         records
             .iter()
-            .filter(|one| one.operation == operation)
+            .filter(|one| one.operation == Some(operation))
             .count()
     };
     assert!(count(Operation::ReadNow) > 10 && count(Operation::Inventory) > 10);

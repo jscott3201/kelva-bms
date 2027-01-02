@@ -130,7 +130,7 @@ async fn a_lost_device_is_asked_at_a_distance_that_doubles_up_to_its_limit() {
     let probes: Vec<_> = bench
         .exchanges()
         .into_iter()
-        .filter(|record| record.operation == Operation::Probe)
+        .filter(|record| record.operation == Some(Operation::Probe))
         .collect();
     let waits: Vec<_> = probes
         .windows(2)

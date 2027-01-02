@@ -252,10 +252,7 @@ where
             Err(error) => return own_text(&error),
         };
         let limits = Arc::clone(&network.limits);
-        let opens = timeout(
-            OPENING,
-            Connection::open(transport, &board.settings, limits),
-        );
+        let opens = timeout(OPENING, Connection::open(transport, board, limits));
         let connection = match board.heartbeat.while_asking(OPENING, opens).await {
             Ok(Ok(connection)) => Arc::new(connection),
             Ok(Err(error)) => return own_text(&error),
@@ -630,7 +627,7 @@ mod tests {
         let board = board(&SimulatedClock::starting_at(UNIX_EPOCH));
         let link = InMemoryLink::new();
         let limits = Arc::new(RequestLimits::new(1));
-        let connection = Connection::open(link.node_port(), &board.settings, limits);
+        let connection = Connection::open(link.node_port(), &board, limits);
         let connection = connection.await.unwrap();
         link.end_receiving();
         let end = connection.client.receive_ended().await;

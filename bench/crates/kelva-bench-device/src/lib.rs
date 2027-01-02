@@ -46,7 +46,7 @@ mod link;
 mod point;
 pub mod scenario;
 
-pub use answers::Instead;
+pub use answers::{Flaw, Instead};
 pub use device::{DeviceError, DeviceOptions, SimulatedDevice};
 pub use line::{InMemoryLink, NodePort};
 pub use point::{ACTIVE, INACTIVE, Point};
