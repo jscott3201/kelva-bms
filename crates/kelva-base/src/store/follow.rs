@@ -28,17 +28,19 @@
 //!
 //! Rows are found by the index over their ids, and one flipped bit in the file can make an entry of it say another id than its
 //! row. Such a row is [refused](NotFollowed::WrongId), and so is one without a text as its id. A row that the index has lost
-//! altogether is not seen here.
+//! altogether is not seen here. When it is wanted, it is added a second time: the change is stored, and the table has two rows
+//! with one id. Damage in the head of a page of the table can go unseen here too, and only SQLite's own check of the file finds
+//! it.
 //!
 //! One flipped bit is also enough to make a text a blob. SQLite checks the types of the whole row whenever it writes to
 //! one, also in the columns that the statement does not name. A wanted row is put right all the same, because its statement
 //! writes each of the [columns](Table::columns), and one that is to be [deleted](Gone::Deleted) is deleted. But one that is to
 //! be [retired](Gone::Retired) is [refused](NotFollowed::NotRetired): nothing here mends or deletes such a row by itself.
 //!
-//! Two kinds of that damage cannot be put right here at all. In a column that is not named here, a wanted row keeps it: it is
-//! refused with an error of the store when the head changes the row, and otherwise nothing differs and the damage stays unseen.
-//! And in a column with an index, SQLite does not find the entry of the row in the index, and refuses to put the row right or to
-//! delete it, as a damaged table.
+//! Two kinds of damage cannot be put right here at all. A text made a blob in a column that is not named here stays in a wanted
+//! row: the row is refused with an error of the store when the head changes it, and otherwise nothing differs and the damage
+//! stays unseen. And in a column with an index, a flipped bit keeps SQLite from finding the entry of the row in the index. So
+//! it refuses to put the row right or to delete it, as a damaged table, and retires it unless a text was made a blob.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -145,8 +147,9 @@ impl Table {
         // The first reading has no condition, so that it also finds a row with NULL as its id.
         let after = goes_on.then(|| format!("WHERE {id} > ? "));
         let after = after.unwrap_or_default();
-        // SQLite takes the id from the index, and looks up the row for this one.
-        let own = format!("(SELECT own.{id} FROM {name} AS own WHERE own.rowid = {name}.rowid)");
+        // SQLite takes the id from the index, and looks up the row for this one. No plain name begins as these two do.
+        let own =
+            format!("(SELECT _own.{id} FROM {name} AS _own WHERE _own._rowid_ = {name}._rowid_)");
         format!(
             "SELECT {id}, {own}, {only}, {retired}, {columns} FROM {name} {after}ORDER BY {id} LIMIT {STEP}"
         )
@@ -387,8 +390,8 @@ impl Difference<'_> {
     ///
     /// The rows are written in the order of [`What`], and those of one kind in the order of their ids. So a unique index over
     /// another column refuses two rows that swap a value, three that pass it around, and one that takes the value of a row that
-    /// is changed after it. In a table that [retires](Gone::Retired) it refuses the value of a retired row too. The same comes
-    /// again at every start. So this is not for a table with such an index, unless the caller rules these cases out.
+    /// is changed after it. In a table that [retires](Gone::Retired) it also refuses the value of a row that stays retired. The
+    /// same comes again at every start. So this is not for a table with such an index, unless the caller rules these cases out.
     ///
     /// # Errors
     ///
@@ -501,8 +504,8 @@ pub enum NotFollowed {
     /// is damaged, or somebody has altered it.
     WrongId(&'static str),
     /// A row that is not wanted any more keeps a value of a type that its column does not take, and SQLite does not write to
-    /// it. One flipped bit in the file is enough for that. Nothing of the change may be stored, and the row stays as it is.
-    /// This does not say whether the row could be put right if it were wanted.
+    /// it. One flipped bit in the file is enough to make a text a blob. Nothing of the change may be stored, and the row stays
+    /// as it is. This does not say whether the row could be put right if it were wanted.
     NotRetired {
         /// The name of the table.
         table: &'static str,

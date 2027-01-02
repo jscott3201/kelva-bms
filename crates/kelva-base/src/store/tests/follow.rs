@@ -423,13 +423,17 @@ fn a_row_without_a_text_as_its_id_is_refused_and_everything_stays() {
     }
 }
 
-/// One bit of the file, in the id of the row itself or in the one that the index has for it.
+/// One bit of the file, in the id of the row itself or in the one that the index has for it. With 1,100 rows before it, the
+/// second reading meets it.
 #[test]
 fn a_row_with_another_id_than_its_index_is_refused_and_everything_stays() {
-    for table in BOTH {
+    for (table, before) in [(PUMPS, 1), (ZONES, 1), (PUMPS, 1_100), (ZONES, 1_100)] {
         let (folder, store, mut writer) = made();
-        let both = [row("a", "One", "on"), row("id_b", "Two", "on")];
-        follow(&mut writer, table, &both, 1).unwrap();
+        let others = (0..before).map(|it| row(&format!("a{it:04}"), "One", "on"));
+        let others: Vec<_> = others.collect();
+        let with = |name| [&others[..], &[row("id_b", name, "on")]].concat();
+        let (all, changed) = (with("Two"), with("New"));
+        follow(&mut writer, table, &all, 1).unwrap();
         drop((store, writer));
         let sound = fs::read(folder.file()).unwrap();
         let ids = sound.windows(4).enumerate();
@@ -438,9 +442,8 @@ fn a_row_with_another_id_than_its_index_is_refused_and_everything_stays() {
             .map(|(at, _)| at)
             .collect();
         assert_eq!(places.len(), 2);
-        let changed = [row("a", "One", "on"), row("id_b", "New", "on")];
         for at in places {
-            for rows in [&both[..], &changed, &both[..1]] {
+            for rows in [&all, &changed, &others] {
                 let mut bytes = sound.clone();
                 bytes[at + 3] ^= 1;
                 fs::write(folder.file(), bytes).unwrap();
@@ -454,6 +457,26 @@ fn a_row_with_another_id_than_its_index_is_refused_and_everything_stays() {
             }
         }
     }
+}
+
+/// The reading of a row's own id has a name for the table and one for the place of a row, and neither is one of these.
+#[test]
+fn a_table_called_own_with_a_column_called_rowid_is_followed() {
+    let own = Table {
+        shape: Shape {
+            name: "own",
+            table: "CREATE TABLE own (id TEXT NOT NULL, rowid TEXT) STRICT",
+            indexes: &[("own_by_id", "CREATE UNIQUE INDEX own_by_id ON own (id)")],
+        },
+        columns: &["rowid"],
+        ..ZONES
+    };
+    let folder = Folder::new();
+    let store = Store::open(&folder.file()).unwrap();
+    let mut writer = store.writer(&[own.shape]).unwrap();
+    let same = ["a", "b"].map(|id| (id.to_owned(), vec![Value::Text("same".to_owned())]));
+    assert_eq!(follow(&mut writer, own, &same, 1), Ok([0, 0, 0, 2]));
+    assert_eq!(follow(&mut writer, own, &same, 2), Ok([0; 4]));
 }
 
 #[test]
