@@ -6,6 +6,7 @@
 
 nextest runs one for each core by itself, and its setting takes no multiple of them. Most tests wait, so that leaves a
 machine half idle (docs/testing.md, "Keeping tests fast and independent"). repeat-tests.py imports both names.
+The cores are those that the process may run on. A quota of CPU time, as a container can have, is not seen.
 """
 
 from __future__ import annotations
@@ -39,10 +40,12 @@ def self_test() -> None:
     # `max-threads` keeps the tests of the group apart from each other, and `threads-required` all the others from them.
     with (Path(__file__).resolve().parent.parent / ".config/nextest.toml").open("rb") as file:
         nextest = tomllib.load(file)
+    filters = [one.get("filter") for one in nextest["profile"]["default"]["overrides"] if "test-group" in one]
+    expect("a_test_of_a_fixed_port_is_in_the_group", "test(/fixed_port/)" in filters, True)
+    # An override with one of the two would let a test of the group run beside others.
     overrides = [one for profile in nextest["profile"].values() for one in profile.get("overrides", [])]
-    alone = {one["filter"]: one.get("threads-required") for one in overrides if "test-group" in one}
-    expect("a_test_of_a_fixed_port_is_in_the_group", "test(/fixed_port/)" in alone, True)
-    expect("a_test_of_the_group_has_every_place", set(alone.values()), {"num-test-threads"})
+    lines = {(one.get("test-group"), one.get("threads-required")) for one in overrides}
+    expect("an_override_has_both_lines_or_none", lines - {(None, None)}, {("fixed-resource", "num-test-threads")})
     expect("one_test_of_the_group_at_a_time", nextest["test-groups"], {"fixed-resource": {"max-threads": 1}})
     if failures:
         sys.exit("\n".join(failures))

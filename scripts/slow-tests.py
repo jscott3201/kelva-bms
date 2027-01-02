@@ -68,10 +68,10 @@ def judge(report: Path) -> int:
     return status
 
 
-# Stands for cargo: it writes the report of the case, if it has one, and ends as the case says.
+# Stands for cargo: it says that nextest starts, writes the report of the case, if there is one, and ends as it says.
 STAND_IN = """#!/usr/bin/env bash
 echo "$*" >> asked
-[ "$1" = nextest ] || exit "$DOCTESTS"
+case "$*" in nextest* | 'llvm-cov nextest'*) echo "nextest starts" ;; *) exit "$DOCTESTS" ;; esac
 printf '%s' "${NEXTEST_TEST_THREADS-not set}" > at-once
 [ -z "$REPORT" ] || printf '%s' "$REPORT" > target/nextest/ci/junit.xml
 exit "$NEXTEST"
@@ -119,6 +119,9 @@ def self_test() -> None:
         outside |= {"PATH": f"{tree / 'bin'}{os.pathsep}{os.environ['PATH']}", "LC_ALL": "C"}
 
         command = ["bash", str(tree / ".agents/gate.sh"), "test"]
+        pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
+        # How many tests run at once, and the origin of the number, when no person has set it.
+        worked_out = (str(3 * cores()), f"worked out for {cores()} core(s)")
 
         def gate(
             case: str, want: int, lines: list[str], text: str, event: str | None, nextest: int = 0, doctests: int = 0
@@ -131,15 +134,15 @@ def self_test() -> None:
             environment = outside | {"REPORT": text, "NEXTEST": str(nextest), "DOCTESTS": str(doctests)}
             if event is not None:
                 environment |= {"GITHUB_EVENT_NAME": event, "GITHUB_STEP_SUMMARY": str(summary)}
-            at_once, origin = outside.get("NEXTEST_TEST_THREADS"), "set by a person in NEXTEST_TEST_THREADS"
-            if at_once is None:
-                at_once, origin = str(3 * cores()), f"worked out for {cores()} core(s)"
-            pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
+            at_once, origin = worked_out
+            if "NEXTEST_TEST_THREADS" in outside:
+                at_once, origin = outside["NEXTEST_TEST_THREADS"], "set by a person in NEXTEST_TEST_THREADS"
+            begins = [f"gate: tests at once: '{at_once}', {origin}", "nextest starts"]
             done = subprocess.run(command, env=environment, **pipes)
             # Without what a green gate says at its end, and the words of Python and the system for a broken report.
             said = [line for line in done.stdout.splitlines() if not line.startswith(("As root:", "Not ", "Gate OK"))]
             said = [re.sub(r" \(.*\)", "", line) for line in said]
-            expect(case, (done.returncode, said), (want, [f"gate: tests at once: '{at_once}', {origin}", *lines]))
+            expect(case, (done.returncode, said), (want, [*begins, *lines]))
             expect(f"{case}, and how many at once", (tree / "at-once").read_text(), at_once)
             # The doctests run when nextest was green, and only then.
             expected = [TESTS, DOCTESTS] if nextest == 0 else [TESTS]
@@ -208,11 +211,27 @@ def self_test() -> None:
         if hasattr(os, "sched_setaffinity"):
             # As `taskset` does it. What this starts from here on is held to the one core too.
             os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+            worked_out = ("3", "worked out for 1 core(s)")
             gate("held_to_one_core", 0, [none], quiet, None)
-        asked.unlink()
-        (tree / "scripts/tests_at_once.py").write_text("raise SystemExit(7)\n")
-        failed = subprocess.run(command, env=outside, capture_output=True).returncode
-        expect("without_a_number_no_test_runs", (failed, asked.exists()), (7, False))
+
+        # The part `coverage`, which also calls two scripts that matter nothing here.
+        for name in ("check-crate-graph.py", "coverage-table.py"):
+            (tree / "scripts" / name).write_text("print('lamp')")
+        for old in (asked, tree / "at-once"):
+            old.unlink()
+        environment = outside | {"REPORT": "", "NEXTEST": "0", "DOCTESTS": "0"}
+        done = subprocess.run([*command[:2], "coverage"], env=environment, **pipes)
+        says = [f"gate: tests at once: '{worked_out[0]}', {worked_out[1]}", "nextest starts", "lamp"]
+        expect("coverage_says_the_number_too", (done.returncode, done.stdout.splitlines()), (0, says))
+        expect("coverage_runs_as_many_at_once", (tree / "at-once").read_text(), worked_out[0])
+        expect("coverage_has_no_flag_for_it", "--test-threads" in asked.read_text(), False)
+
+        no_numbers = {"raise SystemExit(7)": 7, "print(12)": 1, "print(12, 4, 1)": 1, "print('x 4')": 1}
+        for script, status in no_numbers.items():
+            asked.unlink(missing_ok=True)
+            (tree / "scripts/tests_at_once.py").write_text(script)
+            failed = subprocess.run(command, env=outside, capture_output=True).returncode
+            expect(f"no_test_runs_after_{script}", (failed, asked.exists()), (status, False))
     if failures:
         sys.exit("\n".join(failures))
     print("Rules for slow tests hold.")

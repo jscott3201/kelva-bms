@@ -185,6 +185,7 @@ set_tests_at_once() {
   if [ -z "${NEXTEST_TEST_THREADS+set}" ]; then
     # A step of its own: an `export` of `$(...)` would go on when the script fails.
     numbers=$(python3 scripts/tests_at_once.py)
+    [[ $numbers =~ ^[0-9]+\ [0-9]+$ ]] || { echo "gate: no number of tests and cores: '$numbers'" >&2; return 1; }
     read -r NEXTEST_TEST_THREADS cores <<< "$numbers"
     export NEXTEST_TEST_THREADS
     origin="worked out for $cores core(s)"

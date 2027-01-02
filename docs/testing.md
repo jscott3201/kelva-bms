@@ -103,10 +103,12 @@ does ("Keeping tests fast and independent" below), and nextest alone runs one fo
 - **Three tests at once for each core.** Most tests wait: for a frame, a poll or a limit in time. So the gate's parts
   `test` and `coverage` run three at once for each core that they may use
   ([`scripts/tests_at_once.py`](../scripts/tests_at_once.py)), and print the number before nextest starts.
-  `NEXTEST_TEST_THREADS=4 bash .agents/gate.sh test` sets another one, and under `taskset` only the cores that it leaves
-  count. **A new test has to bear it:** it shares its core with two others, so it waits for an effect and never counts
-  on how soon something happens, and a limit in real time leaves room for that. One that cannot, such as a test that
-  measures, runs alone by an override of its own in [`.config/nextest.toml`](../.config/nextest.toml), which says how.
+  `NEXTEST_TEST_THREADS=4 bash .agents/gate.sh test` sets another one. The cores are those that the process may run on,
+  its affinity, so under `taskset` only the ones that it leaves count. A quota of CPU time, as a container can have, is
+  not seen: whoever runs the gate under one sets `NEXTEST_TEST_THREADS`. **A new test has to bear it:** it shares its
+  core with two others, so it waits for an effect and never counts on how soon something happens, and a limit in real
+  time leaves room for that. One that cannot, such as a test that measures, runs alone by an override of its own in
+  [`.config/nextest.toml`](../.config/nextest.toml), which says how.
 - **Ports.** Bind port 0 and read the port back. A test whose subject is a well-known port
   (BACnet/IP 47808, Modbus 502) puts `fixed_port` in its name. nextest then runs it in the `fixed-resource` group, with
   no other test beside it, so two such tests never race for the port.
