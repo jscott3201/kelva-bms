@@ -127,7 +127,7 @@ pub struct StepInput {
     pub fan: bool,
     /// Where the 13 actuators are commanded to.
     pub commands: Openings,
-    /// The water that the coils have.
+    /// The water that is given. The coils have it unless an override gives them another.
     pub water: Water,
     /// The faults of this step. They go before the fields above, which are checked all the same, as if there were no
     /// override: a wrong number under one still refuses the step ([`crate::Plant::advance_to`]).
