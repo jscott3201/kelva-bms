@@ -33,7 +33,13 @@ pub const OF_ANOTHER_NODE: &str = "Start the version of the node that has writte
 pub const OF_ANOTHER_PROGRAM: &str = "Look first at `path` in `[store]` of the node file. ";
 pub const NAME_A_ZONE: &str = "Name the time zone of the site in the node file, as `time_zone` in `[site]`, and start the node again. ";
 pub const NO_START_GETS_OUT: &str = "Starting the node again does not help: ";
-const WAYS_OUT: [&str; 10] = [
+pub const NO_MORE_CHANGES: &str = "If no node has ever run with this store, name a new one as `path` in `[store]`. If nobody has the node \
+     file any more with which the node ran last, take back what was changed in it since. If the node ran last in another \
+     version, start that one. If the change was to keep the node from writing to a point, or from writing some values to \
+     it, take the point out of the `allow_list` of the file that you start the node with, before you start it. The allow \
+     list and the levels can still be changed. Put back the node file with which the node ran last. With it the node goes \
+     on as before, but nothing of the site can be changed in this store any more. Before something has to be changed: ";
+const WAYS_OUT: [&str; 11] = [
     AGAIN,
     MAKE_ROOM,
     LET_IT_WRITE,
@@ -44,13 +50,15 @@ const WAYS_OUT: [&str; 10] = [
     OF_ANOTHER_PROGRAM,
     NAME_A_ZONE,
     NO_START_GETS_OUT,
+    NO_MORE_CHANGES,
 ];
 /// The last thing that these name. The values on the equipment come before the copy, which does not know of them.
-const WITH_A_COPY: [&str; 4] = [
+const WITH_A_COPY: [&str; 5] = [
     BACK_IN_PLACE,
     IF_IT_COMES_BACK,
     OF_ANOTHER_NODE,
     NO_START_GETS_OUT,
+    NO_MORE_CHANGES,
 ];
 const THE_COPY: &str = "look first for the values that the node has on the equipment, and release them on the device. Then put back a \
      copy of the store. Everything since that copy is lost then, also the record of those values. The guide has the steps, \
@@ -60,11 +68,13 @@ pub fn renamed() -> Configuration {
     accepted(&edit(&good(), "Operating mode", "Quiet hours"))
 }
 
-/// Asserts that the refusal says this, names this way out and no other one, and shows nothing that a person has written.
+/// Asserts that the refusal says this, names this way out and no other one, and shows nothing that a person has written. A
+/// person waits in the log for `the node runs`, so no refusal has that.
 #[track_caller]
 pub fn says(refused: &NoHead, begins: &str, way_out: &str) {
     let (text, debug) = (refused.to_string(), format!("{refused:?}"));
     assert!(text.starts_with(begins), "{text}");
+    assert!(!text.contains("the node runs"), "{text}");
     let ways = WAYS_OUT.into_iter().filter(|it| text.contains(it));
     assert_eq!(ways.collect::<Vec<_>>(), [way_out], "{text}");
     let has_a_copy = WITH_A_COPY.contains(&way_out);
@@ -92,18 +102,20 @@ async fn a_head_that_is_damaged_or_unknown_in_any_section_is_refused_and_nothing
     let file = accepted(&good());
     for section in Section::ALL {
         let mut starts = Starts::after(&file).await;
-        let digest = starts.ask(&format!(
-            "SELECT sections ->> '{}' FROM model_revision",
-            section.name()
-        ));
-        let digest = digest[0].rsplit(':').next().unwrap().to_owned();
-        starts.by_hand(&format!(
-            "UPDATE model_section_document SET document = document || ' ' WHERE lower(hex(digest)) = '{digest}'"
-        ));
+        let name = section.name();
+        let of_parts = format!("SELECT digest FROM model_revision_part WHERE section = '{name}'");
+        // One that is empty has no part that somebody could alter, and gets one.
+        let is_empty = starts
+            .ask(&format!("SELECT hex(digest) FROM ({of_parts})"))
+            .is_empty();
+        starts.by_hand(&if is_empty {
+            format!("INSERT INTO model_revision_part SELECT 1, '{name}', '_', digest FROM model_section_part LIMIT 1")
+        } else {
+            format!("UPDATE model_section_part SET document = document || ' ' WHERE digest IN ({of_parts})")
+        });
         let refused = starts.start(&renamed()).await.unwrap_err();
         assert!(matches!(refused, NoHead::NotRead(_)), "{refused:?}");
-        // The empty sections are one document, and the first of them is named.
-        let begins = "the site configuration in the store cannot be read: the site revision 1 is not as it was published: its section ";
+        let begins = "the site configuration in the store cannot be read: the site revision 1 is not as it was published: ";
         says(&refused, begins, NO_START_GETS_OUT);
         assert_eq!(starts.count(), ["1", "0"]);
 

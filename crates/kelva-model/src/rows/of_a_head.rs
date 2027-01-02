@@ -7,10 +7,10 @@ use std::fmt;
 use kelva_base::store::StoreError;
 use rusqlite::Transaction;
 
-use super::{RowId, SiteRows, section};
+use super::{RowId, SiteRows};
 use crate::load::by_itself;
 use crate::plan::{Rules, megabytes, more_than};
-use crate::revision::{Digests, Unreadable, head_record};
+use crate::revision::{Digests, Lists, Unreadable, head_record};
 use crate::section::Section;
 
 /// The rows that some sections of the head have, with what names that head.
@@ -54,13 +54,18 @@ impl HeadRows {
         let head = head_record(moment)?.map(|head| head.digests);
         let sections: BTreeSet<_> = sections.iter().copied().collect();
         let (mut rows, mut weight, mut beside) = (SiteRows::new(), 0, 0);
+        let lists = head
+            .as_ref()
+            .map(|head| Lists::read(moment, head, sections.iter().copied()));
+        let lists = lists.transpose()?;
         let fits = |taken| match more_than(rules.heaviest_load, taken) {
             Some(by) => Err(HeadNotRead::TooLarge { by }),
             None => Ok(taken),
         };
         for is_in in &sections {
-            let (records, _) = section(moment, head.as_ref(), *is_in, |more| {
-                weight += more;
+            let Some(lists) = &lists else { break };
+            let (records, _) = lists.rows(moment, *is_in, |document| {
+                weight += document.weight();
                 fits(weight + beside)
             })?;
             for (record, of_record) in &records {

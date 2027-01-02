@@ -1,13 +1,14 @@
 //! How much memory a plan and a publish take beside subsystems that hang, each with a head of its own, and how long the
 //! rows of all subsystems keep everybody else from writing. It measures; `plan/tests/size.rs` says how the memory is read.
 //!
-//! The most of eight runs in MB, on Linux and on macOS, in the release build. Another day gave up to 6 MB more in every row
-//! on macOS, with the same code:
+//! The largest of twenty runs in MB, on Linux in the release build:
 //!
 //! | | Nobody hangs | One | Three |
 //! | --- | --- | --- | --- |
-//! | 27,000 points, 12.6 MB of text in a head | 127, 148 | 143, 163 | 174, 180 |
-//! | The heaviest draft that is known, 9.4 MB | 190, 238 | 200, 246 | 203, 250 |
+//! | 27,000 points, 12.6 MB of text in a head | 124 | 136 | 151 |
+//! | The heaviest draft that is known, 9.4 MB | 203 | 212 | 211 |
+//!
+//! On macOS it was up to 50 MB more when a section was one document, and was not measured again since.
 //!
 //! The rows of 64 subsystems, each with the longest reason, are written in less than 1 ms.
 
@@ -37,7 +38,7 @@ fn measure((mut site, draft): (Site, DraftRef), many: usize, hang: bool) {
     let held: Vec<_> = given.iter().filter_map(Weak::upgrade).collect();
     let texts = held
         .iter()
-        .map(|it| Section::ALL.map(|section| it.document(section).text().len()));
+        .map(|it| Section::ALL.map(|section| it.document(section).length()));
     let texts: Vec<usize> = texts.map(|it| it.iter().sum()).collect();
     drop(held);
     let publisher = past_the_subsystems(&node.publisher, &site);

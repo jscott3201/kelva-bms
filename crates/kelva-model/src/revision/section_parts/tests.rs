@@ -9,7 +9,7 @@ use proptest::sample::{Index, select};
 use serde_json::json;
 
 use super::*;
-use crate::canonical::{MAX_VALUES, Reason, Refused};
+use crate::canonical::{MAX_BYTES, MAX_VALUES, Reason, Refused};
 
 /// The digest of `{}`.
 const NOTHING: &str = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
@@ -291,6 +291,47 @@ fn what_is_not_made_of_rows_or_has_no_canonical_form_is_not_cut() {
         let refused = Refused { reason, at: None };
         assert_eq!(canonical::write(&document), Err(refused));
         assert_eq!(SectionParts::cut(&document), Err(refused.into()));
+    }
+}
+
+/// No part is near a bound here. Each has a document, a record and a row of its own, which count too.
+#[test]
+fn the_parts_of_a_section_have_the_bounds_of_one_document_together() {
+    let of = |values: [Value; 3]| {
+        let keys = ["3k", "7q", "zz"].map(|end| id("gt", end));
+        let rows = keys.into_iter().zip(values.map(|it| json!({ "is": it })));
+        json!({ "grant": Value::Object(rows.collect()) })
+    };
+    let many = |items| json!(vec![0; items]);
+    let long = |bytes| json!("x".repeat(bytes));
+    let (items, bytes) = (MAX_VALUES / 3, MAX_BYTES / 3);
+    let without = shown_of(&cut(&of([0; 3].map(long))));
+    let beside: usize = without.iter().map(|(_, text, _)| text.len()).sum();
+    for (reason, last, first) in [
+        (
+            Reason::TooManyValues,
+            of([many(items), many(items), many(MAX_VALUES - 2 * items - 12)]),
+            of([many(items), many(items), many(MAX_VALUES - 2 * items - 11)]),
+        ),
+        (
+            Reason::TooLong,
+            of([
+                long(bytes),
+                long(bytes),
+                long(MAX_BYTES - 2 * bytes - beside),
+            ]),
+            of([
+                long(bytes),
+                long(bytes),
+                long(MAX_BYTES - 2 * bytes - beside + 1),
+            ]),
+        ),
+    ] {
+        assert_eq!(cut(&last).parts().len(), 3);
+        let refused = Refused { reason, at: None };
+        assert_eq!(SectionParts::cut(&first), Err(refused.into()));
+        // As one document it would fit.
+        assert!(canonical::write(&first).is_ok());
     }
 }
 

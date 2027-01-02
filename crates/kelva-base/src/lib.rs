@@ -27,6 +27,10 @@
 //!     how each number was found. It is there with the feature `store`.
 //! 12. [`settings`]: the one register of what a site may want to tune: each setting with its default, its bounds and who
 //!     may change it. No value that somebody has set is here.
+//! 13. [`told_state`]: the one rule that tells a trouble once when it begins and once when it is over, however often it
+//!     comes and goes in between. What the states are, and what becomes of the telling, is its caller's.
+//! 14. [`strict_json`]: the one reader for JSON that a person wrote, which gives each key and value with its line and
+//!     tells of a key that is there twice.
 //!
 //! Anything else needs an issue that says so: a shared crate at the bottom is where unrelated
 //! code collects.
@@ -48,7 +52,9 @@ pub mod settings;
 pub mod site_revision;
 #[cfg(feature = "store")]
 pub mod store;
+pub mod strict_json;
 pub mod supervision;
 pub mod text;
 #[cfg(feature = "time-zone")]
 pub mod time_zone;
+pub mod told_state;

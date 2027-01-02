@@ -13,38 +13,35 @@ use crate::rows::{Fields, RowId};
 /// The most bytes that a plan or a publish loads: the head and the changes of the draft together, and for a publish on a
 /// head that moved also the sections of the older head that the draft touches, where they are other ones.
 ///
-/// It keeps the whole process inside of the 250 MB that a node has for one plan or publish. Measured in release builds, each
-/// in a process of its own that plans once and then publishes, as the most resident memory of ten runs and rounded up to
-/// 5 MB. A process that does nothing has 6 MB.
+/// It keeps the whole process inside of the 250 MB that a node has for one plan or publish. Measured in release builds on
+/// Linux with glibc, each in a process of its own that plans once and then publishes, as the most resident memory of ten runs
+/// and rounded up to 5 MB. A process that plans and publishes one change has 11 MB.
 ///
 /// | What is planned and published | MB |
 /// | --- | --- |
-/// | 60,000 changes with 25,000 new points and what they mean, on a site without a revision | 135 |
-/// | 24,000 edited points on a head with 27,000 points and what they mean | 155 |
-/// | The same on a head that has moved | 165 |
-/// | The heaviest new rows, as many as there can be | 170 |
-/// | The heaviest two heads that a publish compares | 200 |
-/// | The heaviest head with the most edits beside it | 230 |
-/// | The heaviest edited rows, as many as there can be | 240 |
-/// | Edited rows with the longest keys, on a head that moves while the subsystems are asked | 250 |
-///
-/// The last one is the closest to the limit: 247.5 MB at most in 72 runs.
+/// | 60,000 changes with 25,000 new points and what they mean, on a site without a revision | 120 |
+/// | 24,000 edited points on a head with 27,000 points and what they mean | 125 |
+/// | The same on a head that has moved | 130 |
+/// | The heaviest new rows, as many as there can be | 135 |
+/// | The heaviest two heads that a publish compares | 195 |
+/// | Edited rows with the longest keys, on a head that moves while the subsystems are asked | 200 |
+/// | The heaviest head with the most edits beside it | 205 |
+/// | The heaviest edited rows, as many as there can be | 205 |
 ///
 /// Rows that are not right can be heavier for their length, and nothing is published of them:
 ///
 /// | What is planned, with findings | MB |
 /// | --- | --- |
-/// | The most changes, each with as many small values as fit | 210 |
-/// | New rows of lists that have just grown | 210 |
-/// | The heaviest head with the heaviest changes beside it | 225 |
+/// | The most changes, each with as many small values as fit | 200 |
+/// | New rows with the longest keys | 215 |
+/// | New rows of lists that have just grown | 215 |
+/// | The heaviest head with the heaviest changes beside it | 220 |
 /// | The heaviest edited rows, which are in memory three times | 225 |
-/// | The heaviest new rows on a site without a revision | 230 |
-/// | New rows with the longest keys | 235 |
+/// | The heaviest new rows on a site without a revision | 225 |
 ///
-/// This is on macOS. There the process grows by 14 to 19 MB with each further plan and publish: the allocator keeps large
-/// blocks that are free, to use them again, and nothing of an older plan is left. On Linux with glibc, in a container, what
-/// can be published takes 107 to 196 MB, and what has findings at most 212. A process that plans 30 times stays at 118 to
-/// 124 MB there.
+/// The rows of a section are counted over its parts, and the parts are built one after the other, so cutting it into parts
+/// takes up to 10 MB more and not another section. On macOS the allocator keeps large blocks that are free, to use them
+/// again. There a process took up to 247.5 MB when a section was one document, and it was not measured again since.
 pub const HEAVIEST_LOAD: usize = 210_000_000;
 
 /// The most bytes that a head takes, counted in the same way. It leaves room for one full call of changes, so a site that
