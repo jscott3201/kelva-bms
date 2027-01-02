@@ -94,7 +94,7 @@ impl<'a> Lists<'a> {
 
     /// The same for somebody who has [asked](expect_no_long_name) before in this transaction. That looks at every row, so who
     /// reads many revisions does it once.
-    pub(super) fn read_more(
+    pub(crate) fn read_more(
         moment: &Transaction<'_>,
         of: &'a Digests,
         sections: impl IntoIterator<Item = Section>,

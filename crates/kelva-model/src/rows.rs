@@ -132,6 +132,9 @@ impl<'a, 'c> Rows<'a, 'c> {
 
 /// The rows of `section` in the revision with these digests, for somebody who keeps them, and none for `None`. Before
 /// anything is built, `may` is told how much the section takes in memory, and can refuse it.
+///
+/// It is for somebody who has read the [base](crate::revision::Base) in this transaction, and may read many revisions. That
+/// has asked for a name that is too long, and nobody asks again here.
 pub(crate) fn section<T, E: From<Unreadable>>(
     moment: &Transaction<'_>,
     of: Option<&Digests>,
@@ -141,7 +144,7 @@ pub(crate) fn section<T, E: From<Unreadable>>(
     let Some(of) = of else {
         return Ok((Records::new(), may(0)?));
     };
-    let lists = Lists::read(moment, of, [section])?;
+    let lists = Lists::read_more(moment, of, [section])?;
     lists.rows(moment, section, |document| may(document.weight()))
 }
 

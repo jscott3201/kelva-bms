@@ -26,7 +26,9 @@ fn readers(site: &mut Site, revision: u64) -> Vec<(&'static str, Result<(), Unre
     };
     let of_any = |moment: &Transaction<'_>, of: &Digests| {
         let rows = || Rows::of(moment, Some(of));
-        let section = rows::section(moment, Some(of), Section::Drivers, |_| Ok(()));
+        // A rollback has asked with the base.
+        let section = expect_no_long_name(moment, of)
+            .and_then(|()| rows::section(moment, Some(of), Section::Drivers, |_| Ok(())));
         vec![
             ("the rows of a section", section.map(drop)),
             ("a row", rows().row(&declared::POINT, &pt(1)).map(drop)),
