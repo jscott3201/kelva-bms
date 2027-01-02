@@ -8,8 +8,11 @@ use kelva_base::clock::Moment;
 use kelva_base::id::DeviceId;
 use tokio::sync::{Semaphore, SemaphorePermit};
 
+use super::requests::Who;
 use super::{Board, Mark};
-use crate::contract::{Cause, Covers, Ended, ExchangeId, Operation, Outcome, RawText};
+use crate::contract::{
+    CallId, Cause, Covers, Ended, ExchangeId, Operation, Outcome, RawText, Wire,
+};
 
 /// The calls that go beside the regular reads, one at a time for each cause.
 ///
@@ -64,10 +67,13 @@ impl Turns {
 
 /// One call to the stack while it runs, and then its record in the exchange log.
 ///
+/// The stack makes a record of each request of it, which stands before this one.
+///
 /// The record is written whatever happens to the call: one that is dropped before its end, because
 /// its caller left or the driver failed, is recorded as abandoned with what it had cost by then.
 pub(in crate::bacnet) struct Call<'a> {
     board: &'a Board,
+    id: CallId,
     account: Arc<Account>,
     device: Option<DeviceId>,
     cause: Cause,
@@ -86,13 +92,24 @@ impl Board {
     ) -> Call<'_> {
         let share =
             matches!(cause, Cause::Diagnose { .. }).then(|| Arc::clone(&self.diagnose_share));
-        Call {
-            board: self,
-            account: Arc::new(Account::new(share)),
+        let account = Arc::new(Account::new(share));
+        let (call, began) = (self.requests.next_call(), self.mark());
+        let who = Who {
+            call,
             device,
             cause,
             operation,
-            began: self.mark(),
+            began: began.at,
+        };
+        self.requests.call_began(&account, who);
+        Call {
+            board: self,
+            id: call,
+            account,
+            device,
+            cause,
+            operation,
+            began,
             is_open: true,
         }
     }
@@ -128,6 +145,16 @@ impl Call<'_> {
         }
     }
 
+    #[cfg(test)]
+    pub(super) const fn id(&self) -> CallId {
+        self.id
+    }
+
+    #[cfg(test)]
+    pub(super) const fn account(&self) -> &Arc<Account> {
+        &self.account
+    }
+
     /// Records the end of the call.
     pub(in crate::bacnet) fn end(
         mut self,
@@ -140,6 +167,8 @@ impl Call<'_> {
 
     fn record(&mut self, ended: Moment, outcome: Outcome, texts: Vec<RawText>) -> ExchangeId {
         self.is_open = false;
+        // Every request of the call has ended or was dropped before this, and is in the queue of the log.
+        self.board.requests.ended(&self.account);
         let (requests, waited) = (self.account.requests(), self.account.throttled());
         let mut state = self.board.state();
         let spent = state.usage.of(self.cause);
@@ -148,13 +177,19 @@ impl Call<'_> {
         spent.waited += waited;
         drop(state);
         self.board.log.record(Ended {
-            covers: Covers::Call { requests, waited },
+            covers: Covers::Call {
+                call: self.id,
+                requests,
+                waited,
+            },
             device: self.device,
             cause: self.cause,
-            operation: self.operation,
+            operation: Some(self.operation),
             began: self.began.at,
             ended,
             outcome,
+            // A call has no one transaction, size or round trip.
+            wire: Wire::default(),
             texts,
         })
     }

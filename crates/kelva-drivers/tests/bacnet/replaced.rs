@@ -365,7 +365,7 @@ async fn any_call_that_meets_another_device_takes_every_point_down_at_once() {
             assert_eq!((named.at, named.by), (last.at, Some(other)), "{beside:?}");
             assert_eq!(waiting(&mut updates).await, []);
             let polls = bench.exchanges().into_iter();
-            let polls = polls.filter(|one| one.operation == Operation::Poll);
+            let polls = polls.filter(|one| one.operation == Some(Operation::Poll));
             assert_eq!(polls.count(), 1);
         }
     }
@@ -528,7 +528,11 @@ async fn a_device_that_another_call_found_replaced_is_probed_as_often_as_after_a
     let before = bench.exchanges().len();
     bench.pass(36 * SECOND).await;
     let probes = bench.exchanges().split_off(before);
-    assert!(probes.iter().all(|one| one.operation == Operation::Probe));
+    assert!(
+        probes
+            .iter()
+            .all(|one| one.operation == Some(Operation::Probe))
+    );
     // Within 5 seconds, 10 later and 20 later.
     assert_eq!(probes.len(), 3);
 }

@@ -22,7 +22,7 @@ use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
-use crate::answers::{Answers, Instead, Segments};
+use crate::answers::{Answers, Flaw, Instead, Segments};
 use crate::controller::{Controller, Reply, Request};
 use crate::line::InMemoryLink;
 use crate::link::{ScriptedLink, Traffic};
@@ -401,16 +401,38 @@ impl SimulatedDevice {
     /// [`Self::stop_answering`] and [`Self::lose_answers`] end an answer that is on its way.
     pub fn answer_in_segments(&self, count: u8, pause: Duration) {
         let count = count.max(1);
+        self.answers.send_modify(|answers| {
+            answers.segments = Some(Segments {
+                count,
+                pause,
+                flaw: None,
+            })
+        });
+    }
+
+    /// Makes the device divide its answers as [`Self::answer_in_segments`] does, into two segments or more, with this
+    /// `flaw` in each.
+    pub fn answer_in_flawed_segments(&self, count: u8, pause: Duration, flaw: Flaw) {
+        let segments = Segments {
+            count: count.max(2),
+            pause,
+            flaw: Some(flaw),
+        };
         self.answers
-            .send_modify(|answers| answers.segments = Some(Segments { count, pause }));
+            .send_modify(|answers| answers.segments = Some(segments));
     }
 
     /// Makes the device divide its answer to a ReadProperty of the whole list of its objects in the same way, and
     /// no other answer.
     pub fn send_whole_list_in_segments(&self, count: u8, pause: Duration) {
         let count = count.max(1);
-        self.answers
-            .send_modify(|answers| answers.list_segments = Some(Segments { count, pause }));
+        self.answers.send_modify(|answers| {
+            answers.list_segments = Some(Segments {
+                count,
+                pause,
+                flaw: None,
+            })
+        });
     }
 
     /// Ends everything that changes the device's answers, from [`Self::answer_with`] to

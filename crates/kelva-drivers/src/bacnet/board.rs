@@ -30,6 +30,8 @@ mod copy;
 mod line;
 mod read_back;
 mod reads;
+mod requests;
+mod signs;
 mod state;
 #[cfg(test)]
 pub(super) mod tests;
@@ -49,6 +51,7 @@ use self::copy::{Changing, Left};
 use self::line::Line;
 pub(super) use self::line::{InLine, Wants};
 pub(super) use self::reads::{Blame, Round, Verdict, Which};
+pub(super) use self::requests::{Requests, Sink};
 use self::state::{Device, State, Stream, Watched, not_collected};
 pub(super) use self::state::{Mark, Place, Target};
 use super::settings::Checked;
@@ -66,7 +69,9 @@ pub(super) struct Board {
     /// The calls of the orders, for whoever waits for an order or for its turn behind one.
     pub(super) calls: Calls,
     pub(super) settings: Checked,
-    pub(super) log: ExchangeLog,
+    pub(super) log: Arc<ExchangeLog>,
+    /// Who asks now, for the records of the requests.
+    pub(super) requests: Arc<Requests>,
     /// Tells the network's task that points are new.
     pub(super) news: Notify,
     pub(super) turns: Turns,
@@ -99,9 +104,17 @@ impl Board {
             streams: BTreeMap::new(),
             last_number: 0,
         };
-        let health = health_of(&settings, &state);
+        let health = health_of(&settings, &state, 0);
+        let log = Arc::new(ExchangeLog::new(
+            settings.exchanges_kept,
+            limits.text_octets_kept,
+            settings.exchanges_waiting,
+        ));
+        let device = (settings.address.clone(), settings.device);
+        let requests = Requests::new(clock.clone(), Arc::clone(&log), device);
         Self {
-            log: ExchangeLog::new(settings.exchanges_kept, limits.text_octets_kept),
+            log,
+            requests: Arc::new(requests),
             news: Notify::new(),
             turns: Turns::new(),
             line: Line::default(),
@@ -345,7 +358,8 @@ impl Board {
 
     /// How the network and its device are now. This waits for whoever has the lock.
     pub(super) fn health(&self) -> NetworkHealth {
-        health_of(&self.settings, &self.state())
+        self.log.take_in();
+        health_of(&self.settings, &self.state(), self.log.dropped())
     }
 
     pub(super) fn collection(&self, point: PointId) -> Option<CollectionState> {
@@ -359,8 +373,8 @@ impl Board {
     }
 }
 
-/// What `state` says of a network that has these `settings`.
-fn health_of(settings: &Checked, state: &State) -> NetworkHealth {
+/// What `state` says of a network that has these `settings`, with so many requests `unrecorded`.
+fn health_of(settings: &Checked, state: &State, unrecorded: u64) -> NetworkHealth {
     let open: u64 = state
         .streams
         .values()
@@ -380,6 +394,7 @@ fn health_of(settings: &Checked, state: &State) -> NetworkHealth {
         usage: state.usage,
         late_polls: state.late_polls,
         superseded: state.superseded + open,
+        unrecorded,
         devices: vec![DeviceHealth {
             device: settings.device,
             identity: Some(DeviceIdentity::Bacnet(instance)),
