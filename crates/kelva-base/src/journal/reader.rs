@@ -127,14 +127,15 @@ impl Reader {
     /// entries is a small part of that, so a longer one would gain nothing.
     pub const LONGEST_PAGE: usize = 1000;
 
-    /// Opens the store at `path`. A file that is not there is not made.
+    /// Opens the store at `path` for the crate `by`, as [`open_to_read`](crate::store::open_to_read) does. A file that is not
+    /// there is not made.
     ///
     /// # Errors
     ///
     /// [`StoreError`], such as [`StoreError::NoTable`] when no node has started with this file since there is a journal
     /// with an id.
-    pub fn open(path: &Path) -> Result<Self, StoreError> {
-        BoundReader::open(path, &[SHAPE, SUBJECT_SHAPE, IDENTITY_SHAPE]).map(Self)
+    pub fn open(path: &Path, by: &'static str) -> Result<Self, StoreError> {
+        BoundReader::open(path, by, &[SHAPE, SUBJECT_SHAPE, IDENTITY_SHAPE]).map(Self)
     }
 
     /// The place before the first entry of the journal.

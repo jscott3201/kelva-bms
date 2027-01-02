@@ -73,12 +73,13 @@ hide: timing, ordering or a shared resource is wrong.
   (`kelva_base::store::faults`).
 - **A node that is killed.** After the `crash` of a test kit the node sends nothing more: the cable of `kelva-points` lets
   nothing through, also no write that waited in it, and the other two kits wait until the driver has ended. All three then
-  wait until every writer, the store's own connection and the thread of the checkpoint have let go of the store. So no test
-  starts the next node, or looks at the files, beside one that still closes. A connection that only reads is not counted.
-  The wait is `Closing` (`kelva_base::store::faults`). It takes real time, leaves a paused clock alone and has 10 s for the
-  driver and the store together. After that the test is red and says what still runs: a part of the node goes on, or the
-  test itself has a handle of the node, which it lets go of before the kill. A node of `kelva-node`'s tests that has ended
-  its process by itself is let go of with `Exits::let_go` first.
+  wait until every writer, the store's own connection and the thread of the checkpoint have let go of the store, and then
+  until every reader of it is closed, also one that reads nothing now. So no test starts the next node, or looks at the
+  files, beside one that still closes. A reader that began to open before the store did, or after the store began to close,
+  is not counted. The wait is `Closing` (`kelva_base::store::faults`). It takes real time and leaves a paused clock alone.
+  The driver and the store have 10 s together. After that the test is red and says what still runs: a part of the node goes
+  on, or the test itself has a handle of the node or a reader of its store, which it lets go of before the kill. A node of
+  `kelva-node`'s tests that has ended its process by itself is let go of with `Exits::let_go` first.
 - **How long a test may take.** At most 60 s on CI, on x86_64 and on ARM64. A test that takes longer is cut in two;
   neither this figure nor the limit of nextest ("nextest profiles" above) is raised for it.
   The gate's part `test` names each test that took longer, the longest first
@@ -316,6 +317,15 @@ read and the order of a step.
   `tests/plant/no_std.rs` looks for them in the code. It reads the files directly in `src/`, so it also refuses what it would not
   see: code from elsewhere (`path` and `include`, and in the manifest `path` and `build`), code that only some builds have (`cfg`
   and `debug_assert`), and a value from the environment of a build (`env` and `option_env`).
+- **Read it through the points.** `Loops::points` gives a row of 62 points with the names and units of the library's point
+  dictionaries: 12 of the air handler and 10 of each box. `src/points.rs` is the one place for a name or a unit, and
+  `tests/plant/points.rs` compares it with the dictionaries at the library's pin. When that is red after the pin moved, take
+  the name or the unit that the dictionary has now. A name that no dictionary has is marked as ours in the table and stands
+  in a list in that test. A row is that of the last step that was made, so a step that the plant refuses changes none of it.
+- **A fault goes through the overrides.** `src/overrides.rs` has what can be done to a sensor, the fan, an actuator, a command and
+  the water, and in which order when there are several on one. They are given in each step beside its commands, in
+  `StepInput::overrides`, and the plant keeps no times: the test that wants a fault from 09:00 to 10:00 gives it in each step of
+  that hour. Without an override the plant gives the bytes that it gave before there were any, which the kept digests hold.
 - **Well controlled days.** `tests/plant/days.rs` runs three days of each type and says in numbers what a well controlled day is. When
   it is red, the plant or its loops get other numbers, in `Params`, `Tuning` or `DayType`. The line is never moved to fit a fault rule.
 - **The kept digests.** `tests/plant/digest.rs` folds every value after each step of one run and compares the result with a
@@ -326,6 +336,18 @@ read and the order of a step.
 - **When a digest is red,** the physics changed, or the loops and their sensors when only the second one is. If nobody meant to,
   that is the fault. If the change is meant, put the number that the failed test prints into `DIGEST`, and say in the pull
   request which balance or loop changed and why. Never do so for a number that differs between two machines.
+
+## A fault case
+
+A fault case is a file `<id>.case.json` that says which faults a simulated or a measured building has, and when. Its format,
+`ocl/fault-case/v1`, is the library's, and so is the reader that judges the library's own cases. `kelva-bench-fault-case`
+reads the same files for the bench, strictly: what it does not know is an error and never passed over. An error has a name of
+the format, the line, the place as a JSON Pointer, and what was expected there. The crate's page
+([`lib.rs`](../bench/crates/kelva-bench-fault-case/src/lib.rs)) says what is refused and what is left to the library's reader.
+
+A case never says what a fault rule should find. A file that names a rule, or has a field of the labels, is refused.
+
+Its tests are tables: each row changes one thing in a whole case, and says the line, the name and the pointer of the error.
 
 ## Tests again and again under load
 

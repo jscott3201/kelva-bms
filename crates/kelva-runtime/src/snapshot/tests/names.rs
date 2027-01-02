@@ -47,7 +47,11 @@ fn named(rule: &FaultRule, changes: Changes) -> InstanceName {
 }
 
 fn number(unit: Option<PointUnit>, range: Option<RangeInclusive<f64>>) -> Accepts {
-    Accepts::Number { unit, range }
+    Accepts::Number {
+        unit,
+        unit_is_stated: false,
+        range,
+    }
 }
 
 /// The input passes a fault of its device, for this reason and because of whoever has that for a node file.

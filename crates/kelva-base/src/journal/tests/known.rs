@@ -150,7 +150,7 @@ fn the_store_has_the_values_that_were_hashed_each_in_its_column() {
     assert_eq!(writer.change(|change| append(change, &second)), Ok(2));
 
     let row = |sequence: i64| -> Vec<String> {
-        let reader = read(&folder);
+        let reader = plain(&folder);
         let texts = "SELECT concat_ws('|', sequence, lower(hex(previous_hash)), at_utc_us, recorded_late, \
              clock_trusted, ifnull(start, '-'), boot, boot_ns, ifnull(source_utc_us, '-'), kind, \
              ifnull(operation, '-'), actor_kind, ifnull(actor, '-'), ifnull(actor_name, '-'), \
@@ -201,7 +201,7 @@ fn the_store_has_the_values_that_were_hashed_each_in_its_column() {
     ];
     assert_eq!(row(2), expected.concat());
 
-    let reader = read(&folder);
+    let reader = plain(&folder);
     let beside: Vec<_> = { others(&reader, 1).into_iter() }
         .map(|it| (it.id().to_owned(), it.kind().to_owned()))
         .collect();

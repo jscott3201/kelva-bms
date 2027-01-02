@@ -148,7 +148,10 @@ fn the_time_is_looked_at_after_each_number_and_one_is_looked_at_in_any_time() {
         simulated.set_civil(UNIX_EPOCH);
         false
     };
-    reader.progress_handler(1, Some(passes)).unwrap();
+    reader
+        .connection()
+        .progress_handler(1, Some(passes))
+        .unwrap();
     let started = clock.now().monotonic();
     let checked = check_chain(&reader, ChainPlace::BEGINNING, SECOND, &clock);
     assert_eq!(checked.stopped, Stopped::End);

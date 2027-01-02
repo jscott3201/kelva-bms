@@ -15,7 +15,7 @@ use crate::clock::MonotonicTime;
 use crate::id::{ApplicationId, JournalId, kind};
 
 fn reader(folder: &Folder) -> Reader {
-    Reader::open(&folder.file()).unwrap()
+    Reader::open(&folder.file(), "base").unwrap()
 }
 
 /// At most so many entries.
@@ -362,7 +362,7 @@ fn a_page_has_as_many_entries_as_were_asked_for_and_never_more_than_the_longest(
 fn a_page_of_the_greatest_entries_ends_at_its_size() {
     const MOST: usize = 1024 * 1024;
     let folder = stored(&vec![largest(); 25]);
-    let raw = read(&folder);
+    let raw = plain(&folder);
     let row = "SELECT * FROM base_journal WHERE sequence = 1";
     let size = raw.query_row(row, [], |row| {
         Ok(bytes::of(&covered(row), &others(&raw, 1)).len())

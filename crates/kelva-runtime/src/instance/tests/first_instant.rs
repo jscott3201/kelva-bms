@@ -114,6 +114,7 @@ fn another_revision_of_the_program_and_other_points_keep_the_place_and_other_equ
         name: FieldText::new("Return air temperature"),
         accepts: Accepts::Number {
             unit: Some(TEMPERATURE),
+            unit_is_stated: false,
             range: None,
         },
         stale_after: PERIOD * 3,

@@ -16,7 +16,7 @@ fn of_boot(boot: &str, civil: u64) -> Entry {
 
 /// What `find` gives for the journal in this folder.
 fn find<T>(folder: &Folder, find: impl FnOnce(&Transaction<'_>) -> T) -> T {
-    let mut reader = read(folder);
+    let mut reader = plain(folder);
     find(&reader.transaction().unwrap())
 }
 
@@ -188,7 +188,7 @@ fn a_damaged_page_is_passed_over_to_the_last_entry_of_a_run_that_can_be_read() {
 #[test]
 fn an_error_of_the_disk_is_the_answer_to_whoever_asks_for_the_last_entry_of_a_run() {
     let folder = a_hundred();
-    let (mut reader, _writer, _store) = with_a_bad_page(&folder, 60, read);
+    let (mut reader, _writer, _store) = with_a_bad_page(&folder, 60, plain);
     let moment = reader.transaction().unwrap();
     assert!(last_of_a_run(&moment, 20).unwrap().is_some());
     for before in [61, 20] {
