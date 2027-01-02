@@ -1,0 +1,469 @@
+//! A typed table that says what the head of the site revisions says.
+//!
+//! A revision keeps its sections as documents. A table beside it has the rows of one section once more, each in columns of
+//! its own, so that a read can look one up and join it. The head stays the source. What it has for a [`Table`] are the
+//! [`Wanted`] rows, and the table follows them by difference, in two steps:
+//!
+//! 1. [`Wanted::compare`] reads the table, before the turn of the change. It has 1,000 rows in each of its readings, so that
+//!    none is open for long.
+//! 2. [`Difference::apply`] writes what differs and nothing else, inside the caller's [change](Writer::change). When nothing
+//!    differs, it writes nothing.
+//!
+//! # Between the two
+//!
+//! Somebody else can write to the table after the comparison. Each statement of the change touches exactly one row, or the
+//! answer is [`NotFollowed::CameBetween`]: the caller stores nothing then, compares again, and decides how often.
+//!
+//! That finds another one only at the rows that the change needs. One that was equal, and that somebody changed or took away
+//! since, has no statement. So whoever publishes moves the head in the same change, and the caller looks at the number of the
+//! head first. Any other writer of the table keeps to rows that are [not to be changed here](Table::only), or to columns that
+//! are [not named here](Table::columns).
+//!
+//! # As they are stored
+//!
+//! Values are compared as SQLite has them and never as what they mean. So a word that no list has, a text that is none or a
+//! value of another type is a difference like any other, and the row is put right. There are two exceptions, and both need a
+//! file that somebody has written to past the rules of the table. A row without a text as its id is
+//! [refused](NotFollowed::NoId). And SQLite writes to no row that keeps a value of a type that its column does not take. So
+//! such a value can be put right, and its row can be deleted, but while it is there the row cannot be retired.
+
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::error::Error;
+use std::fmt;
+
+use rusqlite::types::{Value, ValueRef};
+use rusqlite::{Transaction, params_from_iter};
+
+use super::{Shape, StoreError, Writer, bounded};
+
+/// The most rows of one reading. With them it is open for less than the 50 ms that a read transaction may take
+/// (`docs/design/data-and-service-patterns.md`, "One writer per crate, short transactions").
+const STEP: usize = 1_000;
+
+/// A table that follows the head, and what of it is to be changed here.
+#[derive(Clone, Copy, Debug)]
+pub struct Table {
+    /// The table. None of `kelva-base`: nothing changes or deletes an entry of the journal.
+    pub shape: Shape,
+    /// The column with the id, which is `TEXT NOT NULL` and has a unique index of its own.
+    pub id: &'static str,
+    /// The columns that a publish writes, each at the place that its value has in a [wanted](Wanted::of) row. The other three
+    /// are none of them. A column of the table that nobody names here is never written, so a new row has its default there.
+    pub columns: &'static [&'static str],
+    /// A column and the word that it has in every row that is to be changed here. A row with anything else in it, also a word
+    /// of no list, belongs to somebody else and is left as it is. `None` when all rows are to be changed here.
+    pub only: Option<(&'static str, &'static str)>,
+    /// What becomes of a row that is not wanted.
+    pub gone: Gone,
+}
+
+/// What becomes of a row that is not wanted any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gone {
+    /// It is deleted. For a table to which nothing refers, when the older revisions keep what the row said.
+    Deleted,
+    /// It stays with all that it says, and this column has the number of the revision that took it away. The column is
+    /// `INTEGER`, and NULL in every other row. A row that is wanted again is the same one.
+    Retired(&'static str),
+}
+
+/// What is done to a row, in the order in which a change does it. What goes makes room for what comes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum What {
+    /// It is not wanted, and is deleted or retired.
+    TakenAway,
+    /// It says something else than is wanted.
+    Changed,
+    /// It is retired and wanted again. Whether it says something else too is not told apart.
+    BroughtBack,
+    /// It is not there.
+    Added,
+}
+
+impl Table {
+    /// Refuses a description that cannot be followed.
+    fn check(&self) -> Result<(), Misuse> {
+        let name = self.shape.name;
+        // A name in another case is the same name to SQLite.
+        if name.to_ascii_lowercase().starts_with("base_") {
+            return Err(Misuse::OfTheBase(name));
+        }
+        // Without it two rows can have one id, and a comparison that goes by the id can pass over one of them.
+        let by_id = format!(" ON {name} ({})", self.id);
+        let is_by_id = |index: &str| index.starts_with("CREATE UNIQUE ") && index.ends_with(&by_id);
+        if !self.shape.indexes.iter().any(|(_, index)| is_by_id(index)) {
+            return Err(Misuse::NoIndexById(name));
+        }
+        if self.columns.is_empty() {
+            return Err(Misuse::NoColumn(name));
+        }
+        let others = [Some(self.id), self.only.map(|(column, _)| column)];
+        let others = others.into_iter().chain([self.retired()]).flatten();
+        let names: Vec<_> = others.chain(self.columns.iter().copied()).collect();
+        for (place, column) in names.iter().enumerate() {
+            let is_it = |other: &&str| other.eq_ignore_ascii_case(column);
+            if names[..place].iter().any(is_it) {
+                return Err(Misuse::ColumnTwice(column));
+            }
+        }
+        Ok(())
+    }
+
+    fn retired(&self) -> Option<&'static str> {
+        match self.gone {
+            Gone::Deleted => None,
+            Gone::Retired(column) => Some(column),
+        }
+    }
+
+    /// The statement of one reading, which goes on after an id or begins: the id, the column of [`only`](Self::only), the
+    /// one of a retired row and then the others.
+    fn read(&self, goes_on: bool) -> String {
+        let (name, id) = (self.shape.name, self.id);
+        let only = self.only.map_or("NULL", |(column, _)| column);
+        let retired = self.retired().unwrap_or("NULL");
+        let columns = self.columns.join(", ");
+        // The first reading has no condition, so that it also finds a row with NULL as its id.
+        let after = goes_on.then(|| format!("WHERE {id} > ? "));
+        let after = after.unwrap_or_default();
+        format!(
+            "SELECT {id}, {only}, {retired}, {columns} FROM {name} {after}ORDER BY {id} LIMIT {STEP}"
+        )
+    }
+
+    /// The statement that does this to one row. Its parameters are what it writes, the id, the word of
+    /// [`only`](Self::only) if there is one, and for a new row the id again.
+    fn write(&self, what: What) -> String {
+        let (name, id) = (self.shape.name, self.id);
+        let only = self.only.map(|(column, _)| column);
+        let and_only = only.map_or_else(String::new, |column| format!(" AND {column} = ?"));
+        let row = format!("{id} = ?{and_only}");
+        let (sets, row) = match (what, self.gone) {
+            (What::Added, _) => {
+                let columns = self.columns.iter().copied();
+                let into: Vec<_> = columns.chain([id]).chain(only).collect();
+                let values = vec!["?"; into.len()].join(", ");
+                let into = into.join(", ");
+                // A row that somebody else has added is no error of SQLite, and any other rule that is broken is one.
+                return format!(
+                    "INSERT INTO {name} ({into}) SELECT {values} WHERE NOT EXISTS (SELECT 1 FROM {name} WHERE {id} = ?)"
+                );
+            }
+            (What::TakenAway, Gone::Deleted) => return format!("DELETE FROM {name} WHERE {row}"),
+            // One that is retired by now keeps its number.
+            (What::TakenAway, Gone::Retired(column)) => {
+                let is_not_yet = format!("{row} AND typeof({column}) <> 'integer'");
+                (format!("{column} = ?"), is_not_yet)
+            }
+            (What::Changed | What::BroughtBack, _) => {
+                let sets = self.columns.iter().map(|column| format!("{column} = ?"));
+                let back = self.retired().map(|column| format!("{column} = NULL"));
+                (sets.chain(back).collect::<Vec<_>>().join(", "), row)
+            }
+        };
+        format!("UPDATE {name} SET {sets} WHERE {row}")
+    }
+}
+
+/// The rows that the head has for a [`Table`], by their ids.
+pub struct Wanted {
+    table: Table,
+    rows: BTreeMap<String, Vec<Value>>,
+}
+
+impl Wanted {
+    /// Each row is an id and one value for each of the [columns](Table::columns), in their order.
+    ///
+    /// The values are those that the table keeps. SQLite makes an integer in a `REAL` column a real one, and the same row
+    /// would differ at every comparison, so it is given as a real one here.
+    ///
+    /// # Errors
+    ///
+    /// [`Misuse`] when the table or a row is not one that can be followed. Nothing was read or written then.
+    pub fn of(
+        table: Table,
+        rows: impl IntoIterator<Item = (String, Vec<Value>)>,
+    ) -> Result<Self, Misuse> {
+        table.check()?;
+        let mut wanted = BTreeMap::new();
+        for (id, values) in rows {
+            if values.len() != table.columns.len() {
+                return Err(Misuse::WrongCount(id));
+            }
+            // SQLite keeps NULL in its place.
+            let is_none = |value: &Value| matches!(value, Value::Real(number) if number.is_nan());
+            if values.iter().any(is_none) {
+                return Err(Misuse::NotANumber(id));
+            }
+            match wanted.entry(id) {
+                Entry::Vacant(free) => free.insert(values),
+                Entry::Occupied(there) => return Err(Misuse::WantedTwice(there.key().clone())),
+            };
+        }
+        let rows = wanted;
+        Ok(Self { table, rows })
+    }
+
+    /// Reads the whole table and says what is to be done so that it has these rows. It changes nothing.
+    ///
+    /// Each reading has at most 1,000 rows and is a transaction of its own. So make it outside of a change, and
+    /// [apply](Difference::apply) what it gives in one.
+    ///
+    /// # Errors
+    ///
+    /// [`NotFollowed::Taken`], [`NotFollowed::NoId`] and [`NotFollowed::Store`].
+    pub fn compare(&self, writer: &mut Writer) -> Result<Difference<'_>, NotFollowed> {
+        let ids = self.rows.iter();
+        let mut walk = Walk {
+            wanted: self,
+            missing: ids.map(|(id, row)| (id.as_bytes(), &row[..])).collect(),
+            last: None,
+            table_was_empty: true,
+            rows: Vec::new(),
+            taken: Vec::new(),
+        };
+        while writer.read(|moment| walk.goes_on(moment))? {}
+        if !walk.taken.is_empty() {
+            return Err(NotFollowed::Taken(walk.taken));
+        }
+        let mut rows = walk.rows;
+        rows.extend(walk.missing.into_iter().map(|(id, values)| Differs {
+            what: What::Added,
+            id: id.to_owned(),
+            values,
+        }));
+        Ok(Difference {
+            table: &self.table,
+            table_was_empty: walk.table_was_empty,
+            rows,
+        })
+    }
+}
+
+/// A comparison under way.
+struct Walk<'a> {
+    wanted: &'a Wanted,
+    /// The wanted rows that it has not met yet.
+    missing: BTreeMap<&'a [u8], &'a [Value]>,
+    /// The id of the last row that it has read.
+    last: Option<Vec<u8>>,
+    table_was_empty: bool,
+    rows: Vec<Differs<'a>>,
+    taken: Vec<String>,
+}
+
+/// A row that is to be written.
+struct Differs<'a> {
+    what: What,
+    /// As it is stored, which can be no text when somebody has altered it.
+    id: Vec<u8>,
+    /// What is wanted in its columns. Nothing for one that is taken away.
+    values: &'a [Value],
+}
+
+impl Walk<'_> {
+    /// Makes the next reading. False when it was the last one.
+    fn goes_on(&mut self, moment: &Transaction<'_>) -> Result<bool, NotFollowed> {
+        let table = &self.wanted.table;
+        let why = |error| table.shape.why(moment, error);
+        let after = self.last.take();
+        let statement = moment.prepare(&table.read(after.is_some()));
+        let mut statement = statement.map_err(why)?;
+        let after = after.as_deref().map(ValueRef::Text);
+        let mut rows = statement.query(params_from_iter(after)).map_err(why)?;
+        let mut count = 0;
+        while let Some(row) = rows.next().map_err(why)? {
+            count += 1;
+            self.table_was_empty = false;
+            let at = |place| row.get_ref(place).map_err(why);
+            let ValueRef::Text(id) = at(0)? else {
+                return Err(NotFollowed::NoId(table.shape.name));
+            };
+            self.last = Some(id.to_owned());
+            let wanted = self.missing.remove(id);
+            let (only, retired) = (at(1)?, at(2)?);
+            let is_word = |(_, word): (_, &str)| only == ValueRef::Text(word.as_bytes());
+            if !table.only.is_none_or(is_word) {
+                if wanted.is_some() {
+                    self.taken.push(String::from_utf8_lossy(id).into_owned());
+                }
+                continue;
+            }
+            let what = match wanted {
+                Some(_) if retired != ValueRef::Null => Some(What::BroughtBack),
+                Some(values) => {
+                    let mut differs = false;
+                    for (place, value) in (3..).zip(values) {
+                        differs |= at(place)? != ValueRef::from(value);
+                    }
+                    differs.then_some(What::Changed)
+                }
+                None => {
+                    let is_retired = matches!(retired, ValueRef::Integer(_));
+                    (!is_retired).then_some(What::TakenAway)
+                }
+            };
+            self.rows.extend(what.map(|what| Differs {
+                what,
+                id: id.to_owned(),
+                values: wanted.unwrap_or_default(),
+            }));
+        }
+        Ok(count == STEP)
+    }
+}
+
+/// What is to be done so that a [`Table`] has the [`Wanted`] rows, as a comparison found it.
+pub struct Difference<'a> {
+    table: &'a Table,
+    table_was_empty: bool,
+    rows: Vec<Differs<'a>>,
+}
+
+impl Difference<'_> {
+    /// How many rows are to be written. With none there is nothing to [apply](Self::apply).
+    #[must_use]
+    pub const fn rows(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// To how many of them this is to be done.
+    #[must_use]
+    pub fn count(&self, what: What) -> usize {
+        self.rows.iter().filter(|row| row.what == what).count()
+    }
+
+    /// The first id of them, in the order of the ids.
+    ///
+    /// It can be that of a row that only the table has. Somebody who altered the file may have put any text there, so it is
+    /// on one line and cut after 256 bytes.
+    #[must_use]
+    pub fn first(&self) -> Option<String> {
+        let first = self.rows.iter().map(|row| &row.id).min()?;
+        Some(bounded(&String::from_utf8_lossy(first)))
+    }
+
+    /// Whether the table had no row at all, also none that is [not to be changed here](Table::only). So whoever tells of
+    /// the difference can tell a table that is filled for the first time from one that somebody has altered.
+    #[must_use]
+    pub const fn table_was_empty(&self) -> bool {
+        self.table_was_empty
+    }
+
+    /// Writes the difference as a part of `change`. `revision` is the number of the site revision that the table follows
+    /// now, which a row that is [retired](Gone::Retired) gets.
+    ///
+    /// What goes is written first, and what is new last. Two rows that swap a value break a unique index over it, if there
+    /// is one.
+    ///
+    /// # Errors
+    ///
+    /// [`NotFollowed::CameBetween`] and [`NotFollowed::Store`]. Some of the rows can be written by then, so give the error
+    /// back from the closure of the [change](Writer::change), which stores nothing then.
+    pub fn apply(&self, change: &Transaction<'_>, revision: u64) -> Result<(), NotFollowed> {
+        let table = self.table;
+        let why = |error| table.shape.why(change, error);
+        let number = i64::try_from(revision)
+            .map_err(|error| why(rusqlite::Error::ToSqlConversionFailure(error.into())))?;
+        let number = [Value::Integer(number)];
+        let word = table.only.map(|(_, word)| ValueRef::from(word));
+        for what in [
+            What::TakenAway,
+            What::Changed,
+            What::BroughtBack,
+            What::Added,
+        ] {
+            let mut rows = self.rows.iter().filter(|row| row.what == what).peekable();
+            if rows.peek().is_none() {
+                continue;
+            }
+            let mut statement = change.prepare(&table.write(what)).map_err(why)?;
+            for row in rows {
+                let is_retired = what == What::TakenAway && table.retired().is_some();
+                let writes = if is_retired { &number } else { row.values };
+                let id = ValueRef::Text(&row.id);
+                let again = (what == What::Added).then_some(id);
+                let values = writes.iter().map(ValueRef::from);
+                let values = values.chain([id]).chain(word).chain(again);
+                let touched = statement.execute(params_from_iter(values)).map_err(why)?;
+                if touched != 1 {
+                    return Err(NotFollowed::CameBetween);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What is wrong with a [`Table`] or with the rows that are [wanted](Wanted::of) of it: a defect of whoever gives them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Misuse {
+    /// The table with this name is one of `kelva-base`, such as the journal.
+    OfTheBase(&'static str),
+    /// The table with this name has no unique index over the id alone.
+    NoIndexById(&'static str),
+    /// No column of the table with this name is to be written.
+    NoColumn(&'static str),
+    /// This column is named for two things.
+    ColumnTwice(&'static str),
+    /// Two rows have this id.
+    WantedTwice(String),
+    /// The row with this id has more or fewer values than there are columns.
+    WrongCount(String),
+    /// The row with this id has a value that is not a number, for which the store would keep nothing.
+    NotANumber(String),
+}
+
+impl fmt::Display for Misuse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OfTheBase(table) => write!(f, "the table {table} follows no site revision"),
+            Self::NoIndexById(table) => write!(f, "the table {table} has no unique index by id"),
+            Self::NoColumn(table) => write!(f, "no column of the table {table} is to be written"),
+            Self::ColumnTwice(column) => write!(f, "the column {column} is named twice"),
+            Self::WantedTwice(id) => write!(f, "two rows have the id {id}"),
+            Self::WrongCount(id) => write!(f, "the row {id} has not one value for each column"),
+            Self::NotANumber(id) => write!(f, "the row {id} has a value that is not a number"),
+        }
+    }
+}
+
+impl Error for Misuse {}
+
+/// Why a table does not follow. None of them has a value of a row in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotFollowed {
+    /// A row that the change needs is another one than at the comparison: it is there by now, it is gone, it is retired, or
+    /// it is [not to be changed here](Table::only) any more. Nothing of the change may be stored. Compare again.
+    CameBetween,
+    /// These wanted ids, in their order, have a row that is [not to be changed here](Table::only). Nothing takes such a row
+    /// over, and nothing puts it right.
+    Taken(Vec<String>),
+    /// The table with this name has a row without a text as its id, so somebody has altered the file.
+    NoId(&'static str),
+    /// The store did not do it.
+    Store(StoreError),
+}
+
+impl From<StoreError> for NotFollowed {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+impl fmt::Display for NotFollowed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CameBetween => f.write_str("somebody else has changed a row meanwhile"),
+            Self::Taken(ids) => {
+                let (first, count) = (ids.first().map_or("", String::as_str), ids.len());
+                write!(f, "{count} ids belong to other rows, the first is {first}")
+            }
+            Self::NoId(table) => write!(f, "a row of the table {table} has no id"),
+            Self::Store(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for NotFollowed {}
