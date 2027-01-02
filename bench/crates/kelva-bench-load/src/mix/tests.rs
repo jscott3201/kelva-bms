@@ -42,13 +42,16 @@ fn with_values(object: &str, low: &str, high: &str, change: &str) -> String {
 
 /// Each row: the line that the mistake names, who refuses the file, what is replaced, by what, and what is said.
 /// `reader` stands where no schema can say it: it sees no key twice, no digits, no bytes, and cannot compare two values.
+/// 4294967298 is 2 in the lowest 32 bits.
 const REFUSED: &str = r##"
  5 | reader | "points": 2 | "points": 2, "points": 2 | "points" is there twice
  5 | reader | "points": 2 | "points": 2, "p\u006fints": 2 | "points" is there twice
  2 | reader | "classes": [ | "note": "", "note": "", "classes": [ | "note" is there twice
  5 | both | "points": 2 | "points": 2, "note": "secret" | "note" is no key of this object
  2 | both | "classes": [ | "size": "secret", "classes": [ | "size" is no key of this object
+ 5 | both | "points": 2 | "points": 2, "x": 1, "y": 2 | "x" is no key of this object
  1 | both | "classes" | "size" | "classes" is missing in the object that begins here
+ 3 | both | "name": "warm-1", | | "name" is missing in the object that begins here
  5 | both | "points": 2 | "points": null | "points" has to be a whole number from 1 to 500
  2 | both | "classes": [ | "classes": [7, | "classes" has to be a list of 1 to 32 objects
  2 | both | "classes": [ | "note": null, "classes": [ | "note" has to be a text of at most 1024 bytes
@@ -57,6 +60,9 @@ const REFUSED: &str = r##"
  5 | both | "points": 2 | "points": 2.5 | "points" has to be a whole number from 1 to 500
  5 | both | "points": 2 | "points": -2 | "points" has to be a whole number from 1 to 500
  5 | both | "points": 2 | "points": 18446744073709551618 | "points" has to be a whole number from 1 to 500
+ 5 | both | "points": 2 | "points": 4294967298 | "points" has to be a whole number from 1 to 500
+ 7 | both | 60 | 4294967298 | "change_every_seconds" has to be a whole number from 1 to 86400
+12 | both | 300 | 4294967298 | "read_every_seconds" has to be a whole number from 1 to 86400
 12 | both | 300 | 86401 | "read_every_seconds" has to be a whole number from 1 to 86400
  4 | both | warm-1 | \ud800 | this is not JSON: a text has an escape that stands for no character
  5 | both | "points" | "\udc00" | this is not JSON: a text has an escape that stands for no character

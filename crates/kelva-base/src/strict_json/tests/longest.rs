@@ -4,6 +4,8 @@
 
 use std::time::{Duration, Instant};
 
+use rustix::time::{ClockId, clock_gettime};
+
 use super::*;
 
 /// A text of as many entries as fit into the longest file.
@@ -70,4 +72,31 @@ fn the_longest_file_of_many_numbers_is_read_within_the_limits() {
 fn the_longest_file_of_many_lists_at_the_deepest_level_is_read_within_the_limits() {
     let text = filled("{\"a\":[", |_| "[[[[[[]]]]]]".to_owned(), "]}");
     is_read_within_the_limits("many lists at the deepest level", &text);
+}
+
+/// For how long this thread computed to read an object of `count` keys, in nanoseconds. What else the machine does in the
+/// meantime is not in it.
+fn work_for(count: usize) -> i64 {
+    let keys: Vec<_> = (0..count).map(|at| format!("\"{at:05x}\":1")).collect();
+    let text = format!("{{{}}}", keys.join(","));
+    let bytes = text.len();
+    let computed = || {
+        let time = clock_gettime(ClockId::ThreadCPUTime);
+        time.tv_sec * 1_000_000_000 + time.tv_nsec
+    };
+    let before = computed();
+    assert!(read(text.as_bytes(), Bounds { bytes, ..NODE_FILE }).is_ok());
+    computed() - before
+}
+
+/// Sixteen times as many keys are sixteen times the work, and would be 256 times if each were compared with all before it.
+/// The limit is as far from the one as from the other.
+#[test]
+fn the_work_for_a_key_does_not_grow_with_the_number_of_keys_before_it() {
+    let (few, many) = (work_for(5_000), work_for(80_000));
+    println!("80,000 keys are {} times the work of 5,000", many / few);
+    assert!(
+        many < 64 * few,
+        "{many} ns for 80,000 keys, {few} ns for 5,000"
+    );
 }
