@@ -298,7 +298,7 @@ pub(crate) fn plan_of(
     let base = Base::read(moment)?;
     let changes = draft::digest(moment, draft)?;
     let texts = draft::texts(moment, draft)?;
-    let load = base.weight_with(&[])? + texts.weight();
+    let load = base.weight_with(&[]) + texts.weight();
     if let Some(by) = more_than(rules.heaviest_load, load) {
         return Err(PlanRefused::TooLarge { by });
     }
@@ -399,7 +399,7 @@ pub(crate) fn to_publish_of(
     let head = base.number();
     let mut site = Rows::of(moment, base.digests());
     let mut old = Rows::of(moment, planned_on.as_ref());
-    let load = base.weight_with(&[])? + texts.weight();
+    let load = base.weight_with(&[]) + texts.weight();
     if let Some(by) = more_than(rules.heaviest_load, load) {
         return Err(PlanRefused::TooLarge { by });
     }
@@ -555,7 +555,7 @@ fn changed(
                 sections.push(document);
             }
         }
-        let (was, is) = (base.weight_with(&[])?, base.weight_with(&sections)?);
+        let (was, is) = (base.weight_with(&[]), base.weight_with(&sections));
         // One that an older node has let grow past it can still be made smaller.
         if let Some(by) = more_than(rules.heaviest_head.max(was), is) {
             return Err(PlanRefused::HeadTooLarge { by });

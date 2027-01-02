@@ -1,7 +1,7 @@
 //! The parts that a section is cut into, their names, and the digests over them.
 //!
-//! So far these are types and functions only: a revision still stores the [document](crate::document) of a whole section,
-//! and nothing of this is in the store.
+//! Here are the types, and nothing that reads or writes them. Where a revision keeps its parts is in the text of the
+//! [module above](super).
 //!
 //! # Which part a record belongs to
 //!
@@ -34,7 +34,7 @@ use kelva_base::digest::Digest;
 use kelva_base::id::{first_by_form, is_ulid_character};
 use serde_json::{Map, Value};
 
-use crate::canonical::{self, SomeRows};
+use crate::canonical::{self, MAX_BYTES, MAX_VALUES, Reason, Refused, SomeRows};
 use crate::document::DocumentRefused;
 use crate::section::Section;
 
@@ -117,6 +117,12 @@ pub struct SectionPart {
 }
 
 impl SectionPart {
+    /// The part with this text, which a part of this kind has had before.
+    pub(crate) fn of(text: String) -> Self {
+        let digest = Digest::of(text.as_bytes());
+        Self { text, digest }
+    }
+
     /// The document of the section with only the records of this part.
     #[must_use]
     pub fn text(&self) -> &str {
@@ -141,8 +147,9 @@ impl SectionParts {
     /// # Errors
     ///
     /// - [`DocumentRefused::NotRows`], when it is not made of records, rows and fields, or has a record without a row.
-    /// - [`DocumentRefused::Form`], when a part has no canonical form. The bounds of a document hold for each part by
-    ///   itself here, and not for all of them together.
+    /// - [`DocumentRefused::Form`], when a part has no canonical form, or when all parts together have more than
+    ///   [`MAX_BYTES`] or [`MAX_VALUES`]. Each part counts as a document, so a section in many parts has some more of both
+    ///   than it has in one.
     pub fn cut(document: &Value) -> Result<Self, DocumentRefused> {
         let mut parts: BTreeMap<PartName, SomeRows<'_>> = BTreeMap::new();
         for (record, rows) in object(document)? {
@@ -156,12 +163,28 @@ impl SectionParts {
                 part.entry(record).or_default().insert(key, row);
             }
         }
+        let (mut bytes, mut values) = (0, 0);
         let parts = parts.into_iter().map(|(name, records)| {
-            let text = canonical::write_rows(records)?;
-            let digest = Digest::of(text.as_bytes());
-            Ok((name, SectionPart { text, digest }))
+            let (text, of_part) = canonical::write_rows(records)?;
+            bytes += text.len();
+            values += of_part;
+            let reason = match () {
+                () if bytes > MAX_BYTES => Reason::TooLong,
+                () if values > MAX_VALUES => Reason::TooManyValues,
+                () => return Ok((name, SectionPart::of(text))),
+            };
+            Err(Refused { reason, at: None }.into())
         });
         parts.collect::<Result<_, _>>().map(Self)
+    }
+
+    /// These parts, as somebody has read them from a store.
+    pub(crate) const fn of(parts: BTreeMap<PartName, SectionPart>) -> Self {
+        Self(parts)
+    }
+
+    pub(crate) fn into_parts(self) -> BTreeMap<PartName, SectionPart> {
+        self.0
     }
 
     /// Every part, by its name.
@@ -230,6 +253,37 @@ impl PartList {
 pub struct ChangedParts(BTreeMap<Section, BTreeMap<PartName, Option<Digest>>>);
 
 impl ChangedParts {
+    /// What a revision changes in these sections, each with its list before and after. A part has changed when it has
+    /// another digest after, or when only one of the two lists has it, and for no other reason.
+    pub(crate) fn between<'a>(
+        sections: impl IntoIterator<Item = (Section, &'a PartList, &'a PartList)>,
+    ) -> Self {
+        let mut changed = Self::default();
+        for (section, before, after) in sections {
+            let (before, after) = (before.digests(), after.digests());
+            let emptied = before.keys().filter(|name| !after.contains_key(name));
+            let emptied = emptied.map(|name| (*name, None));
+            let new = after
+                .iter()
+                .filter(|(name, digest)| before.get(name) != Some(digest));
+            let new = new.map(|(name, digest)| (*name, Some(*digest)));
+            let parts: BTreeMap<_, _> = emptied.chain(new).collect();
+            if !parts.is_empty() {
+                changed.0.insert(section, parts);
+            }
+        }
+        changed
+    }
+
+    /// Each part, with its new digest or `None` when the revision emptied it.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = (Section, PartName, Option<Digest>)> {
+        let sections = self.0.iter();
+        sections.flat_map(|(section, parts)| {
+            let parts = parts.iter();
+            parts.map(|(name, digest)| (*section, *name, *digest))
+        })
+    }
+
     /// What a revision changed that has these rows, in any order: the section, the part, and its new digest or `None` when
     /// the revision emptied it. They come from a store too.
     ///

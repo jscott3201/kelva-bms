@@ -4,27 +4,48 @@
 //! digest over the list of those. A [publish](crate::publish) adds the next one, and nothing in the node changes or
 //! removes one.
 //!
+//! A section is stored in [parts](section_parts), so a change of one record stores one part, at any size of the site. The
+//! digest of a section is that of the list of its parts.
+//!
 //! # The tables
 //!
-//! Both hold content that never changes (record kind: content revision):
+//! All three hold content that never changes (record kind: content revision):
 //!
-//! - `model_section_document` has the text of each document once, by its digest, however many revisions have it.
-//!   Most changes touch one section of the seven.
+//! - `model_section_part` has the text of each part once, by its digest, however many revisions have it.
+//! - `model_revision_part` has a row for each part that a revision changed, with the digest that the part has from then on,
+//!   and without one when the revision emptied it. So what a section has in a revision is, for each part, the newest row up
+//!   to that revision. An empty section has no part, and no row that says so.
 //! - `model_revision` has a row for each revision. `sections` is the list of the section digests, as the
 //!   canonical text of an object with the sections' names, and `digest` is the SHA-256 of exactly that text.
-//!   `record_digest` is that of the row itself, so that another publisher or time shows as well.
+//!   `changed_parts` is the digest of [what the revision changed](section_parts::ChangedParts). `record_digest` is that of
+//!   the row itself, so that another publisher or time shows as well.
 //!
 //! # Altered by hand
 //!
 //! SQLite lets anybody who may write to the file change a row. So whatever is read is held against its digests.
 //! What does not match is [`Unreadable::Altered`], with the revision and what of it is altered, and none of its
 //! content comes out. The head is no exception: its reader gets that error and no older revision in its place,
-//! because an older one may allow what the head no longer does. SQLite also keeps the highest number that it ever
+//! because an older one may allow what the head no longer does.
+//!
+//! The order of the looks is always the same, and the error is that of the first one that fails:
+//!
+//! 1. The row of the revision against its `record_digest`. Whoever reads only the [record](RevisionRecord) ends here.
+//! 2. Whether any row of `model_revision_part` has a longer name than there can be, whatever its number: [`Part::Record`].
+//!    So nobody takes one into memory.
+//! 3. The list of the parts of each section that is read against the digest of the section: [`Part::Section`].
+//! 4. What is stored under the number of the revision against its `changed_parts`. Nobody can say which row it is when they
+//!    do not fit, so the error names the revision alone: [`Part::Record`].
+//! 5. The text of each part against its digest: [`Part::OfSection`]. Nobody checks yet whether each key in it belongs to the
+//!    part, and whether there is a row of each record (AIO-1414). No node writes such a part.
+//!
+//! So a part that is missing is never read as a shorter section, and a row that somebody has removed brings no older one
+//! back. SQLite also keeps the highest number that it ever
 //! gave. The head has to have exactly that one, so it is noticed when the last revision is gone.
 //!
 //! These tables cannot tell everything. Nobody notices here when somebody
 //!
-//! - removes the last revision and sets that number back to the one before, which is the head then,
+//! - removes the last revision with its rows of changed parts and sets that number back to the one before, which is the head
+//!   then,
 //! - removes everything, that number too, as if nothing had been published, or
 //! - works every digest out again.
 //!
@@ -34,21 +55,25 @@
 //!
 //! # The way out
 //!
-//! Only a restore helps when something of the head is altered or gone, be it its record or the document of any section.
-//! Nothing in these tables is ever written over, and no draft can repair it: a [plan](crate::plan) reads every section of
-//! the head and refuses, also when the draft would bring another one for the section that is damaged.
+//! Only a restore helps when something of the head is altered or gone, be it its record, a list or any part. Nothing in
+//! these tables is ever written over, and no draft can repair it: a [plan](crate::plan) and a publish read every section of
+//! the head and refuse, also when they would bring another one for the section that is damaged.
 //!
-//! That matters most for `{}`, because all sections with nothing in them share its one row: without it no revision with an
-//! empty section can be read.
+//! In two cases every reader of the head is right, because nobody reads the row, and still there is no next revision, which
+//! would take it for its own. Then the head can be used, and only a change needs the restore:
+//!
+//! - A part is named under a number above that of the head, or under any before the first one: [`NotPublished::NamedLater`].
+//! - One is named under an older number in a section that is empty in the head: [`Part::EmptySection`].
 //!
 //! # Outside of a transaction
 //!
 //! Everything here runs in a transaction of the caller. The next revision is stored in a
-//! [change](kelva_base::store::Writer::change), with the draft that it was and its entry in the journal. Its documents
+//! [change](kelva_base::store::Writer::change), with the draft that it was and its entry in the journal. Its parts
 //! are made before that, and those that it keeps are [read](Base) before that, because the lock of the change is that of
 //! the whole node store.
 
 pub(crate) mod last_change;
+mod parts;
 mod row;
 pub mod section_parts;
 
@@ -67,13 +92,15 @@ use rusqlite::Transaction;
 pub use self::last_change::{
     ChangedBy, LastChange, MOST_REVISIONS_BACK, MOST_TEXT_BACK, last_changes,
 };
+pub(crate) use self::parts::Lists;
 use self::row::Row;
-pub(crate) use self::row::{document, micros, time_from_micros};
+pub(crate) use self::row::{micros, time_from_micros};
+use self::section_parts::{ChangedParts, PartList, PartName};
 use crate::document::SectionDocument;
 use crate::section::Section;
 
 /// The tables of the site revisions.
-pub const SHAPES: [Shape; 2] = [row::DOCUMENTS, row::REVISIONS];
+pub const SHAPES: [Shape; 3] = [parts::PARTS, parts::CHANGES, row::REVISIONS];
 
 /// The most bytes in each of the publisher, the summary and the version of the node.
 pub const MAX_WORDS: usize = 256;
@@ -143,6 +170,8 @@ pub struct Digests {
     digest: Digest,
     /// In the order of [`Section::ALL`].
     sections: [Digest; Section::ALL.len()],
+    /// That of the parts that the revision changed.
+    changed_parts: Digest,
 }
 
 impl Digests {
@@ -170,14 +199,16 @@ impl Digests {
 
 /// The head as the base of the next revision: each section of it was read and held against its digest.
 ///
-/// That takes time, so it is done before the change that publishes. That one takes a section that nobody touches from one
+/// That takes time, so it is done before the change that publishes. That one takes a part that nobody touches from one
 /// of these and from nowhere else, and so whoever is told of a new revision can read it. Somebody who
 /// alters the file by hand after this reading is not noticed there, as nobody is who does it after the publication.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Base {
     digests: Option<Digests>,
-    /// What each section takes in memory, in the order of [`Section::ALL`]. `None` for one that is altered.
-    weights: [Option<usize>; Section::ALL.len()],
+    /// The parts of each section, in the order of [`Section::ALL`].
+    lists: [PartList; Section::ALL.len()],
+    /// What each section takes in memory, in the same order.
+    weights: [usize; Section::ALL.len()],
 }
 
 impl Base {
@@ -185,20 +216,23 @@ impl Base {
     ///
     /// # Errors
     ///
-    /// Those of [`head_record`]. A section that is altered is none: the next revision can bring another one for it.
+    /// Those of [`head`](fn@head), for whatever of it is altered, and [`Part::EmptySection`], which no reader of the head
+    /// gets. There is no next revision then.
     pub fn read(moment: &Transaction<'_>) -> Result<Self, Unreadable> {
         let digests = head_record(moment)?.map(|head| head.digests);
-        let mut weights =
-            Section::ALL.map(|section| Some(SectionDocument::empty(section).weight()));
-        for (section, weight) in Section::ALL.into_iter().zip(&mut weights) {
-            let Some(digests) = &digests else { break };
-            *weight = match document(moment, digests, section) {
-                Ok(document) => Some(document.weight()),
-                Err(Unreadable::Altered { .. }) => None,
-                Err(error) => return Err(error),
-            };
+        let (mut lists, mut weights) = (Default::default(), [0; Section::ALL.len()]);
+        if let Some(digests) = &digests {
+            let read = Lists::of_a_base(moment, digests)?;
+            for (section, weight) in Section::ALL.into_iter().zip(&mut weights) {
+                *weight = read.document(moment, section)?.weight();
+            }
+            lists = read.into_lists();
         }
-        Ok(Self { digests, weights })
+        Ok(Self {
+            digests,
+            lists,
+            weights,
+        })
     }
 
     /// What names the head. `None` when nothing was published.
@@ -214,25 +248,13 @@ impl Base {
     }
 
     /// What the head takes in memory once `these` stand in the place of its own sections.
-    ///
-    /// # Errors
-    ///
-    /// [`Unreadable::Altered`] for a section that stays and is altered.
-    pub(crate) fn weight_with(&self, these: &[SectionDocument]) -> Result<usize, Unreadable> {
+    pub(crate) fn weight_with(&self, these: &[SectionDocument]) -> usize {
         let weights = Section::ALL.map(|section| {
             let mut these = these.iter();
-            match these.find(|it| it.section() == section) {
-                Some(document) => Ok(document.weight()),
-                None => self.weight_of(section),
-            }
+            let this = these.find(|it| it.section() == section);
+            this.map_or(self.weights[section as usize], SectionDocument::weight)
         });
         weights.into_iter().sum()
-    }
-
-    fn weight_of(&self, section: Section) -> Result<usize, Unreadable> {
-        let revision = self.number().unwrap_or(0);
-        let part = Part::Section(section);
-        self.weights[section as usize].ok_or(Unreadable::Altered { revision, part })
     }
 }
 
@@ -265,7 +287,7 @@ impl fmt::Debug for RevisionRecord {
 
 /// A published revision, as it was published. Its debug form shows no more than that of a [`RevisionRecord`].
 ///
-/// A copy shares the text of every section with this one.
+/// A copy shares the texts of every section with this one.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Revision {
     /// What names it and its sections.
@@ -306,8 +328,12 @@ impl Revision {
 ///
 /// The writer of the change has the tables of [`SHAPES`]. The number is always the one after the head, so none is
 /// given twice and none is left out. The head has to have the number and the digest of the [base](Base), and with them
-/// every section that was read there. Of each that stays only whether it is still there is looked at here, because
-/// nobody else can write until the change ends.
+/// every section that was read there. Of each part that stays only whether it is still there is looked at here, because
+/// nobody else can write until the change ends. The digests of the new revision come from the lists of the base and from the
+/// publication, and never from what the tables say by now.
+///
+/// It stores the parts that the new revision has and the head has not, or has with another digest, and names these and the
+/// ones that it empties. So a section that is published as it was changes nothing.
 ///
 /// # When nobody knows whether it was stored
 ///
@@ -330,22 +356,33 @@ pub(crate) fn publish(
         let [base, head] = [base, &head].map(|it| it.as_ref().map(Digests::revision));
         return Err(NotPublished::HeadMoved { base, head });
     }
-    let row = next(publication)?;
+    let Next { row, changed } = next(publication)?;
+    parts::expect_none_later(change, publication.base.number())?;
 
-    for section in Section::ALL {
-        let document = match (publication.touched(section), base) {
-            (Some(document), _) => document,
-            (None, None) => &SectionDocument::empty(section),
-            (None, Some(base)) => {
-                row::expect(change, base, section)?;
-                continue;
+    let mut texts = parts::Texts::of(change)?;
+    for (section, was) in Section::ALL.into_iter().zip(&publication.base.lists) {
+        let touched = publication.touched(section);
+        let touched = touched.map(|document| document.parts().parts());
+        for (name, digest) in was.digests() {
+            let stays = touched.is_none_or(|parts| {
+                let part = parts.get(name);
+                part.is_some_and(|part| part.digest() == *digest)
+            });
+            if stays && !texts.has(*digest)? {
+                let revision = publication.base.number().unwrap_or(0);
+                let part = Part::OfSection(section, *name);
+                return Err(Unreadable::Altered { revision, part }.into());
             }
-        };
-        if !row::keep(change, document)? {
-            return Err(NotPublished::OtherContent(section));
+        }
+        for (name, part) in touched.into_iter().flatten() {
+            let is_new = was.digests().get(name) != Some(&part.digest());
+            if is_new && !texts.keep(part)? {
+                return Err(NotPublished::OtherContent(section, *name));
+            }
         }
     }
     row.insert(change)?;
+    parts::insert(change, row.number, &changed)?;
     row.digests().map_err(NotPublished::Unreadable)
 }
 
@@ -355,13 +392,18 @@ pub(crate) fn publish(
 ///
 /// Those of [`publish`] that come from the publication and not from the store.
 pub(crate) fn digests_of(publication: &Publication<'_>) -> Result<Digests, NotPublished> {
-    next(publication)?
-        .digests()
-        .map_err(NotPublished::Unreadable)
+    let next = next(publication)?;
+    next.row.digests().map_err(NotPublished::Unreadable)
 }
 
-/// The row of the revision that comes of `publication`. It needs nothing of the store.
-fn next(publication: &Publication<'_>) -> Result<Row, NotPublished> {
+/// The next revision, before anything of it is stored.
+struct Next {
+    row: Row,
+    changed: ChangedParts,
+}
+
+/// The revision that comes of `publication`. It needs nothing of the store.
+fn next(publication: &Publication<'_>) -> Result<Next, NotPublished> {
     for (what, words) in [
         (
             "publisher",
@@ -375,26 +417,27 @@ fn next(publication: &Publication<'_>) -> Result<Row, NotPublished> {
         }
     }
     let base = publication.base;
-    let mut sections = Section::ALL.map(|section| match &base.digests {
-        Some(digests) => digests.sections[section as usize],
-        None => SectionDocument::empty(section).digest(),
-    });
     for section in Section::ALL {
         let all = publication.sections.iter();
         if all.filter(|it| it.section() == section).count() > 1 {
             return Err(NotPublished::SectionTwice(section));
         }
-        match publication.touched(section) {
-            Some(document) => sections[section as usize] = document.digest(),
-            // One that is gone is put back when another section gets the same content.
-            None if publication
-                .sections
-                .iter()
-                .any(|it| it.digest() == sections[section as usize]) => {}
-            None => drop(base.weight_of(section)?),
-        }
     }
-    Row::next(base.number().unwrap_or(0), publication, &sections)
+    let lists = Section::ALL.map(|section| {
+        let touched = publication.touched(section);
+        touched.map(|document| document.parts().list())
+    });
+    let sections = Section::ALL.into_iter().zip(&base.lists).zip(&lists);
+    let moved = sections.filter_map(|((section, was), is)| Some((section, was, is.as_ref()?)));
+    let changed = ChangedParts::between(moved);
+    let digests = Section::ALL.map(|section| {
+        let stays = || base.lists[section as usize].digest();
+        let touched = publication.touched(section);
+        touched.map_or_else(stays, SectionDocument::digest)
+    });
+    let head = base.number().unwrap_or(0);
+    let row = Row::next(head, publication, &digests, changed.digest())?;
+    Ok(Next { row, changed })
 }
 
 /// The newest revision. `None` when nothing was published.
@@ -431,20 +474,20 @@ pub(crate) fn read_beside(
     found(moment, revision)?.revision(moment, these)
 }
 
-/// The record of the newest revision, without its documents. `None` when nothing was published.
+/// The record of the newest revision, without its sections. `None` when nothing was published.
 ///
 /// # Errors
 ///
-/// Those of [`head`], but for a document that is altered: nobody looks at one.
+/// Those of [`head`], but for what is altered in a section or in what the revision changed: nobody looks at that.
 pub fn head_record(moment: &Transaction<'_>) -> Result<Option<RevisionRecord>, Unreadable> {
     row::head(moment)?.map(Row::record).transpose()
 }
 
-/// The record of the revision with this number, without its documents.
+/// The record of the revision with this number, without its sections.
 ///
 /// # Errors
 ///
-/// Those of [`read`](fn@read), but for a document that is altered: nobody looks at one.
+/// Those of [`read`](fn@read), but for what is altered in a section or in what the revision changed: nobody looks at that.
 pub fn read_record(moment: &Transaction<'_>, revision: u64) -> Result<RevisionRecord, Unreadable> {
     found(moment, revision)?.record()
 }
@@ -509,10 +552,16 @@ pub enum Part {
     Row,
     /// That it is the last one: SQLite has not kept its number as the highest. A later one may be gone.
     Last,
-    /// Who published it, when, why, what checked it, or the list of its section digests.
+    /// Who published it, when, why, what checked it, the list of its section digests, or which parts it changed. Or somebody
+    /// has put a name into the store that is longer than any.
     Record,
-    /// What it says in this section.
+    /// Which parts it has in this section.
     Section(Section),
+    /// That it has nothing in this section: a part is named there. Whoever reads the revision does not look for one, so only
+    /// what the next revision is made from is refused.
+    EmptySection(Section),
+    /// What it says in this part of this section: that is missing or altered, or it has something else in it than rows.
+    OfSection(Section, PartName),
 }
 
 /// Why a revision was not published.
@@ -535,9 +584,18 @@ pub enum NotPublished {
     TooManyPins,
     /// The same section is there twice.
     SectionTwice(Section),
-    /// The store has another text under the digest of the document for this section. An earlier revision has the
+    /// The store has another text under the digest of this part of this section. An earlier revision has the
     /// same content there, and somebody has altered it. It is not written over.
-    OtherContent(Section),
+    OtherContent(Section, PartName),
+    /// A part is named under a number above that of the head, or under any when there is no head, so somebody has written to
+    /// the store. The revision that gets this number would take it for its own.
+    NamedLater {
+        /// The number. It is 0 for one that no revision can have, and 1 when nothing was published and the row cannot be
+        /// found by its number.
+        revision: u64,
+        /// The section and the part, when the row names any that there can be.
+        part: Option<(Section, PartName)>,
+    },
 }
 
 impl From<StoreError> for Unreadable {
@@ -591,6 +649,16 @@ impl fmt::Display for Unreadable {
                     Part::Section(section) => {
                         write!(f, "its section {} is altered", section.name())
                     }
+                    Part::EmptySection(section) => write!(
+                        f,
+                        "its section {} is empty, and the store has a part for it",
+                        section.name()
+                    ),
+                    Part::OfSection(section, part) => write!(
+                        f,
+                        "the part {part} of its section {} is missing or altered",
+                        section.name()
+                    ),
                 }
             }
         }
@@ -620,11 +688,24 @@ impl fmt::Display for NotPublished {
             Self::SectionTwice(section) => {
                 write!(f, "the section {} is there twice", section.name())
             }
-            Self::OtherContent(section) => write!(
+            Self::OtherContent(section, part) => write!(
                 f,
-                "the node store has another text for this content of the section {}: it was altered",
+                "the node store has another text for this content of the part {part} of the section {}: it was altered",
                 section.name()
             ),
+            Self::NamedLater { revision, part } => {
+                write!(f, "the node store has ")?;
+                match part {
+                    Some((section, part)) => {
+                        write!(f, "the part {part} of the section {}", section.name())?;
+                    }
+                    None => f.write_str("a part that cannot be read")?,
+                }
+                write!(
+                    f,
+                    " under the site revision {revision}, which nobody has published: it was altered"
+                )
+            }
         }
     }
 }
