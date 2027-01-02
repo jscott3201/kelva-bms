@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use kelva_base::digest::Digest;
-use kelva_base::store::Shape;
+use kelva_base::store::{Shape, StoreError};
 use rusqlite::types::ValueRef;
 use rusqlite::{OptionalExtension, Row, Statement, Transaction};
 
@@ -322,8 +322,9 @@ SELECT EXISTS (SELECT 1 FROM model_revision_part NOT INDEXED)
     OR EXISTS (SELECT 1 FROM model_revision_part INDEXED BY model_revision_part_by_part)
     OR EXISTS (SELECT 1 FROM model_revision_part INDEXED BY model_revision_part_by_revision)";
     let later = if head.is_none() && change.query_row(any, [], |row| row.get(0))? {
-        // It is an error when only the index has the row.
-        Some(later.unwrap_or((1, None)))
+        // It is an error when only the index has the row, and the refusal says that already. But an I/O error has to end the
+        // connection, and the store counts one only when it becomes a `StoreError`.
+        Some(later.map_err(StoreError::from).unwrap_or((1, None)))
     } else {
         later.optional()?
     };

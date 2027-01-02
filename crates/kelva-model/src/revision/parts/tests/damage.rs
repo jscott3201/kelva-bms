@@ -4,6 +4,7 @@ use rusqlite::{Connection, ErrorCode};
 
 use super::*;
 use crate::revision::{head, last_changes, read_record};
+use crate::rollback::{NotReversed, reverse_of};
 use crate::rows::{HeadNotRead, HeadRows, RowId, Rows};
 
 /// What everybody who reads what a revision says in `drivers` gets, and whoever asks who has changed the first point last.
@@ -18,19 +19,20 @@ fn readers(site: &mut Site, revision: u64) -> Vec<(&'static str, Result<(), Unre
             HeadNotRead::Unreadable(error) => error,
             other => panic!("{other}"),
         });
+        let back = reverse_of(&RULES, moment, 4, 4).map_err(|error| match error {
+            NotReversed::Draft(DraftRefused::Revision(error)) => error,
+            other => panic!("{other}"),
+        });
         vec![
             ("the head", head(moment).map(drop)),
             ("the base of the next one", Base::read(moment).map(drop)),
             ("the rows of the head", rows.map(drop)),
+            ("a rollback", back.map(drop)),
         ]
     };
     let of_any = |moment: &Transaction<'_>, of: &Digests| {
         let rows = || Rows::of(moment, Some(of));
-        // A rollback has asked with the base.
-        let section = expect_no_long_name(moment, of)
-            .and_then(|()| rows::section(moment, Some(of), Section::Drivers, |_| Ok(())));
         vec![
-            ("the rows of a section", section.map(drop)),
             ("a row", rows().row(&declared::POINT, &pt(1)).map(drop)),
             ("a row anywhere", rows().row_in(&only, &row).map(drop)),
             ("what it weighs", rows().weight_of(&only).map(drop)),
