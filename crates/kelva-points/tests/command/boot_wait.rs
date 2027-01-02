@@ -595,11 +595,13 @@ async fn a_clock_that_is_known_after_nine_minutes_still_decides() {
 
 /// The clock is 20 minutes fast until the time service sets it, right after another reading of it each round. That is around
 /// the last moment of the wait. Either the clock is known then or it is not, for all of them, and never as it was before.
-#[tokio::test(start_paused = true)]
-async fn a_synchronisation_at_the_last_moment_judges_every_claim_by_the_right_clock_or_by_none() {
+///
+/// It is known after one reading and after two, and not after three or more. So the odd numbers of readings and the even
+/// ones each meet both, and each are a test. The even ones have the first round too, so that they still meet both when the
+/// node reads the clock once less before it decides.
+async fn all_are_judged_by_the_right_clock_or_by_none(rounds: &[usize]) {
     let mut in_force = 0;
-    let rounds = 1..=12;
-    for readings in rounds.clone() {
+    for &readings in rounds {
         let (site, claims) = after_a_loss_of_power([60, 60]).await;
         let began = site.now();
         let (second, trust) = waiting("second");
@@ -623,5 +625,15 @@ async fn a_synchronisation_at_the_last_moment_judges_every_claim_by_the_right_cl
             in_force += 1;
         }
     }
-    assert!((1..rounds.count()).contains(&in_force), "{in_force}");
+    assert!((1..rounds.len()).contains(&in_force), "{in_force}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_synchronisation_after_an_odd_count_of_readings_judges_all_by_the_right_clock_or_none() {
+    all_are_judged_by_the_right_clock_or_by_none(&[1, 3, 5, 7, 9, 11]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_synchronisation_after_an_even_count_of_readings_judges_all_by_the_right_clock_or_none() {
+    all_are_judged_by_the_right_clock_or_by_none(&[1, 2, 4, 6, 8, 10, 12]).await;
 }
