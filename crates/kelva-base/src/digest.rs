@@ -83,10 +83,12 @@ mod tests {
 
     /// The publisher of the algorithm gives these values: in FIPS 180-2, appendix B, for "abc" (one block, B.1), for
     /// 448 bits (two blocks, B.2) and for a million times "a" (15,626 blocks, B.3), and for the empty input in the
-    /// test vectors of its validation program (SHA256ShortMsg, length 0).
+    /// test vectors of its validation program (SHA256ShortMsg, length 0). The publisher gives none for the bytes 0 to
+    /// 255, whose blocks all differ from each other: that value is what `sha256sum` of GNU coreutils gives.
     #[test]
     fn a_digest_is_the_sha_256_of_the_bytes_and_prints_as_hex() {
         let million = vec![b'a'; 1_000_000];
+        let counting: Vec<u8> = (0..=u8::MAX).collect();
         for (content, text) in [
             (
                 &b""[..],
@@ -103,6 +105,10 @@ mod tests {
             (
                 &million,
                 "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
+            ),
+            (
+                &counting,
+                "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880",
             ),
         ] {
             let digest = Digest::of(content);
