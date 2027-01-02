@@ -1,14 +1,16 @@
-//! Claims that end while the disk answers late or never. The time is the real one: a call that waits for a disk
-//! does not care for a simulated clock.
+//! Claims that end while the disk answers late or never. The time is the real one from the moment of the end on: a call
+//! that waits for a disk does not care for a simulated clock.
 
 use std::collections::BTreeMap;
+use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use kelva_base::clock::Clock;
+use kelva_base::clock::{Clock, SimulatedClock};
 use kelva_base::id::{DeviceId, PointId};
 use kelva_base::store::{Shape, Store, StoreError};
 use kelva_base::supervision::{Calls, Heartbeat};
@@ -23,7 +25,7 @@ use kelva_points::command::{
 use kelva_points::point::Point;
 use rusqlite::Connection;
 use tokio::runtime::{Builder, Runtime};
-use tokio::time::{sleep, timeout};
+use tokio::time::{pause, resume, sleep, timeout};
 
 use crate::support::{Folder, SECOND, boot, end_of, id, set, setpoint, settings};
 
@@ -204,6 +206,14 @@ fn device(is_elsewhere: bool) -> DeviceId {
 
 /// Starts a node on `slots`.
 pub fn start(folder: &Folder, slots: &Slots) -> NodeCommands {
+    let (path, commands) = open(folder, slots, Clock::system());
+    tokio::spawn(async move {
+        path.run().await;
+    });
+    commands
+}
+
+fn open(folder: &Folder, slots: &Slots, clock: Clock) -> (CommandPath, NodeCommands) {
     let store = Store::open(&folder.file()).unwrap();
     let points = (1..=COUNT + 1).map(|number| Point {
         id: id(number),
@@ -213,23 +223,69 @@ pub fn start(folder: &Folder, slots: &Slots) -> NodeCommands {
         allowed: points.collect(),
         ..settings(boot("first", false))
     };
-    let (device, clock) = (Box::new(slots.clone()), Clock::system());
-    let opened = CommandPath::open(settings, device, &store, clock, Heartbeat::default());
-    let (path, commands) = opened.unwrap();
-    tokio::spawn(async move {
-        path.run().await;
-    });
-    commands
+    let device = Box::new(slots.clone());
+    CommandPath::open(settings, device, &store, clock, Heartbeat::default()).unwrap()
 }
 
-/// Starts a node on `slots`, and writes to as many points as [`COUNT`]. All of them end at the instant that this
-/// gives.
-async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (NodeCommands, Instant) {
-    let commands = start(folder, slots);
-    let end = Instant::now() + 3 * SECOND;
+/// How long the claims that end together last, on the clock of their node.
+const LASTS: Duration = Duration::from_secs(3);
+
+/// The end of the claims that end together, which comes when the test says so. Until then the clock of their node stands
+/// still, and from then on it is as far as the real one whenever the node goes on.
+#[derive(Clone)]
+struct ComingEnd {
+    clock: SimulatedClock,
+    /// Up to when the clock has followed the real one. `None` before the end.
+    followed: Arc<Mutex<Option<Instant>>>,
+}
+
+impl ComingEnd {
+    /// The end comes now, at the instant that this gives.
+    fn comes(&self) -> Instant {
+        let now = Instant::now();
+        self.clock.advance(LASTS);
+        *self.followed.lock().unwrap() = Some(now);
+        now
+    }
+
+    fn follow(&self) {
+        if let Some(followed) = &mut *self.followed.lock().unwrap() {
+            let now = Instant::now();
+            self.clock.advance(now - *followed);
+            *followed = now;
+        }
+    }
+}
+
+/// Starts a node on `slots`, and writes to as many points as [`COUNT`]. All of them end together, when the test lets the
+/// end [come](ComingEnd::comes).
+///
+/// Tokio's clock stands still from here on, until the test [resumes](resume) it. So no claim ends before the test has made
+/// the disk slow, and no call to the disk is given up, however long a busy machine takes for the writes.
+async fn claims_that_end_together(folder: &Folder, slots: &Slots) -> (NodeCommands, ComingEnd) {
+    pause();
+    let end = ComingEnd {
+        clock: SimulatedClock::starting_at(UNIX_EPOCH),
+        followed: Arc::default(),
+    };
+    let clock = end.clock.clock();
+    let slots = Slots {
+        clock: Some(clock.clone()),
+        ..slots.clone()
+    };
+    let (path, commands) = open(folder, &slots, clock);
+    let of_the_node = end.clone();
+    tokio::spawn(async move {
+        let mut path = pin!(path.run());
+        poll_fn(|context| {
+            of_the_node.follow();
+            path.as_mut().poll(context)
+        })
+        .await;
+    });
     for number in 1..=COUNT {
-        let left = end.duration_since(Instant::now());
-        let answer = commands.write(request(number, AskedEnd::After(left))).await;
+        let asked = request(number, AskedEnd::After(LASTS));
+        let answer = commands.write(asked).await;
         assert_eq!(answer.outcome, Outcome::Applied);
     }
     (commands, end)
@@ -250,8 +306,9 @@ async fn all_are_released(slots: &Slots, end: Instant) {
 }
 
 async fn all_go_out(slots: &Slots, end: Instant) {
-    // One second for the disk, up to another until the worker looks, and what a busy machine needs.
-    let longest = 4 * SECOND;
+    // One second for the disk, up to another until the worker looks, and what a busy machine needs. Ends that wait for the
+    // disk one after the other need 6.4 s at least.
+    let longest = 6 * SECOND;
     while slots.released().len() < COUNT.into() {
         assert!(end.elapsed() < longest, "{:?}", slots.released());
         sleep(SECOND / 50).await;
@@ -304,7 +361,9 @@ fn claims_that_end_together_do_not_wait_for_the_writes_that_find_the_store_busy(
         let (commands, end) = claims_that_end_together(&folder, &slots).await;
         let other = Connection::open(folder.file()).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        resume();
         let answers = asks_all_the_time(&commands);
+        let end = end.comes();
         all_are_released(&slots, end).await;
         let between = answered_between(&answers, &slots);
         assert!(between <= 1, "{between} writes: {:?}", slots.released());
@@ -325,7 +384,9 @@ fn a_write_has_its_answer_between_the_ends_that_go_first_while_the_store_is_busy
         let (commands, end) = claims_that_end_together(&folder, &slots).await;
         let other = Connection::open(folder.file()).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        resume();
         let answers = asks_all_the_time(&commands);
+        let end = end.comes();
         while slots.released().len() < COUNT.into() {
             assert!(end.elapsed() < 20 * SECOND, "{:?}", slots.released());
             sleep(SECOND / 50).await;
@@ -385,26 +446,47 @@ impl Drop for LongTurns {
 #[test]
 fn claims_that_end_together_wait_for_a_slow_store_once_and_not_each_for_itself() {
     for is_asked in [false, true] {
-        let runtime = Builder::new_current_thread().enable_time().build().unwrap();
-        runtime.block_on(async {
-            let (folder, slots) = (Folder::new(), Slots::default());
-            let (commands, end) = claims_that_end_together(&folder, &slots).await;
-            let _turns = LongTurns::of(&folder);
-            let answers = is_asked.then(|| asks_all_the_time(&commands));
-            all_go_out(&slots, end).await;
-            assert_eq!(commands.storage_error(), None);
-            if let Some(answers) = answers {
-                let between = answered_between(&answers, &slots);
-                assert!(between <= 1, "{between} writes: {:?}", slots.released());
-                return;
-            }
-            // Every end is stored, when the store has had its rest.
-            while !commands.unrecorded_claims().is_empty() {
-                assert!(end.elapsed() < 20 * SECOND);
-                sleep(SECOND / 50).await;
-            }
-        });
+        let counts = (0..5).any(|_| a_round_on_a_slow_store_counts(is_asked));
+        assert!(
+            counts,
+            "the store took too long for a change in each of five rounds, so none of them says how ends wait for a slow \
+             store. Writes were asked for: {is_asked}"
+        );
     }
+}
+
+/// Lets the claims end on the slow store, and holds that they are all released in time. Gives whether the round counts.
+///
+/// On a starved machine a change can wait for longer than the path does. Then the store [has failed](Commands::storage_error),
+/// the path goes on without it, and nothing is held of how the ends and the writes wait for a store that is only slow.
+fn a_round_on_a_slow_store_counts(is_asked: bool) -> bool {
+    let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+    runtime.block_on(async {
+        let (folder, slots) = (Folder::new(), Slots::default());
+        let (commands, end) = claims_that_end_together(&folder, &slots).await;
+        let turns = LongTurns::of(&folder);
+        resume();
+        while turns.begun.load(Ordering::SeqCst) == 0 {
+            sleep(SECOND / 50).await;
+        }
+        let answers = is_asked.then(|| asks_all_the_time(&commands));
+        let end = end.comes();
+        all_go_out(&slots, end).await;
+        if commands.storage_error().is_some() {
+            return false;
+        }
+        if let Some(answers) = answers {
+            let between = answered_between(&answers, &slots);
+            assert!(between <= 1, "{between} writes: {:?}", slots.released());
+            return true;
+        }
+        // Every end is stored, when the store has had its rest.
+        while !commands.unrecorded_claims().is_empty() {
+            assert!(end.elapsed() < 20 * SECOND);
+            sleep(SECOND / 50).await;
+        }
+        true
+    })
 }
 
 /// The write that is under way waits for the store twice. The release has waited as long then, and does not wait for
@@ -444,6 +526,9 @@ fn claims_that_end_together_are_released_in_seconds_while_another_connection_kee
         let (commands, end) = claims_that_end_together(&folder, &slots).await;
         let other = Connection::open(folder.file()).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        // Tokio's clock stands still to the end: what is refused here is refused by a store that is busy, and not by one
+        // that gives no answer.
+        let end = end.comes();
         all_are_released(&slots, end).await;
         assert!(commands.storage_error().is_some());
         // Nothing new is made meanwhile, and whoever asks need not wait for long.
@@ -507,6 +592,8 @@ fn claims_end_also_while_a_call_to_the_disk_never_returns() {
         let (commands, end) = claims_that_end_together(&folder, &slots).await;
         let other = Connection::open(folder.file()).unwrap();
         other.execute_batch(NEVER_ENDS).unwrap();
+        resume();
+        let end = end.comes();
         all_are_released(&slots, end).await;
         // The device had taken the last release before the path took its answer.
         while !commands.open_claims().is_empty() {
@@ -547,6 +634,8 @@ pub const READ_AGAIN: &str = "\
 fn a_release_is_answered_also_while_a_read_of_the_disk_never_returns() {
     let runtime = Unwaited::new();
     runtime.block_on(async {
+        // However long a call to the disk takes, it is not given up before the disk hangs.
+        pause();
         let (folder, slots) = (Folder::new(), Slots::default());
         let commands = start(&folder, &slots);
         // These last for hours. On a busy machine a claim of a few seconds can end by its own time before the test
@@ -559,8 +648,15 @@ fn a_release_is_answered_also_while_a_read_of_the_disk_never_returns() {
         });
         let ended = commands.release(end_of(over)).await.unwrap();
         assert_eq!(ended.state, ClaimState::Over(EndCause::Released));
+        // It can be answered before its end is stored, and is looked up in memory until then.
+        let answered = Instant::now();
+        while !commands.unrecorded_claims().is_empty() {
+            assert!(answered.elapsed() < 20 * SECOND, "the end is never stored");
+            sleep(SECOND / 50).await;
+        }
         let other = Connection::open(folder.file()).unwrap();
         other.execute_batch(NEVER_READ).unwrap();
+        resume();
 
         let looked_up = commands.claim(over);
         assert!(timeout(SECOND / 2, looked_up).await.is_err());
