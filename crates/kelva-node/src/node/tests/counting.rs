@@ -355,14 +355,14 @@ async fn a_service_that_an_earlier_build_did_not_know_gets_its_id_at_the_next_st
     let rows = "SELECT code || ' ' || id FROM base_service ORDER BY code";
     let building = after("DELETE FROM base_service WHERE code = 'node_file'").await;
     let before = ask(&building, rows);
-    assert_eq!(before.len(), 2, "{before:?}");
+    assert_eq!(before.len(), 3, "{before:?}");
     let mut found = Vec::new();
     for _ in 0..2 {
         let node = building.start("second").await;
         assert!(node.node.stop().await.is_in_order());
         let now = ask(&building, rows);
-        assert_eq!(now[..2], before);
-        assert!(now[2].starts_with("node_file sv_"), "{now:?}");
+        assert_eq!(now[..3], before);
+        assert!(now[3].starts_with("node_file sv_"), "{now:?}");
         found.push(now);
     }
     // The start after it gives none a second time.

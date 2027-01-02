@@ -93,6 +93,7 @@ pub(super) struct Journal {
     by: ServiceId,
     recorder: ServiceId,
     node_file: ServiceId,
+    health_events: ServiceId,
     began: u64,
 }
 
@@ -122,18 +123,20 @@ impl Journal {
         let counted = writer.change(|change| {
             let start = start::raise(change)?;
             journal_id(change, journal.ok_or(NotCounted::NoId)?)?;
-            let (mut by, mut recorder, mut node_file) = (None, None, None);
+            let (mut by, mut recorder, mut node_file, mut health_events) = (None, None, None, None);
             for (service, fresh) in fresh {
                 let id = service.id(change, fresh.ok_or(NotCounted::NoId)?)?;
                 match service {
                     NodeService::Node => by = Some(id),
                     NodeService::EventRecorder => recorder = Some(id),
                     NodeService::NodeFile => node_file = Some(id),
+                    NodeService::HealthEvents => health_events = Some(id),
                 }
             }
             let by = by.ok_or(NotCounted::NoId)?;
             let recorder = recorder.ok_or(NotCounted::NoId)?;
             let node_file = node_file.ok_or(NotCounted::NoId)?;
+            let health_events = health_events.ok_or(NotCounted::NoId)?;
             let stamps = Stamps::new(clock, trust, boot, Some(start))?;
             let started = Started {
                 node_version: env!("CARGO_PKG_VERSION"),
@@ -148,9 +151,14 @@ impl Journal {
             if let Some(zone_data) = zone_data {
                 append(change, &entry(stamps.now(), by, zone_data)?)?;
             }
-            Ok((start, stamps, [by, recorder, node_file], began))
+            Ok((
+                start,
+                stamps,
+                [by, recorder, node_file, health_events],
+                began,
+            ))
         });
-        let (start, stamps, [by, recorder, node_file], began) =
+        let (start, stamps, [by, recorder, node_file, health_events], began) =
             counted.map_err(StartFailed::NotCounted)?;
         let journal = Self {
             writer,
@@ -158,6 +166,7 @@ impl Journal {
             by,
             recorder,
             node_file,
+            health_events,
             began,
         };
         Ok((start, journal))
@@ -186,6 +195,15 @@ impl Journal {
     /// The one who changes the site for the node file.
     pub(super) const fn node_file(&self) -> ServiceId {
         self.node_file
+    }
+
+    /// The one who writes the entries of the health of the networks and the devices.
+    #[expect(
+        dead_code,
+        reason = "the service that writes them comes with the next pull request"
+    )]
+    pub(super) const fn health_events(&self) -> ServiceId {
+        self.health_events
     }
 
     /// The number of the entry with which this start began. Every fault event of this start has a higher one.

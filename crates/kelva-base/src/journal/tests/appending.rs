@@ -448,6 +448,7 @@ fn every_service_has_a_code_and_a_name_of_its_own() {
         ("node", "Node"),
         ("event_recorder", "Event recorder"),
         ("node_file", "Node file"),
+        ("health_events", "Health events"),
     ];
     assert_eq!(words, expected);
 }
