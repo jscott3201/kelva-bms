@@ -68,7 +68,7 @@ fn as_long_as_such_a_row_may_be_there_nothing_is_told_of_its_device_and_the_log_
         assert_eq!(site.store.kept.rows().is_empty(), is_gone);
         if !is_gone {
             site.run(5 * MINUTE, 30 * SECOND);
-            // The removal and the device beside it, and never the device of the row.
+            // Nothing was stored since, of either device.
             assert_eq!(site.store.kept.rows().len(), 1);
             assert_eq!(site.store.kept.told().len(), 1);
         }
@@ -85,6 +85,33 @@ fn as_long_as_such_a_row_may_be_there_nothing_is_told_of_its_device_and_the_log_
         assert_eq!((told.len(), site.store.kept.rows().len()), (3, 2));
         assert_eq!(log.with(SPOILED).len(), 1);
     }
+}
+
+#[test]
+fn a_row_that_the_store_never_lets_go_holds_up_no_other_device() {
+    let log = Log::new();
+    let [.., by_its_state] = spoiled();
+    let refuses = "CREATE TRIGGER stays BEFORE DELETE ON node_told_health
+        BEGIN SELECT RAISE(ABORT, 'no'); END";
+    let mut site = starts_after(&by_its_state);
+    site.store.kept.by_hand(refuses);
+    site.says(1, Offline);
+    site.run(2 * MINUTE, SECOND);
+    // Each look tries it once, and the store took one change beside that.
+    assert_eq!(site.store.tries, 120 + 1);
+    let told = site.store.kept.told();
+    assert_eq!(
+        (told.len(), &told[1].subject),
+        (2, &device_id(1).to_string())
+    );
+    site.store.kept.by_hand("DROP TRIGGER stays");
+    site.look().unwrap();
+    let told = site.store.kept.told();
+    assert_eq!(
+        (told.len(), &told[2].subject),
+        (3, &device_id(0).to_string())
+    );
+    assert_eq!(log.with(SPOILED).len(), 1);
 }
 
 /// The row id of one that is gone is free, and the next row of anybody gets it.
