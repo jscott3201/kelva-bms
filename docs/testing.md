@@ -325,6 +325,18 @@ read and the order of a step.
   that is the fault. If the change is meant, put the number that the failed test prints into `DIGEST`, and say in the pull
   request which balance or loop changed and why. Never do so for a number that differs between two machines.
 
+## A fault case
+
+A fault case is a file `<id>.case.json` that says which faults a simulated or a measured building has, and when. Its format,
+`ocl/fault-case/v1`, is the library's, and so is the reader that judges the library's own cases. `kelva-bench-fault-case`
+reads the same files for the bench, strictly: what it does not know is an error and never passed over. An error has a name of
+the format, the line, the place as a JSON Pointer, and what was expected there. The crate's page
+([`lib.rs`](../bench/crates/kelva-bench-fault-case/src/lib.rs)) says what is refused and what is left to the library's reader.
+
+A case never says what a fault rule should find. A file that names a rule, or has a field of the labels, is refused.
+
+Its tests are tables: each row changes one thing in a whole case, and says the line, the name and the pointer of the error.
+
 ## Tests again and again under load
 
 A test that is red by chance, once in fifty runs, is green in most runs of the gate. It shows itself in many runs, and

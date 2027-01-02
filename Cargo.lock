@@ -868,6 +868,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kelva-bench-fault-case"
+version = "0.2.0"
+dependencies = [
+ "kelva-base",
+ "open-control-library",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kelva-bench-load"
 version = "0.2.0"
 dependencies = [
