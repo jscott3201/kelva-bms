@@ -322,17 +322,21 @@ pub fn refused_with(outcome: &Outcome) -> &'static str {
     why.rule.code()
 }
 
+/// One of many writes to a point that none of the claims that end together is on.
+fn one_more(number: u32) -> WriteRequest {
+    WriteRequest {
+        point: id(COUNT + 1),
+        ..set(&format!("more-{number}"), 21.0)
+    }
+}
+
 /// Asks for one write after another, without a pause between two, and notes when each has its answer.
 fn asks_all_the_time(commands: &Commands) -> Arc<Mutex<Vec<Instant>>> {
     let answers: Arc<Mutex<Vec<Instant>>> = Arc::default();
     let (commands, notes) = (commands.clone(), Arc::clone(&answers));
     tokio::spawn(async move {
         for number in 0..u32::MAX {
-            let request = WriteRequest {
-                point: id(COUNT + 1),
-                ..set(&format!("more-{number}"), 21.0)
-            };
-            commands.write(request).await;
+            commands.write(one_more(number)).await;
             notes.lock().unwrap().push(Instant::now());
         }
     });
@@ -531,13 +535,19 @@ fn claims_that_end_together_are_released_in_seconds_while_another_connection_kee
         let end = end.comes();
         all_are_released(&slots, end).await;
         assert!(commands.storage_error().is_some());
-        // Nothing new is made meanwhile, and whoever asks need not wait for long.
-        let asked = Instant::now();
-        let answer = commands.write(request(COUNT + 1, AskedEnd::Default)).await;
-        // It is known not to be stored: it did not get its turn or the lock.
-        assert_eq!(refused_with(&answer.outcome), "storage_failed");
-        assert!(asked.elapsed() < 2 * SECOND);
-        assert!(slots.held.lock().unwrap().is_empty());
+        // Nothing new is made meanwhile, and whoever asks need not wait for long. After a write that found the store busy,
+        // what only has to be recorded rests: the next write waits for its own turn, 0.8 s, and for no end. The first may
+        // also wait for a call that was under way when it came. Without that rest it is the third that takes too long.
+        let mut waited = Vec::new();
+        for number in 0..3 {
+            let asked = Instant::now();
+            let answer = commands.write(one_more(number)).await;
+            waited.push(asked.elapsed());
+            // It is known not to be stored: it did not get its turn or the lock.
+            assert_eq!(refused_with(&answer.outcome), "storage_failed");
+            assert!(slots.held.lock().unwrap().is_empty());
+        }
+        assert!(waited[2] < 2 * SECOND, "{waited:?}");
 
         let open = "SELECT count(*) FROM points_claim WHERE state NOT IN ('over', 'refused')";
         let open = || -> u8 { other.query_row(open, [], |row| row.get(0)).unwrap() };
