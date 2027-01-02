@@ -5,6 +5,7 @@ paths:
   - "scripts/**"
   - "Cargo.toml"
   - "deny.toml"
+  - "Cargo.lock"
   - "rust-toolchain.toml"
   - ".config/**"
 ---
@@ -28,8 +29,10 @@ them.
 - `deny.toml` is widened only under an issue. A failing gate is fixed at its cause.
 - `cargo deny` refuses an unsound crate at any depth, an unmaintained one only where a crate of ours
   names it. A reviewer of a pull request that adds a crate reads the unmaintained ones at any depth,
-  with this command in bash or zsh, which exits with 1 while it lists one and leaves `deny.toml` as it is:
-  `cargo deny --locked --config <(sed 's/^unmaintained = .*/unmaintained = "all"/' deny.toml) check advisories`
+  with this command in bash or zsh, run from the root. It leaves `deny.toml` as it is. It prints
+  `advisories ok` when there is none and `advisories FAILED` under the ones it lists; a run that prints
+  neither did not look:
+  `grep '^unmaintained = ' deny.toml && cargo deny --locked --config <(sed 's/^unmaintained = .*/unmaintained = "all"/' deny.toml) check advisories`
 
 ## Later releases, in their notes
 
