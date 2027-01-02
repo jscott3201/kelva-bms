@@ -23,8 +23,10 @@ SECTIONS, and in each the bullets by issue number, then those without an issue b
 date is today's in UTC unless --date names one. It refuses, and writes nothing, when:
 
 - the version is not X.Y.Z or X.Y.Z-rc.N (no `v`), or is not the workspace version in Cargo.toml;
-- README.md or the guide's page "Build from source" has no `git clone` line of this repository, or
-  has one without `--branch vX.Y.Z` for that version (`check --version` refuses this too);
+- in README.md or the guide's page "Build from source", a line that begins with `git clone` is not
+  `git clone --branch vX.Y.Z https://github.com/jscott3201/kelva-bms.git` for that version (spaces
+  before it and what follows a `#` aside), or a page has no such line (`check --version` refuses
+  both too);
 - CHANGELOG.md already has a section for that version or a newer one, in semantic version order (a
   candidate comes before its release, and `## [0.1]`, from before tags took this form, is 0.1.0);
 - a fragment breaks a rule, or there is none;
@@ -68,7 +70,7 @@ UNRELEASED = "## [Unreleased]"
 # The pages whose `git clone` line a person copies to get the release that they describe.
 GUIDE_PAGE = "guide/src/content/docs/develop/build-from-source.md"
 CLONE_PAGES = ("README.md", GUIDE_PAGE)
-REPOSITORY = "jscott3201/kelva-bms"
+REPOSITORY = "https://github.com/jscott3201/kelva-bms.git"
 FORM = "X.Y.Z or X.Y.Z-rc.N, without a `v` (docs/release.md)"
 
 Order = tuple[int, int, int, int, int]
@@ -157,33 +159,27 @@ def agrees(root: Path, version: str) -> list[str]:
 
 
 def clone_lines(root: Path, version: str) -> list[str]:
-    """One message for each of CLONE_PAGES that does not fetch the tag of the version: a page that
-    cannot be read or has no clone line of this repository, and each such line whose `--branch` is
-    missing or names something else. The words after a `#` do not count."""
-    wanted = f"v{version}"
+    """One message for each way a page of CLONE_PAGES does not fetch the tag of the version. A line
+    that begins with `git clone`, after spaces, has to be the one command, without what follows a
+    `#`; each other such line is refused, and so is a page that has none or cannot be read."""
+    wanted = f"git clone --branch v{version} {REPOSITORY}"
     failures = []
     for page in CLONE_PAGES:
         try:
             lines = (root / page).read_text(encoding="utf-8").split("\n")
         except (OSError, UnicodeDecodeError) as error:
-            failures.append(f"{page} cannot be read, so it was not compared with {wanted}: {error}")
+            failures.append(f"{page} cannot be read, so not compared with `{wanted}`: {error}")
             continue
         found = False
         for number, line in enumerate(lines, 1):
-            if "git clone" not in line or REPOSITORY not in line:
+            if not line.lstrip().startswith("git clone"):
                 continue
             found = True
-            words = line.split("git clone", 1)[1].split()
-            end = next((at for at, word in enumerate(words) if word.startswith("#")), len(words))
-            tags = [tag for option, tag in zip(words[:end], words[1:end]) if option == "--branch"]
-            if not tags:
-                failures.append(f"{page} line {number}: the clone line has no `--branch {wanted}`")
-            elif tags[-1] != wanted:
-                failures.append(
-                    f"{page} line {number}: the clone line names {tags[-1]}, not {wanted}"
-                )
+            command = line.split("#", 1)[0].strip()
+            if command != wanted:
+                failures.append(f"{page} line {number}: has `{command}`, not `{wanted}`")
         if not found:
-            failures.append(f"{page} has no `git clone` line of {REPOSITORY}, so none for {wanted}")
+            failures.append(f"{page} has no `git clone` line, so none is `{wanted}`")
     return failures
 
 
@@ -374,7 +370,7 @@ def main(argv: list[str]) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     checking = commands.add_parser("check", allow_abbrev=False, help="check the fragments")
     checking.add_argument("--no-fragments", action="store_true", help="fail while one is left")
-    checking.add_argument("--version", help="X.Y.Z, which Cargo.toml and the newest section name")
+    checking.add_argument("--version", help="X.Y.Z, which Cargo.toml, the newest section and clone lines name")
     assembling = commands.add_parser("assemble", allow_abbrev=False, help="write a release")
     assembling.add_argument("--version", required=True, help="X.Y.Z or X.Y.Z-rc.N, as Cargo.toml")
     assembling.add_argument("--date", help="YYYY-MM-DD, today's in UTC without it")
@@ -385,7 +381,7 @@ def main(argv: list[str]) -> int:
         failures = check(root, args.no_fragments, args.version)
         if not failures:
             none = ", none left" if args.no_fragments else ""
-            named = f", and Cargo.toml and CHANGELOG.md name {args.version}" if args.version else ""
+            named = f", and Cargo.toml, CHANGELOG.md and the clone lines name {args.version}" if args.version else ""
             print(f"Changelog fragments OK{none}{named}.")
     else:
         today = datetime.datetime.now(datetime.UTC).date().isoformat()
@@ -458,7 +454,7 @@ def released(version: str) -> str:
 
 def clone_line(tag: str) -> str:
     """A page with the clone line of this repository at that tag, on its third line."""
-    return f"Fetch it:\n\ngit clone --branch {tag} https://github.com/{REPOSITORY}.git\n"
+    return f"Fetch it:\n\ngit clone --branch {tag} {REPOSITORY}\n"
 
 
 def snapshot(folder: Path) -> dict[str, tuple[bytes, int]]:
@@ -494,7 +490,7 @@ def self_test() -> int:
         def case(name: str, args: list[str], status: int, says: str, *, cargo: str = "0.2.0",
                  manifest: str | None = None, changelog: str = HEAD + FIRST,
                  fragments: dict[str, str] = FRAGMENTS, wrote: str | None = None,
-                 output: bool = False, pages: dict[str, str | None] | None = None) -> str:
+                 output: bool = False, pages: dict[str, str | bytes | None] | None = None) -> str:
             """Run the program on a new tree and compare its status, its words and the tree after;
             return its words. The tree's Cargo.toml names cargo, or is manifest. With wrote,
             CHANGELOG.md holds it after, with the permissions it had, and only the README is left
@@ -512,7 +508,8 @@ def self_test() -> int:
             for page, text in texts.items():
                 if text is not None:
                     (folder / page).parent.mkdir(parents=True, exist_ok=True)
-                    (folder / page).write_text(text, encoding="utf-8")
+                    data = text if isinstance(text, bytes) else text.encode()
+                    (folder / page).write_bytes(data)
             (folder / "Cargo.toml").write_text(manifest or CARGO.format(cargo), encoding="utf-8")
             (folder / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
             (folder / "CHANGELOG.md").chmod(MODE)
@@ -636,7 +633,7 @@ def self_test() -> int:
         # Before a tag: Cargo.toml, the newest section and the tag name one version.
         tagging = ["check", "--no-fragments", "--version", "0.2.0"]
         case("before_a_tag_the_three_agree", tagging, 0,
-             "none left, and Cargo.toml and CHANGELOG.md name 0.2.0", fragments={},
+             "none left, and Cargo.toml, CHANGELOG.md and the clone lines name 0.2.0", fragments={},
              changelog=released("0.2.0"))
         case("before_a_tag_cargo_names_another_version", tagging, 1,
              "the workspace version in Cargo.toml is 0.2.1, not 0.2.0", cargo="0.2.1", fragments={},
@@ -658,17 +655,32 @@ def self_test() -> int:
              "--version 'v0.2.0' is not X.Y.Z or X.Y.Z-rc.N", fragments={},
              changelog=released("0.2.0"))
         # The clone lines name the version too, for both commands.
-        url = f"https://github.com/{REPOSITORY}.git"
-        wrong = {
-            "another_tag": (clone_line("v0.1.9"), "line 3: the clone line names v0.1.9, not v0.2.0"),
-            "no_clone_line": ("Build it from a clone.\n", "has no `git clone` line"),
-            "no_tag": (f"\n\ngit clone {url}\n", "line 3: the clone line has no `--branch v0.2.0`"),
-            "a_tag_in_a_comment": (f"git clone {url} # --branch v0.2.0\n",
-                                   "line 1: the clone line has no `--branch v0.2.0`"),
-            "a_second_line_that_is_wrong": (clone_line("v0.2.0") + clone_line("v0.1.9"),
-                                            "line 6: the clone line names v0.1.9, not v0.2.0"),
-            "a_missing_file": (None, "cannot be read, so it was not compared with v0.2.0"),
+        right = f"git clone --branch v0.2.0 {REPOSITORY}"
+        other = "git clone --branch v0.2.0 https://github.com/someone/kelva-bms.git"
+        second = clone_line("v0.2.0")  # a right line, its command on the third line
+        differs = f"`, not `{right}`"
+        wrong: dict[str, tuple[str | bytes | None, str]] = {
+            "another_tag": (clone_line("v0.1.9"), "line 3: has `git clone --branch v0.1.9 "),
+            "no_clone_line": ("Build it from a clone.\n", "has no `git clone` line, so none is"),
+            "no_tag": (f"git clone {REPOSITORY}\n", f"line 1: has `git clone {REPOSITORY}{differs}"),
+            "a_tag_in_a_comment": (f"git clone {REPOSITORY} # --branch v0.2.0\n",
+                                   f"line 1: has `git clone {REPOSITORY}{differs}"),
+            "a_second_line_that_is_wrong": (second + clone_line("v0.1.9"), "line 6: has `git clone"),
+            "two_branch_options": (f"git clone --branch v0.2.0 --branch v0.1.9 {REPOSITORY}\n",
+                                   "line 1: has `git clone --branch v0.2.0 --branch v0.1.9 "),
+            "the_short_option": (f"git clone -b v0.2.0 {REPOSITORY}\n", "line 1: has `git clone -b"),
+            "an_equals_sign": (f"git clone --branch=v0.2.0 {REPOSITORY}\n",
+                               "line 1: has `git clone --branch=v0.2.0 "),
+            "a_split_command": (second + "git clone \\\n  --branch v0.1.9 url\n",
+                                "line 4: has `git clone \\`, not"),
+            "another_repository": (second + other + "\n", f"line 4: has `{other}{differs}"),
+            "a_word_after_the_address": (f"{right} kelva\n", f"line 1: has `{right} kelva{differs}"),
+            "no_address": ("git clone --branch v0.2.0\n", "line 1: has `git clone --branch v0.2.0`, "),
+            "a_missing_file": (None, "cannot be read, so not compared with"),
+            "a_page_that_is_no_text": (b"\xff" + right.encode(), "cannot be read, so not compared"),
         }
+        # Prose that mentions the command is not looked at; spaces and a comment do not count.
+        passing = f"Run `git clone` once; a git clone has it all.\n   {right}  # fetch\n"
         for command, args in (("check", tagging), ("assemble", assembling("0.2.0"))):
             changelog = released("0.2.0") if command == "check" else HEAD + FIRST
             fragments = {} if command == "check" else FRAGMENTS
@@ -677,8 +689,12 @@ def self_test() -> int:
                 for fault, (text, says) in wrong.items():
                     case(f"{command}_refuses_{fault}_in_{page}", args, 1, f"{page} {says}",
                          pages={page: text}, changelog=changelog, fragments=fragments)
+            case(f"{command}_takes_the_command_beside_prose_and_a_comment", args, 0, "",
+                 pages=dict.fromkeys(CLONE_PAGES, passing), changelog=changelog,
+                 fragments=fragments,
+                 wrote=HEAD + expected("0.2.0") + FIRST if command == "assemble" else None)
         case("a_candidate_is_fetched_by_its_own_tag", assembling("0.2.0-rc.1"), 1,
-             "the clone line names v0.2.0, not v0.2.0-rc.1", cargo="0.2.0-rc.1",
+             f"has `git clone --branch v0.2.0 {REPOSITORY}`, not `git clone --branch v0.2.0-rc.1 ", cargo="0.2.0-rc.1",
              pages=dict.fromkeys(CLONE_PAGES, clone_line("v0.2.0")))
         # Command lines it does not take.
         unknown = ([], ["assemble"], ["check", "--all"], ["assemble", "--ver", "0.2.0"], ["show"])

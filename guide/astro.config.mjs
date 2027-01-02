@@ -71,8 +71,6 @@ export default defineConfig({
           ],
         },
       ],
-      // A page's own "Previous" or "Next" link gets the base too.
-      routeMiddleware: './src/routeData.ts',
       customCss: ['./src/styles/kelva.css'],
       favicon: '/favicon.svg',
       // For a browser that shows no SVG as its tab's icon.

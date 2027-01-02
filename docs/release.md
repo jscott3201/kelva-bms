@@ -63,8 +63,8 @@ branches in a checkout that others use:
 3. **Assemble.** `python3 scripts/changelog.py assemble --version X.Y.Z --date YYYY-MM-DD` writes the
    section under `## [Unreleased]` and deletes the fragments it took. It refuses, and writes nothing,
    a version that is not in the form above, is not the one in `Cargo.toml`, is not the tag of the two
-   clone lines, or is not newer than every section already there, as well as a broken fragment, no fragment at all, and text under
-   `## [Unreleased]`. A write that fails leaves `CHANGELOG.md` as it was, and a fragment it could not
+   clone lines, or is not newer than every section already there, as well as a broken fragment, no
+   fragment at all, and text under `## [Unreleased]`. A write that fails leaves `CHANGELOG.md` as it was, and a fragment it could not
    delete afterwards is named.
 4. **Write the highlights.** A short paragraph right under the new heading, before its first `###`, says
    what the release is for and who it is for. A short summary follows: what the node can do now, and
