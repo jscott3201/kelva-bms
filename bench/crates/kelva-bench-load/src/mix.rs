@@ -2,13 +2,16 @@
 
 use bacnet_types::enums::EngineeringUnits;
 
-use crate::json::{self, Field, Mistake, Object};
+use crate::fields::{self, Field, Mistake, Object};
 
 #[cfg(test)]
 mod tests;
 
-/// The most that a mix file may hold. It has three levels: the file, its list and the classes.
+/// The most that a mix file may hold.
 const MOST_BYTES: usize = 64 * 1024;
+/// A mix has three levels: the file, its list and the classes. One more is read, so that a list where a class has to have
+/// a number is refused by its key, and not as too many levels.
+const LEVELS: u8 = 4;
 const MOST_CLASSES: usize = 32;
 const MOST_POINTS: u32 = 500;
 const MOST_NOTE: usize = 1024;
@@ -98,9 +101,9 @@ impl Mix {
     ///
     /// # Errors
     ///
-    /// The first mistake, with its line and key.
+    /// The first mistake, with its line, and with its key too unless it is one of syntax or the file has too many levels.
     pub fn read(bytes: &[u8]) -> Result<Self, Mistake> {
-        let mut file = json::object(bytes, MOST_BYTES)?;
+        let mut file = fields::object(bytes, MOST_BYTES, LEVELS)?;
         for for_people in ["$schema", "note"] {
             if let Some(field) = file.take_if_there(for_people) {
                 field.text(MOST_NOTE)?;
@@ -142,7 +145,7 @@ impl Class {
             return Err(points_field.wrong(&what));
         }
         let object_field = file.take("object")?;
-        let object = match object_field.text(40)?.as_str() {
+        let object = match object_field.text(40)? {
             "analog-input" => ObjectKind::AnalogInput,
             "binary-input" => ObjectKind::BinaryInput,
             "multi-state-input" => ObjectKind::MultiStateInput,
@@ -156,7 +159,7 @@ impl Class {
         let has_units = matches!(object, ObjectKind::AnalogInput | ObjectKind::Accumulator);
         let units = match file.take_if_there("units") {
             None => EngineeringUnits::NO_UNITS,
-            Some(field) if has_units => units_named(&field.text(MOST_UNITS)?).ok_or_else(|| {
+            Some(field) if has_units => units_named(field.text(MOST_UNITS)?).ok_or_else(|| {
                 field.wrong("has to be a unit by its BACnet name, such as degrees-celsius")
             })?,
             Some(field) => return Err(field.wrong("is for an analog-input or an accumulator")),
@@ -170,7 +173,7 @@ impl Class {
             return Err(mistake);
         }
         let read_field = file.take("read_by")?;
-        let read_by = match read_field.text(40)?.as_str() {
+        let read_by = match read_field.text(40)? {
             "cov" => ReadBy::Cov,
             "polling" => ReadBy::Polling,
             _ => return Err(read_field.wrong("has to be cov or polling")),
@@ -178,7 +181,7 @@ impl Class {
         let read_every_seconds = file.take("read_every_seconds")?.whole_number(1..=DAY)?;
         file.end()?;
         Ok(Self {
-            name,
+            name: name.to_owned(),
             points,
             object,
             units,

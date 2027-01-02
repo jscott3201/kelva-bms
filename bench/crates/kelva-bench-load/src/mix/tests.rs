@@ -42,13 +42,16 @@ fn with_values(object: &str, low: &str, high: &str, change: &str) -> String {
 
 /// Each row: the line that the mistake names, who refuses the file, what is replaced, by what, and what is said.
 /// `reader` stands where no schema can say it: it sees no key twice, no digits, no bytes, and cannot compare two values.
+/// 4294967298 is 2 in the lowest 32 bits.
 const REFUSED: &str = r##"
  5 | reader | "points": 2 | "points": 2, "points": 2 | "points" is there twice
  5 | reader | "points": 2 | "points": 2, "p\u006fints": 2 | "points" is there twice
  2 | reader | "classes": [ | "note": "", "note": "", "classes": [ | "note" is there twice
  5 | both | "points": 2 | "points": 2, "note": "secret" | "note" is no key of this object
  2 | both | "classes": [ | "size": "secret", "classes": [ | "size" is no key of this object
+ 5 | both | "points": 2 | "points": 2, "x": 1, "y": 2 | "x" is no key of this object
  1 | both | "classes" | "size" | "classes" is missing in the object that begins here
+ 3 | both | "name": "warm-1", | | "name" is missing in the object that begins here
  5 | both | "points": 2 | "points": null | "points" has to be a whole number from 1 to 500
  2 | both | "classes": [ | "classes": [7, | "classes" has to be a list of 1 to 32 objects
  2 | both | "classes": [ | "note": null, "classes": [ | "note" has to be a text of at most 1024 bytes
@@ -57,15 +60,24 @@ const REFUSED: &str = r##"
  5 | both | "points": 2 | "points": 2.5 | "points" has to be a whole number from 1 to 500
  5 | both | "points": 2 | "points": -2 | "points" has to be a whole number from 1 to 500
  5 | both | "points": 2 | "points": 18446744073709551618 | "points" has to be a whole number from 1 to 500
+ 5 | both | "points": 2 | "points": 4294967298 | "points" has to be a whole number from 1 to 500
+ 7 | both | 60 | 4294967298 | "change_every_seconds" has to be a whole number from 1 to 86400
+12 | both | 300 | 4294967298 | "read_every_seconds" has to be a whole number from 1 to 86400
 12 | both | 300 | 86401 | "read_every_seconds" has to be a whole number from 1 to 86400
- 4 | both | warm-1 | \ud800 | "name" has an escape that stands for no character
- 5 | both | "points" | "\udc00" | a key has an escape that stands for no character
+ 4 | both | warm-1 | \ud800 | this is not JSON: a text has an escape that stands for no character
+ 5 | both | "points" | "\udc00" | this is not JSON: a text has an escape that stands for no character
  1 | both | { | [{ | the file has to be one object
- 2 | both | "classes": [ | // a comment | this is not JSON: key must be a string
-13 | both | 300 | 300, | this is not JSON: key must be a string
- 5 | both | 2, | 02, | this is not JSON: invalid number
- 8 | both | -5 | NaN | this is not JSON: expected value
- 4 | both | "warm-1" | warm-1 | this is not JSON: expected value
+ 2 | both | "classes": [ | // a comment | this is not JSON: a comment stands here, and JSON has none
+12 | both | 300 | 300, | this is not JSON: a comma stands behind the last entry
+ 5 | both | 2, | 02, | this is not JSON: a number is not written as JSON writes one
+ 8 | both | -5 | NaN | this is not JSON: a value has to stand here
+ 4 | both | "warm-1" | warm-1 | this is not JSON: a value has to stand here
+ 6 | both | 2, | 2 | this is not JSON: a comma is missing before this
+ 7 | both | "change_every_seconds": | "change_every_seconds" | this is not JSON: a colon is missing behind a key
+10 | both | "change": | change: | this is not JSON: a key has to be a text in double quotation marks
+ 4 | both | warm-1 | \x | this is not JSON: a text has an escape that JSON does not have
+ 5 | both | "points": 2 | "points": [] | "points" has to be a whole number from 1 to 500
+ 5 | both | "points": 2 | "points": [[]] | the file has more than 4 levels of objects and lists
  4 | both | warm-1 | | "name" has to begin with a letter and be of a to z, 0 to 9 and -
  4 | both | warm-1 | Warm | "name" has to begin with a letter and be of a to z, 0 to 9 and -
  4 | both | warm-1 | 1-warm | "name" has to begin with a letter and be of a to z, 0 to 9 and -
@@ -331,7 +343,7 @@ fn the_last_size_within_each_bound_is_taken_and_the_first_past_it_refused() {
         // The schema's own reader gives up at 128 levels.
         (
             with("2,", &format!("{},", deep(30_000))),
-            Some("line 5: \"points\" has to be a whole number from 1 to 500"),
+            Some("line 5: the file has more than 4 levels of objects and lists"),
             false,
         ),
         (
@@ -339,7 +351,7 @@ fn the_last_size_within_each_bound_is_taken_and_the_first_past_it_refused() {
                 "\"points\"",
                 &format!("\"deep\": {}, \"points\"", deep(30_000)),
             ),
-            Some("line 5: \"deep\" is no key of this object"),
+            Some("line 5: the file has more than 4 levels of objects and lists"),
             false,
         ),
     ] {
@@ -362,14 +374,21 @@ fn a_file_that_is_no_text_or_no_single_object_is_refused() {
             b"{\n\n\"note\": \"\xff\"}",
             "line 3: this is not UTF-8 text",
         ),
-        (b"{\n}\n{}", "line 3: this is not JSON: trailing characters"),
+        (
+            b"{\n}\n{}",
+            "line 3: this is not JSON: something stands behind the object",
+        ),
+        (
+            b"{\n\"note\": \"a\tb\"}",
+            "line 2: this is not JSON: a text has a control character, such as a line end or a tab",
+        ),
         (
             b"{\n\"note\":\n7}",
             "line 2: \"note\" has to be a text of at most 1024 bytes",
         ),
         (
             b"{\n\"note\":",
-            "line 2: this is not JSON: EOF while parsing a value",
+            "line 2: this is not JSON: the file ends before the object is closed",
         ),
     ] {
         assert_eq!(Mix::read(bytes).unwrap_err().to_string(), said);
@@ -384,6 +403,35 @@ fn a_hostile_key_is_shown_escaped_and_cut_and_its_value_never() {
     let shown = format!("\"\\u{{1b}}[2J\\u{{202e}}{}\"", "k".repeat(55));
     let what = Mix::read(text.as_bytes()).unwrap_err().what;
     assert_eq!(what, format!("{shown} is no key of this object"));
+}
+
+#[test]
+fn no_mistake_shows_a_value_wherever_it_stands() {
+    for old in [
+        "\"warm-1\"",
+        "2",
+        "\"analog-input\"",
+        "60",
+        "-5",
+        "5.5",
+        "0.5",
+        "\"cov\"",
+        "300",
+    ] {
+        for new in [
+            "\"Marked\"",
+            "[\"Marked\"]",
+            "{\"a\": \"Marked\"}",
+            "[[\"Marked\"]]",
+            "\"Marked",
+            "Marked",
+            "\"Marked\\x\"",
+            "\"Marked\" 7",
+        ] {
+            let what = Mix::read(with(old, new).as_bytes()).unwrap_err().what;
+            assert!(!what.contains("Marked"), "{what}");
+        }
+    }
 }
 
 #[test]
