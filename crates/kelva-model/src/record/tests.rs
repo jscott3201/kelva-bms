@@ -97,6 +97,61 @@ fn a_name_is_declared_once() {
     }
 }
 
+/// It goes by the field being there, and every field of a record can say it, each with the class that it has.
+#[test]
+fn a_new_row_has_the_class_of_each_field_that_counts_there_whatever_stands_in_it() {
+    const fn counting(name: &'static str, class: ChangeClass) -> Field {
+        Field {
+            counts_on_a_new_row: true,
+            ..configured(name, ValueType::Text, Presence::Optional, class)
+        }
+    }
+    const WITH_TWO: Record = Record {
+        fields: &[
+            counting("stated", ChangeClass::ReadBehaviour),
+            counting("reason", ChangeClass::Authority),
+        ],
+        ..super::POINT
+    };
+    let of = |record: &Record, before: Option<&serde_json::Value>, after: serde_json::Value| {
+        let before = before.and_then(serde_json::Value::as_object);
+        let classes = Classes::of(Some(record), before, after.as_object());
+        format!("{classes:?}")
+    };
+    let point = &super::POINT;
+    let both = r#"{"additive", "read_behaviour"}"#;
+    for stated in [
+        "DEG_C".into(),
+        "none".into(),
+        "".into(),
+        62.into(),
+        serde_json::Value::Null,
+    ] {
+        let row = serde_json::json!({ "name": "Supply air", "stated_unit": stated });
+        assert_eq!(of(point, None, row.clone()), both, "{row}");
+        let mut with_both_keys = row.clone();
+        with_both_keys["unit"] = "K".into();
+        assert_eq!(of(point, None, with_both_keys), both);
+        // On a row that is there it is an edit like any other.
+        let before = serde_json::json!({ "name": "Supply air" });
+        assert_eq!(of(point, Some(&before), row), r#"{"read_behaviour"}"#);
+    }
+    let named = serde_json::json!({ "name": "Supply air", "unit": "K" });
+    assert_eq!(of(point, None, named), r#"{"additive"}"#);
+    for (row, codes) in [
+        (
+            serde_json::json!({ "reason": "", "stated": "K" }),
+            r#"{"additive", "read_behaviour", "authority"}"#,
+        ),
+        (
+            serde_json::json!({ "reason": "An old gateway" }),
+            r#"{"additive", "authority"}"#,
+        ),
+    ] {
+        assert_eq!(of(&WITH_TWO, None, row), codes);
+    }
+}
+
 /// From the rows alone, also for a record and a field that an older node has published and this one does not know.
 #[test]
 fn the_classes_of_a_row_are_those_of_what_changes_in_it() {

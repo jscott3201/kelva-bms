@@ -62,6 +62,9 @@ pub(crate) enum StateAnswer {
         value: ValueAnswer,
         /// How old the value was, in milliseconds.
         age_ms: u64,
+        /// True for a number whose unit the device did not say: a person stated it for this point. False for every other
+        /// value.
+        unit_stated: bool,
     },
     /// No value came for longer than the point allows, or the age of the last one is not known.
     Stale { last_good: Option<LastGood> },
@@ -91,6 +94,8 @@ pub(crate) struct LastGood {
     value: ValueAnswer,
     /// How old this value was, in milliseconds. Null when that is not known, which is not the same as new.
     age_ms: Option<u64>,
+    /// True for a number whose unit the device did not say: a person stated it for this point. False for every other value.
+    unit_stated: bool,
 }
 
 /// A value with its kind and its unit.
@@ -233,7 +238,7 @@ impl PointAnswer {
             kind: point.kind().into(),
             stale_after_ms: millis(point.stale_after),
             at: Utc(at),
-            state: StateAnswer::new(reading.state(), point.unit()),
+            state: StateAnswer::new(reading),
             last_sample: reading
                 .arrival()
                 .map(|arrival| SampleAnswer::new(arrival, reading)),
@@ -242,17 +247,20 @@ impl PointAnswer {
 }
 
 impl StateAnswer {
-    fn new(state: PointState<'_>, unit: Option<PointUnit>) -> Self {
+    fn new(reading: &Reading) -> Self {
+        let (unit, unit_stated) = (reading.point().unit(), reading.unit_stated_not_read());
         let last_good = |last: Option<LastValue<'_>>| {
             last.map(|LastValue { value, age }| LastGood {
                 value: ValueAnswer::new(value, unit),
                 age_ms: age.map(millis),
+                unit_stated,
             })
         };
-        match state {
+        match reading.state() {
             PointState::Ok { value, age } => Self::Ok {
                 value: ValueAnswer::new(value, unit),
                 age_ms: millis(age),
+                unit_stated,
             },
             PointState::Stale { last } => Self::Stale {
                 last_good: last_good(last),

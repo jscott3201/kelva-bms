@@ -319,6 +319,7 @@ async fn a_command_can_be_in_any_unit_of_the_node_and_only_one_in_that_of_its_po
             unit: Unit::DegreesFahrenheit,
             scale: Scale::Absolute,
         }),
+        unit_is_stated: false,
         range: Some(50.0..=86.0),
     };
     let mut node = building.start(settings).await;
