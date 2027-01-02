@@ -1,4 +1,5 @@
-//! What one section of a site revision says, as the bytes that are digested and stored.
+//! What one section of a site revision says, in the [parts](crate::revision::section_parts) whose bytes are digested and
+//! stored.
 //!
 //! A section is an object of its [records](crate::record), by their names. Each record is an object of its rows,
 //! by what a row is found by, and each row an object of its fields:
@@ -17,22 +18,20 @@ use std::fmt;
 use kelva_base::digest::Digest;
 use serde_json::Value;
 
-use crate::canonical;
+use crate::canonical::{self, Reason, Refused};
 use crate::load;
 use crate::record::{FieldRefused, RECORDS, Record, shown};
+use crate::revision::section_parts::{SectionPart, SectionParts};
 use crate::section::Section;
 
-/// The content of a section that has nothing in it.
-const EMPTY: &str = "{}";
-
-/// The content of one section: its [canonical] text and the digest of exactly that text.
+/// The content of one section: the [canonical] text of each of its parts, and the digest of the list of them.
 ///
 /// Every record in one that [`new`](Self::new) made belongs to the section, and every field is declared and
 /// [configured](crate::record). One of a published revision is as it was published, whatever is declared now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionDocument {
     section: Section,
-    text: String,
+    parts: SectionParts,
     digest: Digest,
     weight: usize,
 }
@@ -56,26 +55,24 @@ impl SectionDocument {
         section: Section,
         document: &Value,
     ) -> Result<Self, DocumentRefused> {
-        let text = canonical::write(document)?;
         check(records, section, document)?;
-        Ok(Self::with(section, text))
+        Ok(Self::with(section, SectionParts::cut(document)?))
     }
 
     /// The content of a section that has nothing in it.
     #[must_use]
     pub fn empty(section: Section) -> Self {
-        Self::with(section, EMPTY.to_owned())
+        Self::with(section, SectionParts::default())
     }
 
-    /// The content with this text, which is one that this module has made before.
-    pub(crate) fn with(section: Section, text: String) -> Self {
-        let digest = Digest::of(text.as_bytes());
-        let weight = load::weight(&text);
+    /// The content with these parts, which are some that this module has made before.
+    pub(crate) fn with(section: Section, parts: SectionParts) -> Self {
+        let texts = parts.parts().values().map(SectionPart::text);
         Self {
             section,
-            text,
-            digest,
-            weight,
+            digest: parts.list().digest(),
+            weight: texts.map(load::weight).sum(),
+            parts,
         }
     }
 
@@ -85,26 +82,36 @@ impl SectionDocument {
         self.section
     }
 
-    /// The canonical text. [`canonical::read`] makes a document of it again.
+    /// The parts. [`canonical::read`] makes a document of the text of each again, with its records.
     #[must_use]
-    pub fn text(&self) -> &str {
-        &self.text
+    pub const fn parts(&self) -> &SectionParts {
+        &self.parts
     }
 
-    /// The digest of the text.
+    pub(crate) fn into_parts(self) -> SectionParts {
+        self.parts
+    }
+
+    /// How many bytes the texts of the parts have together.
+    pub(crate) fn length(&self) -> usize {
+        let parts = self.parts.parts().values();
+        parts.map(|part| part.text().len()).sum()
+    }
+
+    /// The digest of the list of the parts.
     #[must_use]
     pub const fn digest(&self) -> Digest {
         self.digest
     }
 
-    /// What the content takes in memory, as [`load`] counts it.
+    /// What the content takes in memory, as [`load`] counts it: the sum over the parts.
     pub(crate) const fn weight(&self) -> usize {
         self.weight
     }
 }
 
 /// Whether every record of `document` belongs to `section`, and every field of it into a revision. It looks at no
-/// value of a field.
+/// value of a field. Whether there is a row in each record, and only objects, [`SectionParts::cut`] looks at as well.
 fn check(records: &[Record], section: Section, document: &Value) -> Result<(), DocumentRefused> {
     for (name, rows) in object(document)? {
         let of_section = |record: &&Record| record.section == section && record.name == name;
@@ -126,7 +133,16 @@ fn check(records: &[Record], section: Section, document: &Value) -> Result<(), D
 }
 
 fn object(value: &Value) -> Result<&serde_json::Map<String, Value>, DocumentRefused> {
-    value.as_object().ok_or(DocumentRefused::NotRows)
+    match value {
+        Value::Object(members) => Ok(members),
+        // It can be a number that is not finite, and not only something in the wrong place.
+        Value::Null => Err(Refused {
+            reason: Reason::Null,
+            at: None,
+        }
+        .into()),
+        _ => Err(DocumentRefused::NotRows),
+    }
 }
 
 /// Why something is not the content of a section.
@@ -179,4 +195,4 @@ impl fmt::Display for DocumentRefused {
 impl Error for DocumentRefused {}
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
