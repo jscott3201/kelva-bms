@@ -8,7 +8,6 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use bacnet_client::client::BACnetClient;
 use bacnet_transport::bip::BipTransport;
 use bacnet_transport::bvll::encode_bip_mac;
 use bacnet_types::enums::{ObjectType, PropertyIdentifier};
@@ -17,7 +16,7 @@ use kelva_bench_device::{ACTIVE, INACTIVE, Point};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{interval, timeout};
 
-use crate::support::{Client, REQUEST_TIMEOUT, client_config};
+use crate::support::{Client, REQUEST_TIMEOUT, udp_client};
 
 mod ending;
 
@@ -243,13 +242,8 @@ async fn address_of(program: &mut Program) -> SocketAddrV4 {
 }
 
 async fn client_of(address: SocketAddrV4) -> Client<BipTransport> {
-    let loopback = Ipv4Addr::LOCALHOST;
-    let transport = BipTransport::new(loopback, 0, loopback);
-    let config = client_config(REQUEST_TIMEOUT);
-    Client {
-        bacnet: BACnetClient::start(config, transport).await.unwrap(),
-        device_mac: encode_bip_mac(address.ip().octets(), address.port()).to_vec(),
-    }
+    let device_mac = encode_bip_mac(address.ip().octets(), address.port()).to_vec();
+    udp_client(device_mac, REQUEST_TIMEOUT).await
 }
 
 /// Reads the fan status until it is `expected`, for as long as the controller may take to follow.

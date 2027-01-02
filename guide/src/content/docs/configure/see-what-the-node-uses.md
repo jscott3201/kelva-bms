@@ -83,7 +83,8 @@ Compare the hourly lines of one run with each other. The last lines of a stop co
 them hold nothing any more. After an orderly stop those of `engines` and `api` are always 0.
 
 - **A part grows from hour to hour** although nobody adds points or rules. `driver` does so for many hours after a start,
-  until it has its last 10,000 requests, and then stays as it is. `api` does so while more programs are connected.
+  until it has its last 20,000 records, one for each request and one for each call that requests are made for, and then
+  stays as it is. `api` does so while more programs are connected.
 - **`not_accounted` grows and does not stop** while the parts stay as they are. Something that has no line takes the memory.
 
 In both cases [report it](#report-the-memory-of-a-node).

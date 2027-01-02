@@ -61,7 +61,7 @@ async fn comes(bench: &Bench, instance: u32) -> SimulatedDevice {
 
 /// The records of regular reads after the first one.
 fn later_reads(bench: &Bench) -> Vec<Arc<Exchange>> {
-    let is_regular = |one: &Arc<Exchange>| one.operation == Operation::Poll;
+    let is_regular = |one: &Arc<Exchange>| one.operation == Some(Operation::Poll);
     bench
         .exchanges()
         .into_iter()

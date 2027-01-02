@@ -10,7 +10,7 @@ use bacnet_types::enums::{
 };
 use bacnet_types::error::{Error, RemoteError};
 use bacnet_types::primitives::{ObjectIdentifier, PropertyValue};
-use kelva_bench_device::{DeviceOptions, Instead, Point, SimulatedDevice};
+use kelva_bench_device::{DeviceOptions, Flaw, Instead, Point, SimulatedDevice};
 use tokio::time::Instant;
 
 use crate::support::{Client, device_object, start, went_unanswered};
@@ -267,4 +267,24 @@ async fn an_answer_in_segments_is_whole_and_takes_as_long_as_the_pauses() {
         device.stop_answering();
     });
     assert!(cut.is_err(), "{cut:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_flawed_answer_in_segments_cannot_be_put_together() {
+    let (device, client) = start(DeviceOptions::default()).await;
+    let objects = Point::ALL.map(Point::object);
+    let pause = Duration::from_secs(1);
+    for flaw in [Flaw::FirstNumber, Flaw::ErrorInside] {
+        // One segment has no place for a flaw, so there are two at least.
+        for count in [0, 1, 4] {
+            device.answer_in_flawed_segments(count, pause, flaw);
+            let found = read_multiple(&client, &objects).await;
+            assert!(
+                matches!(found, Err(Error::Remote(RemoteError::Abort { .. }))),
+                "{flaw:?} {count}: {found:?}"
+            );
+        }
+        device.answer_truly();
+        assert!(read_multiple(&client, &objects).await.is_ok(), "{flaw:?}");
+    }
 }

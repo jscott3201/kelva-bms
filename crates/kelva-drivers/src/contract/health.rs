@@ -35,6 +35,10 @@ pub struct NetworkHealth {
     /// Updates that were dropped unread because their point had a newer sample: the reader of the
     /// stream is too slow. The values that reach it are the latest.
     pub superseded: u64,
+    /// Requests that the exchange log has no record of, because too many records waited to be written into it.
+    /// The records of the calls are all there, and [`usage`](Self::usage) counts these requests
+    /// too, but for the question for the number of the node's own network, which it never counts.
+    pub unrecorded: u64,
     /// The devices of the network.
     pub devices: Vec<DeviceHealth>,
 }
@@ -117,7 +121,7 @@ impl Usage {
 /// One account of requests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Spent {
-    /// The exchanges recorded.
+    /// The calls of the driver. Each has one record in the exchange log.
     pub exchanges: u64,
     /// The requests sent.
     pub requests: u64,
