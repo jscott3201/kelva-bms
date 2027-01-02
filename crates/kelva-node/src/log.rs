@@ -16,6 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kelva_base::meter::{Found, Written};
+use kelva_base::supervision::Thread;
 use tracing::error;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
@@ -100,9 +101,7 @@ impl Log {
         let written = log.written();
         let mut out = Counting { out, written };
         let write = move || write(&receiver, &waiting, &lost, &mut out);
-        thread::Builder::new()
-            .name("kelva-log".to_owned())
-            .spawn(write)?;
+        Thread::spawn("kelva-log", write)?;
         Ok(log)
     }
 
@@ -199,6 +198,7 @@ mod tests {
 
     use kelva_base::meter::Reading;
     use kelva_base::redacted::{Personal, Secret};
+    use kelva_base::supervision::dying::die_again;
     use tracing::info;
 
     use super::*;
@@ -377,6 +377,32 @@ mod tests {
         assert_eq!(log.memory(), empty);
         drop(log);
         assert!(read.join().unwrap() >= 4);
+    }
+
+    /// Dies at the first write.
+    struct Dies(Sender<()>);
+
+    impl Write for Dies {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            die_again(self.0.clone())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Nobody has the thread of the log, and nobody watches it. There is room for the later lines, if somebody took them.
+    #[test]
+    fn a_log_that_dies_of_what_panics_again_ends_no_process_and_loses_each_later_line() {
+        let (tells, is_gone) = channel();
+        let log = Log::to(Dies(tells), 3).unwrap();
+        writeln!(&log, "it dies of this").unwrap();
+        is_gone.recv_timeout(Duration::from_secs(30)).unwrap();
+        for lost in 1..=2 {
+            (&log).write_all(b"a later line\n").unwrap();
+            assert_eq!(log.lost.load(Ordering::Relaxed), lost);
+        }
     }
 
     #[test]

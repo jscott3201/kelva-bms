@@ -53,6 +53,8 @@
 
 #[cfg(feature = "tokio")]
 mod calls;
+#[cfg(any(test, feature = "fault-injection"))]
+pub mod dying;
 #[cfg(feature = "fault-injection")]
 pub mod faults;
 mod fence;

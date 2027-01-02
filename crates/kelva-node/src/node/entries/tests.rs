@@ -2,10 +2,12 @@
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
+mod dying;
 pub mod last_entries;
 
 use std::fs;
 use std::mem::replace;
+use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kelva_base::clock::{Clock, SimulatedClock};
@@ -130,7 +132,8 @@ impl ByHand {
                 clock,
                 called: OnceLock::new(),
             }),
-            keeper: thread::spawn(move || back.recv().ok()),
+            thread: Thread::spawn("by hand", || ()).unwrap(),
+            keeper: back,
         };
         let by_hand = Self {
             keeper: Some(keeper),
@@ -379,7 +382,7 @@ fn the_log_says_whether_there_was_no_room_for_a_change_or_nobody_to_store_it() {
     // The thread gets no journal any more, and ends.
     all.hand_over = channel().0;
     let began = Instant::now();
-    while !all.keeper.is_finished() {
+    while !all.thread.has_ended() {
         assert!(began.elapsed() < Duration::from_secs(30));
         thread::sleep(Duration::from_millis(1));
     }

@@ -1,6 +1,7 @@
 //! A node whose supervisor is gone, before something fails or while it ends the process for that. Whoever waits for it to
 //! do that ends the process in its place.
 
+use kelva_base::supervision::dying::die_again;
 use tokio::time::{sleep, timeout};
 
 use super::*;
@@ -113,4 +114,16 @@ async fn a_stop_that_was_asked_for_goes_before_the_end_of_the_supervisor() {
         assert_eq!(node.node.stop().await.is_in_order(), !is_lost);
         assert_eq!(building.slot(FAN).await, None);
     }
+}
+
+/// Nobody has the thread of a supervisor. Whoever waits for its end hears of it.
+#[tokio::test]
+async fn a_look_that_dies_of_what_panics_again_ends_no_process_by_itself_and_is_the_end_of_the_supervisor()
+ {
+    let supervisor = alone(Clock::system());
+    let (tells, is_gone) = channel();
+    supervisor.reads("kelva-scan-0", move || die_again(tells.clone()));
+    supervisor.look_now();
+    timeout(30 * SECOND, supervisor.end()).await.unwrap();
+    is_gone.recv_timeout(30 * SECOND).unwrap();
 }

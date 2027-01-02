@@ -51,7 +51,7 @@ fn fail(folder: &Folder, writer: &mut Writer) {
 /// The entries of a whole node, with the journal that they had. Its disk has [failed](fail) a moment ago.
 pub fn after_an_error(folder: &Folder, all: Entries) -> Entries {
     drop((all.hand_over, all.queue));
-    let mut journal = all.keeper.join().unwrap().unwrap().journal;
+    let mut journal = all.keeper.recv().unwrap().journal;
     fail(folder, &mut journal.writer);
     let mut all = Entries::start(all.stop.clock.clone()).unwrap();
     all.keep(journal);
