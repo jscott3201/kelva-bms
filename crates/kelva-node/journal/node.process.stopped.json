@@ -81,6 +81,12 @@
       "$ref": "#/$defs/GivenUp",
       "description": "Whether each part did not stop in time and was given up."
     },
+    "not_stored_before": {
+      "description": "How many entries of this start before this one the journal misses: of the parts, of the scan threads, of the steps of\nthe clock and of the trust in it. It counts the tries, of which one change can have many. One counts when it was not\nstored and no entry that was made after it and is stored has told of it. It is 0 when none is missing. It can be too\nhigh and never too low, because one of which nobody knows whether it is stored counts.\n\nIt does not count what never had an entry: a change that was held back, and what a look at the clock has found that\nthe node could not take over at the stop. Nor does it count `runtime.snapshots.refused`, which a start writes once by\nitself. The log tells of each of these.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
     "part": {
       "description": "The part that the cause is about. It is null when somebody asked.",
       "enum": [
@@ -107,7 +113,8 @@
     "part",
     "given_up",
     "claims_left",
-    "ends_not_stored"
+    "ends_not_stored",
+    "not_stored_before"
   ],
   "title": "node.process.stopped",
   "type": "object"

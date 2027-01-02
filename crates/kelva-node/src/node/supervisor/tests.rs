@@ -401,7 +401,8 @@ fn a_store_that_somebody_has_locked_delays_neither_a_look_nor_the_stop() {
     let last = journal::Stopped::of(journal::Cause::Asked, &[], None);
     assert!(entries.stop(last).is_err());
     let took = began.elapsed();
-    // Two tries, and what a busy machine needs. One for each change would take ten seconds.
+    // Three tries, and what a busy machine needs: one that ran when the stop was called, the next, and the entry of the
+    // stop. One for each change would take ten seconds.
     assert!(took < count / 2 * time_of_a_try, "{took:?}");
     assert_eq!(log.with("misses the last entries").len(), 1);
     watched.children.tell_of_the_untold();
