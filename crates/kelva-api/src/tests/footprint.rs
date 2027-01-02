@@ -7,7 +7,7 @@ use kelva_base::supervision::Heartbeat;
 use kelva_points::table::Reading;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::net::TcpListener;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
 use super::support::*;
 use crate::serve;
@@ -96,8 +96,12 @@ async fn a_connection_counts_while_it_is_open_and_no_longer_however_it_ends() {
     assert_eq!(bytes(&site).await, idle);
     let _silent = api.connect(64);
     assert_eq!(bytes(&site).await, idle + CONNECTION);
+    let closed = Instant::now();
     site.fence.close();
     api.until_all_connections_ended().await;
+    // The paused clock runs on by itself to the limit for a silent connection, which would end it as well.
+    let took = closed.elapsed();
+    assert!(took < Duration::from_secs(1), "{took:?}");
     assert_eq!(bytes(&site).await, idle);
 }
 

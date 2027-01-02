@@ -1,0 +1,33 @@
+{
+  "build-only-licences": {
+    "0BSD": "Permissive, with no conditions; build tools only.",
+    "BlueOak-1.0.0": "Permissive, with a notice condition that applies only when the code is passed on; build tools only.",
+    "MPL-2.0": "File-level copyleft, which applies only to the files passed on; build tools, used unmodified.",
+    "LGPL-3.0-or-later": "Applies when the library is passed on or changed; the guide's build runs it unmodified and passes none of it on.",
+    "CC-BY-4.0": "Asks for credit when the data is passed on; browser support data read while linting, never passed on (owner, 2026-12-21)."
+  },
+  "web": {
+    "build-only": {
+      "lightningcss": "Vite's CSS compiler: it turns the stylesheets into the output and none of its code is in it.",
+      "lightningcss-*": "lightningcss's native binary for one platform.",
+      "axe-core": "The accessibility rules eslint-plugin-jsx-a11y reads while linting.",
+      "minimatch": "Path matching inside ESLint, typescript-eslint and jsx-a11y, while linting.",
+      "@isaacs/nonrecursive-glob-match": "Pattern matching inside minimatch, while linting.",
+      "caniuse-lite": "Browser support data that browserslist reads, through Babel in eslint-plugin-react-hooks, while linting."
+    }
+  },
+  "guide": {
+    "build-only": {
+      "lightningcss": "Vite's CSS compiler: it turns the stylesheets into the output and none of its code is in it.",
+      "lightningcss-*": "lightningcss's native binary for one platform.",
+      "tslib": "TypeScript's helpers in @emnapi and @tybys/wasm-util, the WebAssembly runtime that the WASI fallbacks of Astro's compiler, the satteri Markdown parser, sharp and @astrojs/check load where no native binary fits; all run while building or checking.",
+      "lru-cache": "A cache inside unstorage, the storage layer Astro depends on for its server side; a static build's page scripts hold none of it.",
+      "sax": "An XML parser inside svgo, which Astro uses to optimise SVG files, and inside sitemap, the library behind Starlight's sitemap integration; both run while building.",
+      "common-ancestor-path": "Path handling inside @astrojs/vite-plugin-astro, Astro's compiler plugin for Vite, while building.",
+      "@img/sharp-*": {
+        "reason": "sharp's prebuilt image library: Astro processes images with it while building.",
+        "wide": "One package per platform and per build of the library, reached only through sharp: 26 today."
+      }
+    }
+  }
+}
