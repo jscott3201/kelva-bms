@@ -9,12 +9,12 @@ use std::time::Duration;
 use kelva_base::digest::Digest;
 use kelva_base::id::{BindingId, EquipmentId};
 use kelva_base::journal::{Name, Subject, Who};
-use kelva_base::store::{Shape, StoreError};
+use kelva_base::store::{Reader, Shape, StoreError};
 use kelva_base::text::is_unsafe;
 use kelva_points::point::{PointUnit, Scale, Unit};
 use kelva_points::text::FieldText;
+use rusqlite::Transaction;
 use rusqlite::types::Value as Sql;
-use rusqlite::{Connection, Transaction};
 
 use super::program::revision;
 use super::{By, Record, Refused, Unreadable, digest_of};
@@ -319,7 +319,7 @@ impl Newest {
     /// Reads the binding that was saved last, whatever its program and its equipment are. So once a node has more than one
     /// binding at a time (AIO-203, AIO-208), whoever stores them has to look for the newest of each equipment instead.
     ///
-    /// `reader` is a connection that [only reads](kelva_base::store::open_to_read), and this comes before the change that
+    /// `reader` is of whoever [opened](kelva_base::store::open_to_read) it, and this comes before the change that
     /// [stores](save_if_new) the next one: SQLite takes nothing more in a change that has met a page which is malformed. For the
     /// same reason no error comes out of here. Whatever keeps the binding from being read, also the disk, is
     /// [`Found::Unreadable`].
@@ -335,15 +335,14 @@ impl Newest {
     /// that order, it can find another number. So in rare cases each start saves another binding, or every start is refused.
     /// Nothing here can tell, but SQLite's own check of the file, `PRAGMA integrity_check`, does.
     #[must_use]
-    pub fn read(reader: &mut Connection) -> Self {
+    pub fn read(reader: &Reader) -> Self {
         let mut next = None;
-        let mut read = || {
-            let moment = reader.transaction().map_err(StoreError::from)?;
-            let numbers = Numbers::read(&moment)?;
+        let found = reader.read(|moment| {
+            let numbers = Numbers::read(moment)?;
             next = numbers.next();
-            numbers.newest(&moment)
-        };
-        let found = read().unwrap_or_else(Found::Unreadable);
+            numbers.newest(moment)
+        });
+        let found = found.unwrap_or_else(Found::Unreadable);
         Self { found, next }
     }
 

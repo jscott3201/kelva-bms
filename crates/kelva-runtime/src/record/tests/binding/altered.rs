@@ -325,7 +325,7 @@ fn a_binding_is_saved_when_only_the_first_step_could_not_read_the_number() {
     let damaged = Folder::new();
     fs::copy(node.folder.file(), damaged.file()).unwrap();
     damaged.damages("sqlite_sequence");
-    let newest = Newest::read(&mut open_to_read(&damaged.file(), &SHAPES).unwrap());
+    let newest = Newest::read(&open_to_read(&damaged.file(), "runtime", &SHAPES).unwrap());
     assert!(matches!(
         newest.found(),
         Found::Unreadable(Unreadable::Store(_))

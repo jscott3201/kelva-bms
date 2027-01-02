@@ -227,6 +227,15 @@ fn rows_of(document: &Value) -> SomeRows<'_> {
     records.collect()
 }
 
+/// How many values there are in this one, and itself.
+fn count(value: &Value) -> usize {
+    1 + match value {
+        Value::Array(items) => items.iter().map(count).sum(),
+        Value::Object(members) => members.values().map(count).sum(),
+        _ => 0,
+    }
+}
+
 /// The document has two records and three rows, and the value stands in one of them.
 #[test]
 fn the_rows_of_a_document_have_its_text_and_its_bounds() {
@@ -257,12 +266,14 @@ fn the_rows_of_a_document_have_its_text_and_its_bounds() {
         let last = document(last);
         let whole = write(&last);
         assert!(whole.is_ok(), "{reason:?}");
+        let whole = whole.map(|text| (text, count(&last)));
         assert!(
             whole == write_rows(rows_of(&last)),
-            "{reason:?}: another text"
+            "{reason:?}: another text, or another number of values"
         );
         let first = document(first);
-        for refused in [write(&first), write_rows(rows_of(&first))] {
+        let rows = write_rows(rows_of(&first)).map(|(text, _)| text);
+        for refused in [write(&first), rows] {
             assert_eq!(self::reason(refused), Some(reason));
         }
     }

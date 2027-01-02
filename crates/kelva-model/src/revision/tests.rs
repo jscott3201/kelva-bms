@@ -1,6 +1,7 @@
 //! The stream of revisions, over files on the disk.
 
 mod altered;
+pub(crate) mod hand;
 mod last_change;
 mod lock_time;
 mod publishing;
@@ -14,9 +15,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use kelva_base::clock::Clock;
 use kelva_base::store::{ChangeError, Store, Writer};
 use rusqlite::Connection;
+use rusqlite::types::ValueRef;
 use serde_json::{Value, json};
 
+use self::hand::Hand;
 use super::*;
+use crate::document::tests::{of_text, texts};
 use crate::tests::declared;
 
 /// An empty folder that is gone when the test ends.
@@ -68,7 +72,7 @@ impl Drop for Folder {
     }
 }
 
-fn writer(folder: &Folder) -> Writer {
+pub(crate) fn writer(folder: &Folder) -> Writer {
     Store::open(&folder.file())
         .unwrap()
         .writer(&SHAPES)
@@ -79,6 +83,26 @@ fn writer(folder: &Folder) -> Writer {
 pub(crate) fn by_hand(folder: &Folder, does: &str) {
     let other = Connection::open(folder.file()).unwrap();
     other.execute_batch(does).unwrap();
+}
+
+/// Every row of the tables, and a text as its bytes, because somebody can have written some that are none.
+pub(crate) fn everything(folder: &Folder) -> Vec<(&'static str, Vec<rusqlite::types::Value>)> {
+    let other = Connection::open(folder.file()).unwrap();
+    let mut all = Vec::new();
+    for table in SHAPES.map(|shape| shape.name) {
+        let sql = format!("SELECT rowid, * FROM {table} ORDER BY rowid");
+        let mut rows = other.prepare(&sql).unwrap();
+        let columns = rows.column_count();
+        let rows = rows.query_map([], |row| {
+            let columns = (0..columns).map(|it| match row.get_ref(it)? {
+                ValueRef::Text(text) => Ok(text.to_vec().into()),
+                _ => row.get(it),
+            });
+            columns.collect()
+        });
+        all.extend(rows.unwrap().map(|row| (table, row.unwrap())));
+    }
+    all
 }
 
 pub(crate) fn build() -> Build {
@@ -106,6 +130,12 @@ fn point(name: &str) -> SectionDocument {
     content(Section::Drivers, &document)
 }
 
+/// The name of one of the 1,024 parts for records with an id, in their order.
+fn two_letters(at: usize) -> String {
+    let letter = |at: usize| char::from(b"0123456789abcdefghjkmnpqrstvwxyz"[at]);
+    String::from_iter([at / 32, at % 32].map(letter))
+}
+
 /// The `access` section with one grant of this right.
 fn grant(right: &str) -> SectionDocument {
     let document = json!({ "grant": { "gt_1": { "right": right } } });
@@ -122,6 +152,7 @@ fn base_of(writer: &mut Writer, number: Option<u64>) -> Result<Base, ChangeError
             revision,
             digest: another,
             sections: [another; Section::ALL.len()],
+            changed_parts: another,
         });
     }
     Ok(base)
@@ -133,10 +164,21 @@ pub(crate) fn publish_on(
     base: Option<u64>,
     sections: &[SectionDocument],
 ) -> Result<Digests, ChangeError<NotPublished>> {
+    let now = micros(Clock::system().now().civil());
+    publish_at(now, writer, base, sections)
+}
+
+/// Like [`publish_on`], at this time. So two stores with the same publications are the same to the byte.
+pub(crate) fn publish_at(
+    at_utc_us: i64,
+    writer: &mut Writer,
+    base: Option<u64>,
+    sections: &[SectionDocument],
+) -> Result<Digests, ChangeError<NotPublished>> {
     let (checked_by, base) = (build(), base_of(writer, base)?);
     let publication = Publication {
         base: &base,
-        at_utc_us: micros(Clock::system().now().civil()),
+        at_utc_us,
         publisher: &Personal::new("J. Meyer".to_owned()),
         summary: "Supply fan renamed",
         checked_by: &checked_by,

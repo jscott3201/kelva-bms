@@ -45,7 +45,7 @@ fn one(number: i64, how: Damage) -> Vec<Named> {
 /// All breaks of the calls that it takes to the end of the journal, and how many calls those are. `is_over` says after each
 /// number whether a call ends. Between two calls the place is taken apart and put together again.
 fn in_calls(
-    reader: &Connection,
+    reader: &store::Reader,
     most_tries: u32,
     mut is_over: impl FnMut() -> bool,
 ) -> (Vec<Break>, usize) {
@@ -117,7 +117,7 @@ const MISSING: Damage = Damage::Missing;
 const UNREADABLE: Damage = Damage::Unreadable;
 
 /// The breaks, and at how many numbers one call has looked for them. Calls of one number or of seven find the same.
-fn found_in_steps(reader: &Connection, most_tries: u32) -> (Vec<Named>, usize) {
+fn found_in_steps(reader: &store::Reader, most_tries: u32) -> (Vec<Named>, usize) {
     let mut steps = 0;
     let count = || {
         steps += 1;
@@ -412,14 +412,14 @@ fn a_value_that_only_changed_its_type_is_found() {
         );
         let copy = folder.as_after_a_kill();
         drop(tamper(&copy, &does));
-        let reader = read(&copy);
+        let raw = plain(&copy);
         let row = "SELECT * FROM base_journal WHERE sequence = ?";
-        let has_its_hash = reader.query_row(row, [sequence], |row| {
-            let hash = Digest::of(&bytes::of(&covered(row), &others(&reader, sequence)));
+        let has_its_hash = raw.query_row(row, [sequence], |row| {
+            let hash = Digest::of(&bytes::of(&covered(row), &others(&raw, sequence)));
             Ok(row.get_ref("hash")? == ValueRef::Blob(hash.as_bytes()))
         });
         assert_eq!(has_its_hash, Ok(true), "{alters}");
-        let found = named(&check_by(&reader).breaks);
+        let found = named(&check(&copy).breaks);
         assert_eq!(found, one(sequence, Damage::Unreadable), "{alters}");
     }
 }
@@ -521,7 +521,10 @@ fn an_entry_that_is_appended_during_a_check_is_there_as_a_whole_or_not_at_all() 
             }
             false
         };
-        reader.progress_handler(1, Some(append_then)).unwrap();
+        reader
+            .connection()
+            .progress_handler(1, Some(append_then))
+            .unwrap();
         let checked = check_by(&reader);
         assert_eq!(checked.breaks, [], "appended at the step {step}");
         reached.extend(checked.reached.map(|head| head.sequence));
@@ -551,7 +554,10 @@ fn a_check_does_not_keep_the_log_from_being_moved_into_the_database() {
             .unwrap();
         false
     };
-    reader.progress_handler(200, Some(between)).unwrap();
+    reader
+        .connection()
+        .progress_handler(200, Some(between))
+        .unwrap();
     assert_eq!(reached(&check_by(&reader)), Some(50));
     let moved = moved.lock().unwrap();
     // The first one was before the first change.

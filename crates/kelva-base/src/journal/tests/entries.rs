@@ -36,7 +36,7 @@ fn an_entry_at_both_of_its_caps_is_stored_and_one_past_either_is_refused() {
     let fits = Entry::of(act(16_384, 1_024)).unwrap();
     assert_eq!(writer.change(|change| append(change, &fits)), Ok(1));
     assert_eq!(checked(&folder), [(1, body(16_384))]);
-    let reader = read(&folder);
+    let reader = plain(&folder);
     assert_eq!(others(&reader, 1), points(1_024));
 
     let kind = "base.example.seen";
@@ -84,7 +84,7 @@ fn an_id_counts_once_and_not_when_it_is_the_subject() {
     let entry = entry.unwrap();
     writer.change(|change| append(change, &entry)).unwrap();
     checked(&folder);
-    assert_eq!(others(&read(&folder), 1), points(1_024));
+    assert_eq!(others(&plain(&folder), 1), points(1_024));
 }
 
 #[test]

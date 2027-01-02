@@ -73,7 +73,7 @@ fn memory_of_edited_rows_with_the_longest_keys() {
         sections.collect::<Vec<_>>()
     };
     let versions: [&dyn Fn() -> _; 2] = [&|| of(0), &|| of(1)];
-    measure(&versions, 53_254, 57, 0);
+    measure(&versions, 53_202, 57, 0);
 }
 
 /// Two versions of one section that are as heavy as they may be, of which only one row differs.

@@ -2,6 +2,7 @@
 
 use std::any::Any;
 use std::future::{pending, ready};
+use std::sync::mpsc;
 
 use tokio::time::{Instant, sleep};
 
@@ -123,6 +124,33 @@ async fn a_store_whose_files_are_gone_is_closed_like_any_other() {
     assert!(says(&closing).await.is_some());
     drop(writer);
     closing.wait().await;
+}
+
+/// A question of the API can go on after the node was killed, with a reader that has no store any more.
+#[tokio::test(start_paused = true)]
+async fn a_store_is_open_until_its_last_reader_is_closed_whether_that_one_reads_now_or_not() {
+    const SAYS: &str = "the store is still open to read after 50ms. Readers that have it: 1.";
+    let folder = Folder::new();
+    let (store, writer) = open(&folder);
+    let reader = open_to_read(&folder.file(), "base", &[NOTES]).unwrap();
+    let closing = store.closing();
+    drop((store, writer));
+    assert_eq!(says(&closing).await.as_deref(), Some(SAYS));
+    let ((reads, has_begun), (goes, may_go)) = (mpsc::channel(), mpsc::channel::<()>());
+    let thread = thread::spawn(move || {
+        reader.read(|moment| {
+            reads.send(()).unwrap();
+            let _ = may_go.recv();
+            notes_of(moment)
+        })
+    });
+    has_begun.recv_timeout(PATIENCE).unwrap();
+    assert_eq!(says(&closing).await.as_deref(), Some(SAYS));
+    // One that opens now is none of the store that is closed, and nobody waits for it.
+    let _later = open_to_read(&folder.file(), "base", &[NOTES]).unwrap();
+    drop(goes);
+    closing.wait().await;
+    assert_eq!(thread.join().unwrap(), Ok(Vec::new()));
 }
 
 /// A task that was cut off keeps what it has until its runtime comes to it, and a thread takes its time.
