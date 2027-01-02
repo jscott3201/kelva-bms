@@ -11,12 +11,14 @@ use std::slice::from_ref;
 use std::sync::mpsc::channel;
 use std::time::Instant;
 
-use kelva_base::clock::SimulatedClock;
-use kelva_base::clock::trust::{ClockEvent, TrustReason};
+use kelva_base::clock::trust::{ClockEvent, ClockState, ClockStep, TrustReason};
+use kelva_base::clock::{MonotonicTime, SimulatedClock};
 use kelva_base::store::Store;
 use rusqlite::Connection;
 use serde_json::{Value as Json, json};
 
+use super::entries::StepReason;
+use super::judge::Known;
 use super::*;
 use crate::node::Part;
 use crate::node::entries::tests::ByHand;
@@ -32,6 +34,32 @@ const CHANGED: &str = "node.clock.trust_changed";
 
 fn noon() -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(1_800_000_000)
+}
+
+/// A step of the clock and a change of the trust in it, for entries that need no clock.
+pub fn a_step_and_a_change() -> (Steps, Change) {
+    let at = Clocks {
+        boot: MonotonicTime::from_origin(Duration::ZERO),
+        civil: noon(),
+    };
+    let step = ClockStep {
+        by: MINUTE,
+        is_forward: true,
+    };
+    let now = Known {
+        state: ClockState {
+            reason: TrustReason::CannotSay,
+            wait: BootWait::Waiting,
+        },
+        first_look: at.boot,
+        last_sync: None,
+        last: at,
+        was_stepped: false,
+    };
+    (
+        Steps::of((step, StepReason::ClockSet), at),
+        Change::none(now),
+    )
 }
 
 /// Somebody sets the clock forward by so many seconds, or back.

@@ -288,10 +288,24 @@ impl Folder {
     }
 
     pub fn new() -> Self {
+        Self::below(&std::env::temp_dir())
+    }
+
+    /// One in the memory of the machine, where the system has a place for that. For a test that stores a great deal, and that
+    /// would wait for the disk most of its time.
+    pub fn in_memory() -> Self {
+        let memory = Path::new("/dev/shm");
+        match memory.is_dir() {
+            true => Self::below(memory),
+            false => Self::new(),
+        }
+    }
+
+    fn below(folder: &Path) -> Self {
         static MADE: AtomicU64 = AtomicU64::new(0);
         let number = MADE.fetch_add(1, Ordering::Relaxed);
         let name = format!("kelva-node-parts-{}-{number}", std::process::id());
-        let path = std::env::temp_dir().join(name);
+        let path = folder.join(name);
         // One that a killed test of an earlier process with this number left behind.
         let _ = fs::remove_dir_all(&path);
         fs::create_dir(&path).unwrap();
