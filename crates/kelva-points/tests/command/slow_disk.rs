@@ -463,10 +463,14 @@ fn claims_that_end_together_wait_for_a_slow_store_once_and_not_each_for_itself()
     }
 }
 
+/// What the path says of a store that it has waited for in vain.
+const NO_ANSWER: &str = "the disk has not answered for a second";
+
 /// Lets the claims end on the slow store, and holds that they are all released in time. Gives whether the round counts.
 ///
-/// On a starved machine a change can wait for longer than the path does. Then the store [has failed](Commands::storage_error),
-/// the path goes on without it, and nothing is held of how the ends and the writes wait for a store that is only slow.
+/// On a starved machine a change can wait for longer than the path does: for its turn, so the store is busy, or for the disk,
+/// which has [not answered](NO_ANSWER) then. The path goes on without the store, and nothing is held of how the ends and the
+/// writes wait for one that is only slow. Any other [error of the store](Commands::storage_error) is a fault of the node.
 fn a_round_on_a_slow_store_counts(is_asked: bool) -> bool {
     let runtime = Builder::new_current_thread().enable_time().build().unwrap();
     runtime.block_on(async {
@@ -480,8 +484,11 @@ fn a_round_on_a_slow_store_counts(is_asked: bool) -> bool {
         let answers = is_asked.then(|| asks_all_the_time(&commands));
         let end = end.comes();
         all_go_out(&slots, end).await;
-        if commands.storage_error().is_some() {
-            return false;
+        match commands.storage_error() {
+            None => {}
+            Some(StoreError::Busy) => return false,
+            Some(StoreError::Sqlite(why)) if why == NO_ANSWER => return false,
+            Some(other) => panic!("no starved machine does this to the store: {other:?}"),
         }
         if let Some(answers) = answers {
             let between = answered_between(&answers, &slots);
