@@ -13,7 +13,8 @@
 //! - Started as root, the node refuses ([`as_root`]). A test that runs as root starts every other node as another user
 //!   ([`node_user`]).
 //! - The simulated device's failure to start lasts longer than the delay of the rule that the node runs on it, and
-//!   none of its steps falls on a frame of that rule ([`failure_outlasts_delay`]).
+//!   none of its steps falls on a frame of that rule ([`failure_outlasts_delay`]). The node in this process finds the
+//!   failure when the device plays it, however its reads and its frames lie ([`played_scenario`]).
 //!
 //! What each part does alone is tested inside its crate.
 
@@ -42,6 +43,7 @@ mod node_user;
 mod outside_checker;
 mod overrunning;
 mod parked_loader;
+mod played_scenario;
 mod recording;
 mod refusing;
 mod restarted_api;

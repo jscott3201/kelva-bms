@@ -235,7 +235,7 @@ impl Building {
             manager: ServiceManager::default(),
         };
         let (ask, asked) = watch::channel(false);
-        let configuration = configuration(&self.store(), api, self.site);
+        let configuration = self.configuration(api);
         self.device.answer_after(FIRST_ANSWER_AFTER);
         let node = Node::start(configuration, outside, asked).await;
         let node = node.unwrap_or_else(|refused| panic!("{refused}"));
@@ -363,6 +363,11 @@ impl Building {
         let offsets = offsets.query_map([], |row| row.get(0)).unwrap();
         let offsets: Vec<i64> = offsets.collect::<Result<_, _>>().unwrap();
         offsets == [i64::try_from(offset().as_duration().as_millis()).unwrap()]
+    }
+
+    /// What a node that starts now is configured with, when its API listens at `api`.
+    pub fn configuration(&self, api: SocketAddr) -> Configuration {
+        configuration(&self.store(), api, self.site)
     }
 
     /// The file of the store.

@@ -1,17 +1,18 @@
 //! The simulated device's failure to start, held against the rule that the node runs on that device.
 //!
 //! The scenario only moves the device and names no rule. The node's configuration for the simulated device names
-//! the rule, so the checks that tie the two live here, where both are known. They compare durations: no clock, no
-//! device and no network.
+//! the rule, so the checks that tie the two live here, where both are known. They compare what is configured, and play
+//! nothing.
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use kelva_bench_device::scenario::{FAN_COMMANDED_AT, FAN_PROVES_AT};
-use kelva_node::configuration::check;
+use kelva_node::configuration::{Configuration, check};
 use kelva_runtime::rule::FaultRule;
 
+use crate::building::Building;
 use crate::made_up_zones::none;
 
 /// The node's configuration for the simulated device, which names the rule that the node runs there.
@@ -20,11 +21,14 @@ const FILE: &str = "../../bench/crates/kelva-bench-device/node.toml";
 /// The rule that the node runs against the simulated device: the pinned bundle that its configuration names,
 /// loaded by the check that the start of the node calls.
 fn rule() -> Arc<FaultRule> {
+    Arc::clone(configuration().site().rule())
+}
+
+fn configuration() -> Configuration {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(FILE);
     let file =
         std::fs::read(&path).unwrap_or_else(|error| panic!("{FILE} cannot be read: {error}"));
-    let configuration = check(&file, &none()).unwrap_or_else(|refused| panic!("{refused}"));
-    Arc::clone(configuration.site().rule())
+    check(&file, &none()).unwrap_or_else(|refused| panic!("{refused}"))
 }
 
 /// The delay that the failure must outlast before the rule can report it: the longer of the rule's settling time
@@ -37,8 +41,8 @@ fn rule() -> Arc<FaultRule> {
 /// own path, so the check may ask for a longer failure than the rule needs.
 ///
 /// Outlasting it is necessary, not sufficient: how often the node reads the device, and where the rule's frames
-/// fall against the scenario, also decide whether the rule reports the failure. Playing the scenario through the
-/// node covers those, and is a follow-up issue.
+/// fall against the scenario, also decide whether the rule reports the failure.
+/// [`played_scenario`](crate::played_scenario) plays the scenario through the node and covers those.
 fn delay(rule: &FaultRule) -> Duration {
     let lengths = rule.timers().iter().map(|timer| timer.length);
     let longest = lengths.max().unwrap_or_default();
@@ -75,4 +79,16 @@ fn no_step_of_the_scenario_falls_on_a_frame_of_the_rule() {
             "a step at {at:?} falls on a frame of {id} every {period:?}"
         );
     }
+}
+
+/// The node in the process of a test has a file of its own. What [`played_scenario`](crate::played_scenario) shows with it
+/// holds for the simulated device's own file as long as the two name one rule and read the device at one pace.
+#[tokio::test(start_paused = true)]
+async fn the_node_that_the_scenario_is_played_to_runs_the_rule_of_the_devices_own_file() {
+    let device = configuration();
+    let played = Building::new().await.configuration(device.api());
+    let [device, played] = [device.site(), played.site()];
+    assert_eq!(played.rule().id(), device.rule().id());
+    assert_eq!(played.rule().identity(), device.rule().identity());
+    assert_eq!(played.network().limits, device.network().limits);
 }
