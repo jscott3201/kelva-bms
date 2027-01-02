@@ -51,6 +51,8 @@ fn each_try_at_the_disk_marks_when_it_is_over() {
     on_the_real_clock().block_on(async {
         let folder = Folder::new();
         let mut ledger = opened(&folder);
+        // However long a call takes on a busy machine, none is given up but the last.
+        pause();
         let mut pulse = ledger.heartbeat.pulse();
         let mut has_marked = || pulse.look(SECOND).is_zero();
         assert!(!has_marked());
@@ -61,6 +63,7 @@ fn each_try_at_the_disk_marks_when_it_is_over() {
         ledger.record(vec![over(claim(1, 1))]).await;
         assert!(has_marked());
 
+        resume();
         let (end, ended) = mpsc::channel::<()>();
         let given_up = ledger.call(move |_| {
             let _ = ended.recv();
@@ -181,7 +184,7 @@ fn a_claim_that_comes_to_the_disk_too_late_is_put_right_there() {
     });
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn each_pause_begins_at_the_end_of_the_try_and_is_twice_the_one_before() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -209,7 +212,7 @@ async fn each_pause_begins_at_the_end_of_the_try_and_is_twice_the_one_before() {
     ledger.commit(vec![claim(2, 2)]).await.unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_file_that_goes_while_nothing_happens_is_noticed() {
     let folder = Folder::new();
     let (mut ledger, _) = open(&folder);
@@ -365,6 +368,12 @@ async fn a_late_change_that_found_the_store_busy_begins_a_new_rest() {
     assert_eq!(ledger.view().storage_error(), Some(StoreError::Busy));
     let now = folder.1.clock().now().monotonic();
     assert_eq!(ledger.rests_until, Some(now.saturating_add(REST)));
+    // The end that it was asked to store is kept, and stored after the rest.
+    other.execute_batch("ROLLBACK").unwrap();
+    folder.1.advance(REST);
+    is_in_time(ledger.retry()).await;
+    let ended = over(claim(1, 1));
+    assert_eq!(look_up(&ledger, ended.id), Ok(Some(ended)));
 }
 
 /// Only a write can have a call given up during a rest.
