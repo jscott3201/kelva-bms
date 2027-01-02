@@ -171,6 +171,14 @@ mod start;
 mod starts;
 mod supervisor;
 mod timekeeping;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the service that runs it comes with the next pull request"
+    )
+)]
+mod told;
 mod untold;
 mod watching;
 mod zone_data;
