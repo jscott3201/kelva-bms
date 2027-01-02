@@ -33,12 +33,27 @@
 //! did not fail, so there is no pause and the next claim is tried at once. What only has to be recorded rests for a
 //! second: else each end would wait for its turn in vain once more.
 //!
-//! A store that takes each change, but late, would delay every end by its own changes. So the ends that are due wait for
-//! it for [a second together](Ledger::ends_wait), and it rests after that as well. An end is not stored before its
-//! release is sent then, as with a disk that fails, and a restart can forget it.
+//! # A slow store
 //!
-//! Only the calls that take [longer than a quick one](QUICK) count for that second. On a healthy disk every end is stored
-//! first, however many are due. The price is that the last one goes only after the changes of all of them.
+//! A store that takes each change, but late, would delay every end by its own changes. So it rests as well once the ends
+//! that are due have waited for it for [a second](Ledger::ends_wait). While no write is under way, its calls of more than
+//! [0.1 s](QUICK) keep the ends that the node has decided waiting for less than two seconds together. Then they do not wait
+//! for it at all for at least a second, unless a write stores a change in that time. That repeats until no end is due.
+//!
+//! - **What ends the rest** is its second, or a change that the store takes in time. Only a write asks for one then.
+//! - **A call that was given up never ends the rest and never shortens it**, whatever it [brings back](Ledger::take), a
+//!   change or a look at the files: else the next end would wait for a second of its own. When it brings back that the
+//!   store was busy, a new rest begins.
+//! - A claim whose time comes while another one is being ended is decided only after that. Until then it can wait for three
+//!   calls, just under three seconds together, and then for up to a second until the node looks.
+//!
+//! The price: an end is not stored before its release is sent while the store rests, as with a disk that fails. With calls
+//! of more than a second it stays unrecorded for the second of the rest too. If the node crashes in that time, the next
+//! start finds the claim as not ended. And a write can wait for its answer for about that second as well, since the ends
+//! go before it while the store rests.
+//!
+//! Calls of 0.1 s or less bring no rest. On a healthy disk every end is stored first, however many are due, and the last
+//! one goes only after the changes of all of them.
 //!
 //! # What the log says
 //!
@@ -215,8 +230,9 @@ impl Ledger {
         self.rests_until.is_some_and(|until| now < until)
     }
 
-    /// Takes that an end is due, before something is recorded. All of them wait for a slow store for a second together,
-    /// however many there are and whatever else is stored between them. Then it rests.
+    /// Takes that an end is due, before something is recorded. Once the calls of more than [0.1 s](QUICK) have taken a
+    /// second together, whatever they stored, the store rests. The last of them can take up to a second itself, so the ends
+    /// have waited for less than two by then. Those that are still due after the rest wait once more.
     pub(super) fn ends_wait(&mut self) {
         if self.waited >= REST {
             self.waited = Duration::ZERO;
@@ -344,8 +360,13 @@ impl Ledger {
         }
     }
 
-    /// Takes what came of a call for which nobody waits any more.
+    /// Takes what came of a call that was given up, of one that panicked, and of a look at the files, also of one in time.
+    ///
+    /// **A call that was given up leaves a rest as long as it was**, or the later end holds when it has begun another one.
+    /// That it was stored shows that the disk works, and not that the next one comes in time. No look in time comes during
+    /// a rest, because the store is not asked for one then.
     fn take(&mut self, done: Done) {
+        let rested_until = self.rests_until;
         match done {
             // Whoever wanted it stored was told that nobody knows, and has recorded how it is since.
             Done::Stored(stored) => drop(self.stored(stored)),
@@ -354,6 +375,7 @@ impl Ledger {
             Done::Looked(false) => self.fails(StoreError::Gone),
             Done::Failed => self.fails(disk::failed()),
         }
+        self.rests_until = self.rests_until.max(rested_until);
     }
 
     fn stored(
