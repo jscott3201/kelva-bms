@@ -368,6 +368,12 @@ async fn a_late_change_that_found_the_store_busy_begins_a_new_rest() {
     assert_eq!(ledger.view().storage_error(), Some(StoreError::Busy));
     let now = folder.1.clock().now().monotonic();
     assert_eq!(ledger.rests_until, Some(now.saturating_add(REST)));
+    // The end that it was asked to store is kept, and stored after the rest.
+    other.execute_batch("ROLLBACK").unwrap();
+    folder.1.advance(REST);
+    is_in_time(ledger.retry()).await;
+    let ended = over(claim(1, 1));
+    assert_eq!(look_up(&ledger, ended.id), Ok(Some(ended)));
 }
 
 /// Only a write can have a call given up during a rest.
