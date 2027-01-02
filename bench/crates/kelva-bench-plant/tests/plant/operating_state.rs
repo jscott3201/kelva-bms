@@ -43,7 +43,9 @@ fn beside(
 #[test]
 fn each_row_of_the_table_in_the_morning_start_and_in_the_occupied_hours() {
     for (hour, least) in [(6, 0.0), (12, 0.25)] {
-        let (above, below) = (least + 1e-9, 0.2);
+        // The next number on each side: what is not at its end, or at the least opening, is not taken for it.
+        let (above, almost_open) = (f64::next_up(least), 1.0_f64.next_down());
+        let (below, just_below) = (0.2, 0.25_f64.next_down());
         for (commands, state) in [
             ([0.15, 0.0, least], 1),
             ([1.0, 0.0, least], 1),
@@ -61,11 +63,15 @@ fn each_row_of_the_table_in_the_morning_start_and_in_the_occupied_hours() {
             ([0.15, 0.0, above], 5),
             ([0.15, 0.0, 1.0], 5),
             ([0.0, 0.15, above], 5),
-            ([0.0, 0.15, 0.999], 5),
+            ([0.0, 0.15, almost_open], 5),
+            ([0.0, 0.0, almost_open], 2),
             // Below the least opening of the occupied hours, and above that of the morning start.
             ([0.0, 0.0, below], if least > 0.0 { 5 } else { 2 }),
             ([0.15, 0.0, below], 5),
             ([0.0, 0.15, below], 5),
+            ([0.0, 0.0, just_below], if least > 0.0 { 5 } else { 2 }),
+            ([0.15, 0.0, just_below], 5),
+            ([0.0, 0.15, just_below], 5),
         ] {
             let five = Some(Value::Int(5));
             let expected = [Some(Value::Int(state)), five, five, five];

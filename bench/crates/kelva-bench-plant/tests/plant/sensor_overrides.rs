@@ -1,9 +1,11 @@
 //! The overrides of the 19 sensors: what each does to its reading, and what the loops make of it.
 
-use kelva_bench_plant::{DayType, Overrides, SensorOverrides, Value, noise};
+use kelva_bench_plant::{Control, DayType, Overrides, Pi, SensorOverrides, Tuning, Value, noise};
 
 use crate::made_up::{HOUR_MS, assert_near};
-use crate::run::{Run, SEED, differ, on_sensor, place_of_sensor, point_of, real, value};
+use crate::run::{
+    Run, SEED, differ, on_sensor, place_of_sensor, point_of, reading_of, real, value,
+};
 
 fn biased(bias: f64) -> SensorOverrides {
     SensorOverrides::default().biased(bias).unwrap()
@@ -43,7 +45,8 @@ fn in_its_first_step_an_override_of_a_sensor_changes_its_own_reading_and_nothing
 
 /// What the point of a sensor gives at the end of a step.
 enum Gives {
-    /// Its own reading with this bias, and with added noise of this size and seed.
+    /// The sum of what is true, its own noise, this bias, and added noise of this size and seed. An airflow below 0 is
+    /// cut at 0 then, and not before.
     Own(f64, f64, u64),
     /// The last number that it gave before.
     Same,
@@ -108,11 +111,11 @@ fn from_first_to_last() -> Vec<(SensorOverrides, Gives)> {
 }
 
 /// The run goes on from step to step, so the loops act on what each step gave. What a sensor reads by itself is worked
-/// out from what is true then.
+/// out from what is true then. By day, and at night when the boxes have no air.
 #[test]
 fn each_override_of_a_sensor_does_what_it_says_from_its_first_step_to_its_last() {
-    let before = Run::at(DayType::Winter, 10.0);
-    for sensor in 0..19 {
+    let runs = [10.0, 1.0].map(|hour| Run::at(DayType::Winter, hour));
+    for (before, sensor) in runs.iter().flat_map(|it| (0..19).map(move |of| (it, of))) {
         let (mut run, (of, name)) = (before.clone(), point_of(sensor));
         let mut last = before.readings()[sensor];
         for (nth, (its, gives)) in from_first_to_last().into_iter().enumerate() {
@@ -122,7 +125,7 @@ fn each_override_of_a_sensor_does_what_it_says_from_its_first_step_to_its_last()
             let expected = match gives {
                 Gives::Own(bias, size, seed) => {
                     let added = size * noise(seed, 1_000 + sensor as u64, step);
-                    last = run.own_readings()[sensor] + bias + added;
+                    last = reading_of(sensor, run.sums()[sensor] + bias + added);
                     Some(Value::Real(last))
                 }
                 Gives::Same => Some(Value::Real(last)),
@@ -177,6 +180,22 @@ fn a_bias_that_takes_an_airflow_below_0_reads_0_and_opens_the_damper() {
     // A temperature may well be below 0.
     let row = run.step(on_sensor(2, biased(-100.0)));
     assert!(real(&row, None, "Mixed_Air_Temperature_Sensor") < -70.0);
+}
+
+/// At night a box has no air, and the noise of its sensor alone is below 0 in about half of the steps, where it reads 0.
+/// Beside a bias of 50 L/s the same noise is seen whole.
+#[test]
+fn a_bias_goes_on_the_noise_of_an_airflow_before_that_is_cut_at_0() {
+    let mut run = Run::at(DayType::Winter, 1.0);
+    let mut below = 0;
+    for _ in 0..600 {
+        let row = run.step(on_sensor(9, biased(50.0)));
+        assert!(run.plant.state().zones[0].airflow < 1e-9);
+        let noise = run.sums()[9];
+        assert_eq!(real(&row, Some(0), "Supply_Air_Flow_Sensor"), noise + 50.0);
+        below += usize::from(noise < 0.0);
+    }
+    assert!((200..400).contains(&below), "{below}");
 }
 
 /// Every sensor of the plant at once, over the night and the first two hours of the morning start.
@@ -262,4 +281,84 @@ fn a_loop_whose_zone_passed_its_setpoint_during_a_dropout_leaves_its_end_within_
         steps += 1;
     }
     assert!(steps <= 6, "{steps}");
+}
+
+/// A loop that is in the middle of its way: its sensor, a bias for one step, how long it then takes to its end, and what
+/// it is made of. The integral and the error, which is above 0 when the integral has to rise.
+struct OnItsWay {
+    day_type: DayType,
+    hour: f64,
+    sensor: usize,
+    bias: f64,
+    steps: usize,
+    end: f64,
+    tuning: fn(&Tuning) -> Pi,
+    integral: fn(&Control) -> f64,
+    error: fn(&Control) -> f64,
+}
+
+/// The sensor reads wrong for one step and then drops out. So the error stands, and each step adds the same to the
+/// integral as it would with a reading: the gain times the error times 10 s for each integral time.
+#[test]
+fn in_a_dropout_an_integral_goes_on_to_its_end_with_the_error_that_stands() {
+    for its in [
+        // The supply air reads 5 K too warm, which cools it more and more.
+        OnItsWay {
+            day_type: DayType::Shoulder,
+            hour: 14.0,
+            sensor: 3,
+            bias: 5.0,
+            steps: 90,
+            end: 2.0,
+            tuning: |it| it.supply_air,
+            integral: |it| it.supply_air.integral,
+            error: |it| it.readings.supply_air - it.supply_air_setpoint,
+        },
+        // Zone 0 reads 2 K too cold in winter, and too warm in summer.
+        OnItsWay {
+            day_type: DayType::Winter,
+            hour: 10.0,
+            sensor: 4,
+            bias: -2.0,
+            steps: 360,
+            end: 1.0,
+            tuning: |it| it.zone_heating,
+            integral: |it| it.zones[0].heating.integral,
+            error: |it| it.setpoints.heating - it.readings.zones[0].temperature,
+        },
+        OnItsWay {
+            day_type: DayType::Summer,
+            hour: 10.0,
+            sensor: 4,
+            bias: 2.0,
+            steps: 360,
+            end: 1.0,
+            tuning: |it| it.zone_cooling,
+            integral: |it| it.zones[0].cooling.integral,
+            error: |it| it.readings.zones[0].temperature - it.setpoints.cooling,
+        },
+    ] {
+        let mut run = Run::at(its.day_type, its.hour);
+        run.step(on_sensor(its.sensor, biased(its.bias)));
+        let (last, tuning) = (run.readings()[its.sensor], (its.tuning)(&Tuning::default()));
+        let mut before = (its.integral)(run.control());
+        let begins = before;
+        assert!(begins < its.end - 0.2, "{begins}");
+        let mut steps = 0;
+        while before < its.end {
+            run.step(on_sensor(its.sensor, dropped_out()));
+            assert_eq!(run.readings()[its.sensor], last);
+            let (now, error) = ((its.integral)(run.control()), (its.error)(run.control()));
+            let sum = before + tuning.gain * error * 10.0 / tuning.integral_s;
+            assert!(
+                (now - sum.min(its.end)).abs() < 1e-12,
+                "{steps}: {before} {now} {sum}"
+            );
+            (before, steps) = (now, steps + 1);
+            assert!(
+                steps <= its.steps,
+                "{begins}, and {now} after {steps} steps"
+            );
+        }
+    }
 }

@@ -6,7 +6,7 @@
 //!
 //! | On | Override | What it does |
 //! | --- | --- | --- |
-//! | A sensor | [`SensorOverrides::biased`] | Adds this much to the reading |
+//! | A sensor | [`SensorOverrides::biased`] | Adds this much to the reading, and an airflow below 0 then reads 0 |
 //! | A sensor | [`SensorOverrides::noisy`] | Adds noise with a size and a seed of its own, beside that of the sensor |
 //! | A sensor | [`SensorOverrides::frozen`] | Gives the last number that the sensor gave before |
 //! | A sensor | [`SensorOverrides::dropped_out`] | There is no reading |
@@ -19,15 +19,18 @@
 //! | The water | [`WaterOverride::at`] | The water has this temperature |
 //!
 //! Several on one sensor: bias and noise are added, then it is frozen, then it drops out. So a frozen sensor gives one
-//! number for as long as it is frozen. Several on one actuator: the command is held, then it is stuck or goes on with
-//! its lag, then the floor holds it up.
+//! number for as long as it is frozen. An airflow is cut at 0 once, after its own noise, the bias and the added noise are
+//! summed.
+//!
+//! Several on one actuator: the command is held, then it is stuck or goes on with its lag, then the floor holds it up.
 //!
 //! Each number is checked where an override is made, so one that exists can be given in any step. The one exception is
 //! a temperature of the water that is finite and that the plant does not take: the step refuses it
-//! ([`crate::Water::check`]).
+//! ([`crate::Water::check`]). No override hides a wrong number: the commands and the water that a step is given are
+//! checked as if it had none.
 
 use crate::noise::noise;
-use crate::refusal::{OutOfRange, in_range, opening};
+use crate::refusal::{FINITE, OutOfRange, in_range, opening};
 use crate::{Openings, ZONES};
 
 /// The most that a bias adds or takes off, and the largest size of an added noise, in the unit of the sensor.
@@ -112,6 +115,9 @@ pub struct SensorOverrides {
 impl SensorOverrides {
     /// With `bias` added to the reading, from -1,000 to 1,000 in the unit of the sensor (K for a temperature, or L/s).
     /// Each step may give another one, so a drift is a bias that grows.
+    ///
+    /// It goes on the reading with its noise, before an airflow is cut at 0. So an airflow that the bias takes below 0
+    /// reads 0, and in a box without air the noise goes below the bias as often as above it.
     ///
     /// # Errors
     ///
@@ -270,8 +276,7 @@ impl WaterOverride {
     ///
     /// When `temperature` is not finite. One that the plant does not take is refused by the step that it is given in.
     pub fn at(temperature: f64) -> Result<Self, OutOfRange> {
-        let finite = (f64::MIN, f64::MAX);
-        in_range("temperature of the water", None, temperature, finite)?;
+        in_range("temperature of the water", None, temperature, FINITE)?;
         Ok(Self {
             temperature: Some(temperature),
         })

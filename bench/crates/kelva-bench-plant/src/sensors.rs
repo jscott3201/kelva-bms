@@ -40,7 +40,8 @@ pub struct Readings {
 pub struct ZoneReadings {
     /// The temperature of the zone, °C.
     pub temperature: f64,
-    /// The airflow of the box, L/s. It reads 0 where the noise would make it negative.
+    /// The airflow of the box, L/s. It reads 0 where its noise, a bias or an added noise would make it negative: they
+    /// are all summed first, and the sum is cut once.
     pub airflow: f64,
     /// The temperature of the discharge air, °C.
     pub discharge_air: f64,

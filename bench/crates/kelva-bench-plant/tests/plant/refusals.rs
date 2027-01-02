@@ -450,4 +450,16 @@ fn no_override_is_made_from_a_number_that_it_may_not_have() {
         says.to_string(),
         "bias of a sensor is -1000.5, and may be from -1000 to 1000"
     );
+    for (value, says) in [
+        (
+            f64::NAN,
+            "temperature of the water is NaN, and has to be finite",
+        ),
+        (
+            f64::NEG_INFINITY,
+            "temperature of the water is -inf, and has to be finite",
+        ),
+    ] {
+        assert_eq!(WaterOverride::at(value).unwrap_err().to_string(), says);
+    }
 }

@@ -75,19 +75,31 @@ impl Run {
         by_number(&self.loops.readings(self.plant.moment()))
     }
 
-    /// What each of the 19 sensors reads now without an override, by what is true and its own noise.
+    /// What each of the 19 sensors reads now without an override.
     pub fn own_readings(&self) -> Vec<f64> {
+        let all = self.sums().into_iter().enumerate();
+        all.map(|(sensor, sum)| reading_of(sensor, sum)).collect()
+    }
+
+    /// What is true of each of the 19 now with its own noise, which for an airflow may be below 0.
+    pub fn sums(&self) -> Vec<f64> {
         let moment = self.plant.moment();
         let of = true_values(moment.state, &Tuning::default().noise);
-        let read = |(signal, (value, size))| value + size * noise(SEED, signal, moment.step);
-        let mut all: Vec<f64> = (0..).zip(of).map(read).collect();
-        // An airflow reads 0 at least.
-        all[9..14].iter_mut().for_each(|it| *it = it.max(0.0));
-        all
+        let sum = |(signal, (value, size))| value + size * noise(SEED, signal, moment.step);
+        (0..).zip(of).map(sum).collect()
     }
 
     pub fn control(&self) -> &Control {
         self.loops.control()
+    }
+}
+
+/// What sensor number `sensor` reads when everything on it adds up to `sum`: an airflow reads 0 at least.
+pub fn reading_of(sensor: usize, sum: f64) -> f64 {
+    if let 9..14 = sensor {
+        sum.max(0.0)
+    } else {
+        sum
     }
 }
 

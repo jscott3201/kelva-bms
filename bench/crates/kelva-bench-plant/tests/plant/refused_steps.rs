@@ -1,8 +1,8 @@
 //! A step that the plant refuses was not made: what it was given counts for nothing, and the row of points stays.
 
 use kelva_bench_plant::{
-    ActuatorOverrides, AdvanceError, DayType, FanOverrides, Overrides, SensorOverrides, Value,
-    WaterOverride,
+    ActuatorOverrides, AdvanceError, DayType, FanOverrides, Overrides, STEP_MS, SensorOverrides,
+    StepInput, Tuning, Value, WaterOverride,
 };
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -11,15 +11,75 @@ use crate::made_up::HOUR_MS;
 use crate::readable::{assert_finite, assert_loops_finite, values_of_points};
 use crate::run::{Run, of_13, on_actuator, on_sensor, place_of, place_of_sensor, point_of, value};
 
-/// The next step with these overrides and water that the plant does not take. Nothing of it is left.
+/// What makes a step wrong, and the name and the number that its refusal has.
+type Wrong = (fn(&mut StepInput), &'static str, f64);
+
+/// Each thing that a step is refused for. What is given is checked as if there were no override, and the water that the
+/// coils get is checked too.
+const WRONG: [Wrong; 6] = [
+    (
+        |it| it.commands.heating_valve = 1.5,
+        "a command: heating valve",
+        1.5,
+    ),
+    // Each of these two is under an override that the plant takes.
+    (
+        |it| {
+            it.commands.box_dampers[1] = -0.5;
+            it.overrides.actuators.box_dampers[1] = ActuatorOverrides::default().held(0.5).unwrap();
+        },
+        "a command: box damper",
+        -0.5,
+    ),
+    (
+        |it| {
+            it.water.hot = f64::NAN;
+            it.overrides.hot_water = WaterOverride::at(60.0).unwrap();
+        },
+        "the water: hot water",
+        f64::NAN,
+    ),
+    (
+        |it| it.water.chilled = 1_000.5,
+        "the water: chilled water",
+        1_000.5,
+    ),
+    // The water that is given is good, and the one that the coils would get is not.
+    (
+        |it| it.overrides.chilled_water = WaterOverride::at(-300.0).unwrap(),
+        "the water: chilled water",
+        -300.0,
+    ),
+    // Both are wrong: the one that is given comes first.
+    (
+        |it| {
+            it.water.hot = -400.0;
+            it.overrides.hot_water = WaterOverride::at(-300.0).unwrap();
+        },
+        "the water: hot water",
+        -400.0,
+    ),
+];
+
+/// The next step with these overrides, refused once for each thing that may be wrong with it. Nothing of it is left.
 #[track_caller]
-fn refuse(run: &mut Run, mut overrides: Overrides) {
+fn refuse(run: &mut Run, overrides: Overrides) {
     let (row, state, step) = (run.row(), *run.plant.state(), run.plant.moment().step);
-    overrides.chilled_water = WaterOverride::at(-300.0).unwrap();
-    let moved = run.step_with(|input| input.overrides = overrides);
-    assert!(matches!(moved, Err(AdvanceError::Water { step: it, .. }) if it == step));
-    assert_eq!(run.row(), row, "the row stays as it was, whole");
-    assert_eq!((run.plant.state(), run.plant.moment().step), (&state, step));
+    for (make_wrong, what, value) in WRONG {
+        let moved = run.step_with(|input| {
+            input.overrides = overrides;
+            make_wrong(input);
+        });
+        let (kind, at, of) = match moved {
+            Err(AdvanceError::Command { step, of }) => ("a command", step, of),
+            Err(AdvanceError::Water { step, of }) => ("the water", step, of),
+            other => panic!("{what}: {other:?}"),
+        };
+        assert_eq!((format!("{kind}: {}", of.what), at), (what.into(), step));
+        assert_eq!(of.value.to_bits(), value.to_bits());
+        assert_eq!(run.row(), row, "the row stays as it was, whole: {what}");
+        assert_eq!((run.plant.state(), run.plant.moment().step), (&state, step));
+    }
 }
 
 /// One override for each of the kinds.
@@ -67,18 +127,28 @@ fn a_refused_step_at_the_end_of_the_night_leaves_the_row_of_the_night() {
     assert_eq!(setpoint(&run), Some(Value::Real(21.0)));
 }
 
-/// The override stands before and after the refused step and is missing in it, or is given in it alone. At the start, at
-/// the end of the night and in the middle of the day.
+/// The override stands before and after the refused step and is missing in it, or is given in it alone. In the first step
+/// of the run, in the one where each period begins, and in the middle of the day.
 #[test]
 fn a_refused_step_ends_no_override_and_begins_none() {
     let none = Overrides::default();
-    for (hour, its) in [0.0, 3.0, 12.0]
-        .into_iter()
-        .flat_map(|hour| of_each_kind().into_iter().map(move |its| (hour, its)))
-    {
-        for (stands, refused) in [(its, none), (none, its), (its, its), (none, none)] {
-            let mut run = Run::at(DayType::Winter, hour);
-            for _ in 0..3 {
+    let hours = Tuning::default().hours;
+    for time_of_day_ms in [
+        0,
+        hours.morning_start_ms,
+        hours.occupied_from_ms,
+        12 * HOUR_MS,
+        hours.occupied_until_ms,
+    ] {
+        // The override may stand for three steps before.
+        let mut before = Run::of(DayType::Winter);
+        before.until(time_of_day_ms.saturating_sub(3 * STEP_MS));
+        for (its, [stands, refused]) in of_each_kind()
+            .into_iter()
+            .flat_map(|it| [[it, none], [none, it], [it, it], [none, none]].map(|of| (it, of)))
+        {
+            let mut run = before.clone();
+            while run.plant.moment().time_of_day_ms < time_of_day_ms {
                 run.step(stands);
             }
             let mut undisturbed = run.clone();

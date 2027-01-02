@@ -159,7 +159,10 @@ impl Plant {
     ///
     /// # Errors
     ///
-    /// An earlier time than the plant stands at is refused, and nothing is asked. When a command or a water
+    /// An earlier time than the plant stands at is refused, and nothing is asked.
+    ///
+    /// The commands and the water that a step is given are checked as if it had no override, so a wrong number is
+    /// refused also where an override hides it. The water that the coils get is checked too. When a command or a water
     /// temperature is refused, the plant stands at the end of the last step that was done, or at the time of the call
     /// before when no step was. What the refused step was given counts for nothing, its overrides included. The next
     /// call asks again for the same number. So `input` sees that number twice, and whatever it keeps has to bear that.
@@ -178,8 +181,10 @@ impl Plant {
             let asked = input(self.moment());
             let step = self.steps;
             let refused = |of| AdvanceError::Command { step, of };
+            // What is served needs no check of its own: a command can only be held at one that is taken.
             asked.commands.check().map_err(refused)?;
             let refused = |of| AdvanceError::Water { step, of };
+            asked.water.check().map_err(refused)?;
             asked.water_of_the_coils().check().map_err(refused)?;
             self.step(&asked);
         }

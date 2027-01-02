@@ -55,14 +55,16 @@ fn morning() -> Run {
     run
 }
 
-/// For one step and for many. The command stays on, and the loops shut everything a step after the status went off.
+/// For one step and for many. The command stays on, also where it is held, and the loops shut everything a step after the
+/// status went off.
 #[test]
 fn a_stopped_fan_stands_still_at_once_and_goes_on_from_standing_with_its_lag() {
-    let stopped = on_the_fan(FanOverrides {
-        stopped: true,
-        ..NONE
-    });
-    for steps in [1, 2, 30] {
+    for (held, steps) in [(None, 1), (None, 2), (None, 30), (Some(true), 30)] {
+        let stopped = on_the_fan(FanOverrides {
+            stopped: true,
+            held,
+            ..NONE
+        });
         let mut run = morning();
         for step in 0..steps {
             let row = run.step(stopped);

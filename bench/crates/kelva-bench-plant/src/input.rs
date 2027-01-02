@@ -107,8 +107,9 @@ pub struct Water {
 }
 
 impl Water {
-    /// Refuses water that the plant does not take, the hot one first. Every step makes this check of its water, so who
-    /// has the water of many steps can ask it for each of them before the first one runs.
+    /// Refuses water that the plant does not take, the hot one first. Every step makes this check of the water that it is
+    /// given, and of the water that the coils get with its overrides. So who has the water of many steps can ask it for
+    /// each of them before the first one runs.
     ///
     /// # Errors
     ///
@@ -128,7 +129,8 @@ pub struct StepInput {
     pub commands: Openings,
     /// The water that the coils have.
     pub water: Water,
-    /// The faults of this step. They go before the fields above.
+    /// The faults of this step. They go before the fields above, which are checked all the same, as if there were no
+    /// override: a wrong number under one still refuses the step ([`crate::Plant::advance_to`]).
     pub overrides: Overrides,
 }
 

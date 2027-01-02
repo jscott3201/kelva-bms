@@ -217,7 +217,7 @@ proptest! {
     /// A reading that is no number, or without an end, is one that no plant gives. It makes no command that is refused,
     /// and the loops keep nothing of it but the reading itself, which a sensor that drops out next would leave them with.
     #[test]
-    fn whatever_the_loops_read_the_plant_takes_their_commands_and_all_that_they_keep_is_finite(
+    fn whatever_the_loops_read_the_plant_takes_their_commands_and_all_that_they_work_out_is_finite(
         tuning in any_tuning(),
         states in vec((any_state(), any::<bool>()), 1..40),
     ) {
