@@ -77,6 +77,7 @@ fn network(count: u16, at: Moment) -> NetworkHealth {
         usage: Usage::default(),
         late_polls: 0,
         superseded: 0,
+        unrecorded: 0,
         devices: (0..count).map(|number| device(number, at)).collect(),
     }
 }
