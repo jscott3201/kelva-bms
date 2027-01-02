@@ -223,6 +223,9 @@ struct Node {
 /// What becomes of a number whose unit the device gives by this code: ok or not, and whether it has the mark.
 type Found = (Quality, bool);
 
+/// Three codes that the device gives one after another.
+type Codes = [(u32, Found); 3];
+
 const READ: Found = (Quality::Ok, false);
 const STATED: Found = (Quality::Ok, true);
 const BAD: Found = (Quality::Bad, false);
@@ -280,7 +283,7 @@ async fn a_statement_holds_for_the_entry_as_the_file_has_it_and_goes_with_its_ke
     );
     let fahrenheit = |key: &str| with(&format!("{key} = \"DEG_F\""));
     // The file, the revision that the head has then, what its point is, and what becomes of each code.
-    let files: [(String, &str, Option<Unit>, bool, [(u32, Found); 3]); 8] = [
+    let files: [(String, &str, Option<Unit>, bool, Codes); 8] = [
         (
             stated(),
             "1",

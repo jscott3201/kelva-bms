@@ -17,6 +17,9 @@ enum Found {
     Bad,
 }
 
+/// What the device says, and what becomes of the number when nobody has stated the unit and when somebody has.
+type Row = (Given, Found, Found);
+
 const fn code(code: u32) -> Given {
     Ok(Some(DeviceUnit::Bacnet(code)))
 }
@@ -92,13 +95,12 @@ impl Table {
     }
 }
 
-/// The table of the note "When a number is taken", for a reading, a difference, a percentage and a ratio. Each row has what
-/// the device says, and what becomes of the number when nobody has stated the unit and when somebody has.
+/// The table of the note "When a number is taken", for a reading, a difference, a percentage and a ratio.
 #[test]
 fn each_answer_about_the_unit_counts_as_the_table_of_the_note_says_stated_and_not() {
     use Found::{Bad, Read, Stated};
     let absolute = Scale::Absolute;
-    let own: [(&str, Scale, &[(Given, Found, Found)]); 4] = [
+    let own: [(&str, Scale, &[Row]); 4] = [
         (
             "DEG_C",
             absolute,

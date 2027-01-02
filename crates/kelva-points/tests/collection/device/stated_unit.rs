@@ -7,7 +7,7 @@ use super::*;
 fn celsius_at(number: u8, is_stated: bool) -> (Accepts, PointAddress) {
     let (mut accepts, address) = point_in(number, "DEG_C", Scale::Absolute);
     let Accepts::Number { unit_is_stated, .. } = &mut accepts else {
-        unreachable!();
+        panic!("{accepts:?}");
     };
     *unit_is_stated = is_stated;
     (accepts, address)
