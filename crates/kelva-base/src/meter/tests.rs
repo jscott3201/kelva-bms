@@ -1,9 +1,11 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc;
+use std::thread;
 use std::time::UNIX_EPOCH;
 
 use super::*;
 use crate::clock::SimulatedClock;
+use crate::supervision::dying::die_again;
 
 const AN_HOUR: Duration = Duration::from_secs(HOUR);
 
@@ -337,4 +339,22 @@ fn a_part_that_panics_or_hangs_now_has_no_answer_and_never_gets_its_old_one() {
     for _ in 0..2 {
         assert_eq!(reads(Duration::from_millis(50)), none);
     }
+}
+
+/// Nobody has the thread of a look once it runs.
+#[test]
+fn a_look_that_dies_of_what_panics_again_ends_no_process_and_gives_no_answer_and_the_next_one_does()
+{
+    let meter = Meter::new(SimulatedClock::starting_at(UNIX_EPOCH).clock());
+    let (tells, is_gone) = mpsc::channel();
+    let asked = AtomicUsize::new(0);
+    let ask = move || match asked.fetch_add(1, Ordering::SeqCst) {
+        0 => die_again(tells.clone()),
+        _ => waits(1),
+    };
+    meter.add("part", Source::asked(ask));
+    let reads = || meter.readings(PATIENCE).parts.remove(0).said;
+    assert_eq!(reads(), Said::Answered(Err(Reason::NoAnswer)));
+    is_gone.recv_timeout(PATIENCE).unwrap();
+    assert_eq!(reads(), Said::Answered(Ok(waits(1))));
 }

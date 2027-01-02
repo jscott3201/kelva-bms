@@ -64,6 +64,8 @@ hide: timing, ordering or a shared resource is wrong.
   whoever holds its `Pulse` puts a `Fault` in (`kelva_base::supervision::faults`), and the part takes it
   where it marks its heartbeat next. It goes on when the test lets go, and at the end of the test. The type
   needs the feature `fault-injection`, in `[dev-dependencies]` only as well.
+  What a panic carries can panic again when it is dropped. That the process goes on when a thread dies of such a
+  panic is tested with `die_again` (`kelva_base::supervision::dying`), under the same feature.
   A test of a whole node has no `Pulse`. It names the part by its code in the journal (`put_into` there), and
   the next mark of that part takes the fault, also when the part was started again meanwhile. There can be several at once.
   The list of them is one for the process, so two tests of one process that name the same part get in each other's way.
@@ -269,9 +271,10 @@ To read the table:
   `tests/`, `examples/` or `benches/`, and files named `tests.rs`, `*_tests.rs` or `*-tests.rs`. Hygiene holds
   such a file to two of these places ("Keeping tests fast and independent" above).
 - **Two kinds of test code do count:** a test module inside a source file, and a file that a feature can turn
-  on for a build too. `kelva-base` has eight of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
+  on for a build too. `kelva-base` has nine of these, for the tests of other crates. `src/cases.rs`, `src/cases/utc.rs`
   and `src/clock/simulated.rs` are under `any(test, feature = "simulated-clock")`, `src/store/faults.rs`,
-  `src/supervision/faults.rs` and the two files in `src/supervision/faults/` are under `feature = "fault-injection"`, and
+  `src/supervision/faults.rs` and the two files in `src/supervision/faults/` are under `feature = "fault-injection"`,
+  `src/supervision/dying.rs` is under `any(test, feature = "fault-injection")`, and
   `src/journal/schemas.rs` is under `any(test, feature = "journal-schemas")`.
 - **A line can count more than once.** A line that two functions share, such as a closure and the
   function around it, counts once for each. The list of uncovered lines names it only if neither was

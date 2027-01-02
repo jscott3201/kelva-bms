@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use super::super::files::number_of;
 use super::*;
+use crate::supervision::dying::die_again;
 
 type AtCheckpoint = Box<dyn FnMut(&Connection) -> rusqlite::Result<()> + Send>;
 type AtCommit = Box<dyn FnMut() + Send>;
@@ -409,6 +410,43 @@ fn a_defect_in_the_thread_of_the_checkpoint_is_told_and_stops_no_change_and_no_e
     // The end of the store has moved the log.
     assert!(!folder.log().exists());
     assert_eq!(notes(&folder).len(), 2_200);
+}
+
+/// The store joins the thread at its end, or lets go of one that takes too long. A plain
+/// thread that it let go would end the process with what it died of, and one that it joins would hand it that panic.
+#[test]
+fn a_checkpoint_that_dies_of_what_panics_again_ends_no_process_before_or_after_the_store_and_loses_nothing()
+ {
+    for is_dropped_before in [true, false] {
+        let folder = Folder::new();
+        let (store, mut writer) = open(&folder);
+        let (comes, has_come) = mpsc::channel();
+        let (lets_go, held) = mpsc::channel::<()>();
+        let (tells, is_gone) = mpsc::channel();
+        before(&store, move |_| {
+            comes.send(()).unwrap();
+            let _ = held.recv();
+            die_again(tells.clone())
+        });
+        fill_the_log(&mut writer);
+        has_come.recv_timeout(PATIENCE).unwrap();
+        let checkpointer = Arc::clone(&store.0.checkpointer);
+        if is_dropped_before {
+            write(&mut writer, "last").unwrap();
+            drop((store, writer));
+            drop(lets_go);
+            is_gone.recv_timeout(PATIENCE).unwrap();
+        } else {
+            drop(lets_go);
+            is_gone.recv_timeout(PATIENCE).unwrap();
+            write(&mut writer, "last").unwrap();
+            drop((store, writer));
+        }
+        let failed = "the thread of the checkpoint failed".to_owned();
+        assert_eq!(checkpointer.told().failed, Some(StoreError::Sqlite(failed)));
+        let found = notes(&folder);
+        assert_eq!((found.len(), &*found[1_100]), (1_101, "last"));
+    }
 }
 
 #[test]

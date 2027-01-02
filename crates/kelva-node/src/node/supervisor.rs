@@ -114,7 +114,7 @@ use std::thread;
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, MonotonicTime};
-use kelva_base::supervision::{ChildSpec, ChildState, Class, Heartbeat};
+use kelva_base::supervision::{ChildSpec, ChildState, Class, Heartbeat, Thread};
 use kelva_runtime::scan::Overran;
 use tokio::sync::watch;
 use tracing::field::display;
@@ -295,8 +295,7 @@ impl Supervisor {
                 looks_at.once(by_clock.now().monotonic(), answers);
             }
         };
-        let name = "kelva-watch".to_owned();
-        thread::Builder::new().name(name).spawn(look)?;
+        Thread::spawn("kelva-watch", look)?;
         Ok(Self {
             children,
             clock,
