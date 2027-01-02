@@ -124,8 +124,9 @@ impl Store {
 /// [checkpoint](super::Checkpoints) and every [reader](super::Reader) have let go of it. Nothing of these can change a file of
 /// the store after that, and the next node opens one of its own. This does not keep it open.
 ///
-/// A reader counts from when it begins to open until it is dropped, also while it reads nothing. One that begins to open when
-/// the store has begun to close is not counted. It can go on after the wait, and make the log and its index beside the file.
+/// A reader counts from when it begins to open until it is dropped, also while it reads nothing, when the store was open
+/// then. One that began to open before the store did, or when the store has begun to close, is not counted. It can go on
+/// after the wait, and make the log and its index beside the file.
 #[derive(Clone, Debug)]
 pub struct Closing {
     store: Weak<Shared>,

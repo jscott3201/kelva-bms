@@ -112,8 +112,8 @@ impl Reader {
     /// The statements that `prepare` prepares, for many readings. To prepare them anew in each can take longer than to run them.
     ///
     /// Both closures have the connection outside of a reading. So `prepare` runs nothing on it, and `why` no more than a look
-    /// at the shape of the tables, as [`Shape::why`] does. SQLite reads the schema for a moment to prepare, and keeps nothing
-    /// of that moment.
+    /// at the shape of the tables, as [`Shape::why`] does. SQLite reads the schema for a moment to prepare, and holds no lock
+    /// after it.
     ///
     /// # Errors
     ///
