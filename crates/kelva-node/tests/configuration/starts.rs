@@ -134,7 +134,7 @@ impl Starts {
         let content = BindingContent::new(key, runs_by.equipment(), inputs).unwrap();
         let shapes = [&SHAPES[..], &[SHAPE, SUBJECT_SHAPE]].concat();
         let mut writer = self.store.store().writer(&shapes).unwrap();
-        let newest = Newest::read(&mut open_to_read(&self.file(), &SHAPES).unwrap());
+        let newest = Newest::read(&open_to_read(&self.file(), "node", &SHAPES).unwrap());
         let (service, stamp) = (NodeService::Node, self.stamps().now());
         let number = self.ask("SELECT count(*) || '' FROM runtime_binding");
         let fresh = id(number[0].parse().unwrap());

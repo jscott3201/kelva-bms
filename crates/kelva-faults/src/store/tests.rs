@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use kelva_base::journal::{Body, EntryKind, NodeService, PageEnd};
 use kelva_base::store::{ChangeError, Done};
 use kelva_runtime::frame::Answer;
+use rusqlite::Connection;
 
 use super::*;
 use crate::event::AnswerEvent;
@@ -37,7 +38,7 @@ fn page(reader: &EventReader, sequence: u64) -> Result<(Vec<u64>, u64, PageEnd),
 /// The number that each row names, in the order of the rules.
 fn named(folder: &Folder) -> Vec<u64> {
     let file = open_to_read(&folder.file()).unwrap();
-    let rows = Newest::all(&file).unwrap();
+    let rows = file.read(|moment| Newest::all(moment)).unwrap();
     rows.iter().map(|(.., newest)| newest.entry).collect()
 }
 
@@ -385,8 +386,26 @@ fn a_reader_changes_nothing_and_finds_no_table_where_nobody_recorded() {
     assert_eq!(missing, Err(StoreError::NoTable));
     drop(open_to_record(&store).unwrap());
     let reader = open_to_read(&folder.file()).unwrap();
-    let refused = reader.execute("UPDATE faults_newest_event SET session = 2", []);
-    assert_eq!(refused.map_err(StoreError::from), Err(StoreError::ReadOnly));
+    let change = "UPDATE faults_newest_event SET session = 2";
+    let refused = reader.read(|moment| Ok::<_, StoreError>(moment.execute(change, [])?));
+    assert_eq!(refused, Err(StoreError::ReadOnly));
+}
+
+#[test]
+fn whoever_reads_the_events_is_listed_by_the_store_as_faults_each_time() {
+    let folder = Folder::new();
+    drop(by_hand(&folder, &[clear()]));
+    let store = folder.store();
+    store.a_long_read_is(Duration::ZERO);
+    let reader = EventReader::open(&folder.file()).unwrap();
+    assert_eq!(reader.newest(), Ok(1));
+    assert_eq!(reader.after(0, NonZeroUsize::MAX).unwrap().events.len(), 1);
+    assert_eq!(reader.up_to(u64::MAX).unwrap().unwrap().sequence, 1);
+    assert_eq!(reader.latest().unwrap().len(), 1);
+    let long = store.read_times().long;
+    let by: Vec<_> = long.iter().map(|read| read.by).collect();
+    // The first one is the look at the tables.
+    assert_eq!(by, ["faults"; 5]);
 }
 
 /// How many steps SQLite takes for the number of the newest event, for a page and for the way back from it.
@@ -394,14 +413,8 @@ fn steps(folder: &Folder) -> [u64; 3] {
     let steps = Arc::new(AtomicU64::new(0));
     let mut reader = EventReader::open(&folder.file()).unwrap();
     let counted = Arc::clone(&steps);
-    let count = move || {
-        counted.fetch_add(1, Ordering::Relaxed);
-        false
-    };
-    reader
-        .connection_mut()
-        .progress_handler(1, Some(count))
-        .unwrap();
+    let count = move || _ = counted.fetch_add(1, Ordering::Relaxed);
+    reader.reader_mut().at_each_step(count).unwrap();
     let after = |ask: &dyn Fn()| {
         ask();
         steps.swap(0, Ordering::Relaxed)
