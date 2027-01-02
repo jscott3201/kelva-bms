@@ -67,8 +67,10 @@ fn expected(
     let (mut after, mut taken) = (BTreeMap::new(), Vec::new());
     let whose = if table.shape.name == ZONES.shape.name {
         "-"
-    } else {
+    } else if table.only.is_some() {
         "'field'"
+    } else {
+        "NULL"
     };
     for (place, id) in IDS.iter().enumerate() {
         let there = before.get(*id).map(|row| words(row));

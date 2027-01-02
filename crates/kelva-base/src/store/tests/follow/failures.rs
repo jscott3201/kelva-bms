@@ -215,23 +215,30 @@ fn a_row_with_a_text_made_a_blob_is_put_right_or_deleted_and_not_retired() {
 fn no_other_error_is_taken_for_a_row_that_cannot_be_retired() {
     let (folder, _store, mut writer) = made();
     let both = [row("a", "One", "on"), row("b", "Two", "on")];
-    follow(&mut writer, PUMPS, &both, 1).unwrap();
     let mut wrong = both.clone();
     wrong[1].1[0] = Value::Blob(vec![0]);
-    for (wanted, revision, rule) in [(&both[..1], 0, "CHECK"), (&wrong, 2, "BLOB")] {
+    // The last one is of a row that is brought back.
+    for (there, wanted, revision, rule) in [
+        (&both[..], &both[..1], 0, "CHECK"),
+        (&both, &wrong, 2, "BLOB"),
+        (&both[..1], &wrong, 2, "BLOB"),
+    ] {
+        follow(&mut writer, PUMPS, &both, 1).unwrap();
+        follow(&mut writer, PUMPS, there, 1).unwrap();
         let refused = follow(&mut writer, PUMPS, wanted, revision);
         assert!(
             matches!(&refused, Err(ChangeError::NotStored(NotFollowed::Store(StoreError::Sqlite(why)))) if why.contains(rule)),
             "{refused:?}"
         );
     }
+    follow(&mut writer, PUMPS, &both, 3).unwrap();
     tamper(&folder, PUMPS, FLIPPED);
     drop(other(
         &folder,
         "ALTER TABLE made_pump RENAME COLUMN mark TO note",
     ));
     let altered = NotFollowed::Store(StoreError::OtherShape("made_pump"));
-    let refused = follow(&mut writer, PUMPS, &both[..1], 2);
+    let refused = follow(&mut writer, PUMPS, &both[..1], 4);
     assert_eq!(refused, Err(ChangeError::NotStored(altered)));
 }
 
@@ -421,4 +428,31 @@ fn rows_that_cannot_be_wanted_are_refused_by_their_id() {
     let twice = Wanted::of(PUMPS, twice).map(drop);
     assert_eq!(twice, Err(Misuse::WantedTwice(fine.0.clone())));
     assert_eq!(with(values), Ok(()));
+}
+
+/// It can be any text, of a document or of a file that somebody has altered.
+#[test]
+fn an_id_in_the_words_of_an_error_is_on_one_short_line() {
+    let long = format!("\n{}", "x".repeat(999));
+    let cut = format!("\u{FFFD}{}", "x".repeat(255));
+    for (error, says) in [
+        (
+            Misuse::WantedTwice(long.clone()).to_string(),
+            format!("two rows have the id {cut}"),
+        ),
+        (
+            Misuse::WrongCount(long.clone()).to_string(),
+            format!("the row {cut} has not one value for each column"),
+        ),
+        (
+            Misuse::NotANumber(long.clone()).to_string(),
+            format!("the row {cut} has a value that is not a number"),
+        ),
+        (
+            NotFollowed::Taken(vec![long, "b".to_owned()]).to_string(),
+            format!("2 ids belong to other rows, the first is {cut}"),
+        ),
+    ] {
+        assert_eq!(error, says);
+    }
 }

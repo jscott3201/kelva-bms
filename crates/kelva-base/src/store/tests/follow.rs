@@ -6,6 +6,7 @@ mod failures;
 mod histories;
 
 use std::collections::BTreeMap;
+use std::sync::mpsc;
 
 use rusqlite::types::Value;
 
@@ -21,7 +22,7 @@ const PUMPS: Table = Table {
 CREATE TABLE made_pump (
     number INTEGER PRIMARY KEY,
     id TEXT NOT NULL,
-    source TEXT NOT NULL DEFAULT 'field' CHECK (source IN ('field', 'published')),
+    source TEXT CHECK (source IN ('field', 'published')),
     name TEXT NOT NULL CHECK (name <> ''),
     speed REAL,
     mode TEXT NOT NULL CHECK (mode IN ('on', 'off')),
@@ -413,9 +414,44 @@ fn a_row_without_a_text_as_its_id_is_refused_and_everything_stays() {
             let does = format!("UPDATE {{t}} SET id = {id} WHERE id = 'b'");
             tamper(&folder, table, &does);
             let files = folder.files();
-            let refused = Err(ChangeError::NotStored(NotFollowed::NoId(table.shape.name)));
+            let refused = Err(ChangeError::NotStored(NotFollowed::WrongId(
+                table.shape.name,
+            )));
             assert_eq!(follow(&mut writer, table, &both, 2), refused, "{id}");
             assert!(folder.files() == files);
+        }
+    }
+}
+
+/// One bit of the file, in the id of the row itself or in the one that the index has for it.
+#[test]
+fn a_row_with_another_id_than_its_index_is_refused_and_everything_stays() {
+    for table in BOTH {
+        let (folder, store, mut writer) = made();
+        let both = [row("a", "One", "on"), row("id_b", "Two", "on")];
+        follow(&mut writer, table, &both, 1).unwrap();
+        drop((store, writer));
+        let sound = fs::read(folder.file()).unwrap();
+        let ids = sound.windows(4).enumerate();
+        let places: Vec<_> = ids
+            .filter(|(_, it)| it == b"id_b")
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(places.len(), 2);
+        let changed = [row("a", "One", "on"), row("id_b", "New", "on")];
+        for at in places {
+            for rows in [&both[..], &changed, &both[..1]] {
+                let mut bytes = sound.clone();
+                bytes[at + 3] ^= 1;
+                fs::write(folder.file(), bytes).unwrap();
+                let before = stored(&folder, table);
+                let store = Store::open(&folder.file()).unwrap();
+                let mut writer = store.writer(&[table.shape]).unwrap();
+                let refused = NotFollowed::WrongId(table.shape.name);
+                let refused = Err(ChangeError::NotStored(refused));
+                assert_eq!(follow(&mut writer, table, rows, 2), refused, "{at}");
+                assert_eq!(stored(&folder, table), before);
+            }
         }
     }
 }
@@ -527,6 +563,23 @@ fn a_value_that_was_stored_is_equal_to_the_wanted_one() {
         assert_eq!(follow(&mut writer, table, &rows, 1), Ok([0, 0, 0, 6]));
         assert_eq!(follow(&mut writer, table, &rows, 1), Ok([0; 4]));
     }
+}
+
+/// A reading that finds nothing but them goes on behind them. One that begins again would never end.
+#[test]
+fn more_rows_of_somebody_else_than_one_reading_has_are_passed_over() {
+    let (folder, _store, mut writer) = made();
+    follow(&mut writer, PUMPS, &[row("z", "One", "on")], 1).unwrap();
+    let theirs = "WITH RECURSIVE it (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM it WHERE n < 2500) \
+        INSERT INTO made_pump (id, source, name, mode) SELECT printf('%05d', n), 'published', 'Theirs', 'on' FROM it";
+    drop(other(&folder, theirs));
+    let (tells, told) = mpsc::channel();
+    thread::spawn(move || {
+        let followed = follow(&mut writer, PUMPS, &[row("z", "New", "on")], 2);
+        tells.send(followed).unwrap();
+    });
+    let followed = told.recv_timeout(Duration::from_secs(60));
+    assert_eq!(followed, Ok(Ok([0, 1, 0, 0])));
 }
 
 #[test]

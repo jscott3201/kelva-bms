@@ -15,24 +15,30 @@
 //! answer is [`NotFollowed::CameBetween`]: the caller stores nothing then, compares again, and decides how often.
 //!
 //! That finds another one only at the rows that the change needs. One that was equal, and that somebody changed or took away
-//! since, has no statement. So whoever publishes moves the head in the same change, and the caller looks at the number of the
-//! head first. Any other writer of the table keeps to rows that are [not to be changed here](Table::only), or to columns that
-//! are [not named here](Table::columns).
+//! since, has no statement. So whoever publishes moves the head in the same change. The caller reads the number of the head
+//! before the comparison, and looks in the change whether it is still the same one: each reading of a comparison is of its own
+//! moment. Any other writer of the table keeps to rows that are [not to be changed here](Table::only), or to columns that are
+//! [not named here](Table::columns).
 //!
 //! # As they are stored
 //!
 //! Values are compared as SQLite has them and never as what they mean. So a word of no list, a text that is not UTF-8 or a
-//! value of another type is a difference like any other, and the row is put right. A row without a text as its id is
-//! [refused](NotFollowed::NoId).
+//! value of another type is a difference like any other, and the row is put right. But -0.0 and 0.0 are equal. And a word of no
+//! list in the column of [`only`](Table::only) is not put right, because that row belongs to somebody else.
 //!
-//! One flipped bit in the file is enough to make a text a blob. SQLite checks the types of the whole row whenever it writes to
+//! Rows are found by the index over their ids, and one flipped bit in the file can make an entry of it say another id than its
+//! row. Such a row is [refused](NotFollowed::WrongId), and so is one without a text as its id. A row that the index has lost
+//! altogether is not seen here.
+//!
+//! One flipped bit is also enough to make a text a blob. SQLite checks the types of the whole row whenever it writes to
 //! one, also in the columns that the statement does not name. A wanted row is put right all the same, because its statement
 //! writes each of the [columns](Table::columns), and one that is to be [deleted](Gone::Deleted) is deleted. But one that is to
 //! be [retired](Gone::Retired) is [refused](NotFollowed::NotRetired): nothing here mends or deletes such a row by itself.
 //!
-//! Two kinds of that damage cannot be put right here at all, so a wanted row is refused too, with an error of the store. In a
-//! column that is not named here, its statement leaves the value there. And in a column with an index, SQLite does not find the
-//! entry of the row in the index, and refuses to put the row right or to delete it, as a damaged table.
+//! Two kinds of that damage cannot be put right here at all. In a column that is not named here, a wanted row keeps it: it is
+//! refused with an error of the store when the head changes the row, and otherwise nothing differs and the damage stays unseen.
+//! And in a column with an index, SQLite does not find the entry of the row in the index, and refuses to put the row right or to
+//! delete it, as a damaged table.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -54,7 +60,8 @@ pub struct Table {
     /// The table. None of `kelva-base` and none of SQLite: nothing changes or deletes an entry of the journal. This name, and
     /// that of each column below, has only lower-case letters, digits and `_`, and begins with a letter.
     pub shape: Shape,
-    /// The column with the id, which is `TEXT NOT NULL` and has a unique index of its own.
+    /// The column with the id, which is `TEXT NOT NULL`, has no collation of its own, and has a unique index for itself. The
+    /// table is none `WITHOUT ROWID`.
     pub id: &'static str,
     /// The columns that a publish writes, each at the place that its value has in a [wanted](Wanted::of) row. The other three
     /// are none of them. A column of the table that nobody names here is never written, so a new row has its default there.
@@ -76,7 +83,7 @@ pub enum Gone {
     Retired(&'static str),
 }
 
-/// What is done to a row, in the order in which a change does it. What goes makes room for what comes.
+/// What is done to a row, in the order in which a change does it. In a table that deletes, what goes makes room for what comes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
     /// It is not wanted, and is deleted or retired.
@@ -128,8 +135,8 @@ impl Table {
         }
     }
 
-    /// The statement of one reading, which goes on after an id or begins: the id, the column of [`only`](Self::only), the
-    /// one of a retired row and then the others.
+    /// The statement of one reading, which goes on after an id or begins: the id, the one that the row itself has, the column
+    /// of [`only`](Self::only), the one of a retired row and then the others.
     fn read(&self, goes_on: bool) -> String {
         let (name, id) = (self.shape.name, self.id);
         let only = self.only.map_or("NULL", |(column, _)| column);
@@ -138,8 +145,10 @@ impl Table {
         // The first reading has no condition, so that it also finds a row with NULL as its id.
         let after = goes_on.then(|| format!("WHERE {id} > ? "));
         let after = after.unwrap_or_default();
+        // SQLite takes the id from the index, and looks up the row for this one.
+        let own = format!("(SELECT own.{id} FROM {name} AS own WHERE own.rowid = {name}.rowid)");
         format!(
-            "SELECT {id}, {only}, {retired}, {columns} FROM {name} {after}ORDER BY {id} LIMIT {STEP}"
+            "SELECT {id}, {own}, {only}, {retired}, {columns} FROM {name} {after}ORDER BY {id} LIMIT {STEP}"
         )
     }
 
@@ -192,8 +201,9 @@ pub struct Wanted {
 impl Wanted {
     /// Each row is an id and one value for each of the [columns](Table::columns), in their order.
     ///
-    /// The values are those that the table keeps. SQLite makes an integer in a `REAL` column a real one, and the same row
-    /// would differ at every comparison, so it is given as a real one here.
+    /// Give each value in the type of its column. SQLite stores some others as something else and says nothing, and then the
+    /// same row differs at every comparison: a number in a `TEXT` column, 3.0 or the text `7` in an `INTEGER` column, and an
+    /// integer or the text `7` in a `REAL` column.
     ///
     /// # Errors
     ///
@@ -229,7 +239,7 @@ impl Wanted {
     ///
     /// # Errors
     ///
-    /// [`NotFollowed::Taken`], [`NotFollowed::NoId`] and [`NotFollowed::Store`].
+    /// [`NotFollowed::Taken`], [`NotFollowed::WrongId`] and [`NotFollowed::Store`].
     pub fn compare(&self, writer: &mut Writer) -> Result<Difference<'_>, NotFollowed> {
         let ids = self.rows.iter();
         let mut walk = Walk {
@@ -294,12 +304,13 @@ impl Walk<'_> {
             count += 1;
             self.table_was_empty = false;
             let at = |place| row.get_ref(place).map_err(why);
-            let ValueRef::Text(id) = at(0)? else {
-                return Err(NotFollowed::NoId(table.shape.name));
+            let id = match (at(0)?, at(1)?) {
+                (ValueRef::Text(id), own) if own == ValueRef::Text(id) => id,
+                _ => return Err(NotFollowed::WrongId(table.shape.name)),
             };
             self.last = Some(id.to_owned());
             let wanted = self.missing.remove(id);
-            let (only, retired) = (at(1)?, at(2)?);
+            let (only, retired) = (at(2)?, at(3)?);
             let is_word = |(_, word): (_, &str)| only == ValueRef::Text(word.as_bytes());
             if !table.only.is_none_or(is_word) {
                 if wanted.is_some() {
@@ -311,7 +322,7 @@ impl Walk<'_> {
                 Some(_) if retired != ValueRef::Null => Some(What::BroughtBack),
                 Some(values) => {
                     let mut differs = false;
-                    for (place, value) in (3..).zip(values) {
+                    for (place, value) in (4..).zip(values) {
                         differs |= at(place)? != ValueRef::from(value);
                     }
                     differs.then_some(What::Changed)
@@ -340,6 +351,9 @@ pub struct Difference<'a> {
 
 impl Difference<'_> {
     /// How many rows are to be written. With none there is nothing to [apply](Self::apply).
+    ///
+    /// That there are none proves nothing after a change of which [nobody knows](super::ChangeError::NotKnown), because a
+    /// comparison can read what the next start does not find. Only a change that says that it is stored proves it.
     #[must_use]
     pub const fn rows(&self) -> usize {
         self.rows.len()
@@ -371,8 +385,10 @@ impl Difference<'_> {
     /// Writes the difference as a part of `change`. `revision` is the number of the site revision that the table follows
     /// now, which a row that is [retired](Gone::Retired) gets.
     ///
-    /// What goes is written first, and what is new last. Two rows that swap a value break a unique index over it, if there
-    /// is one.
+    /// The rows are written in the order of [`What`], and those of one kind in the order of their ids. So a unique index over
+    /// another column refuses two rows that swap a value, three that pass it around, and one that takes the value of a row that
+    /// is changed after it. In a table that [retires](Gone::Retired) it refuses the value of a retired row too. The same comes
+    /// again at every start. So this is not for a table with such an index, unless the caller rules these cases out.
     ///
     /// # Errors
     ///
@@ -457,16 +473,22 @@ impl fmt::Display for Misuse {
             Self::NoIndexById(table) => write!(f, "the table {table} has no unique index by id"),
             Self::NoColumn(table) => write!(f, "no column of the table {table} is to be written"),
             Self::ColumnTwice(column) => write!(f, "the column {column} is named twice"),
-            Self::WantedTwice(id) => write!(f, "two rows have the id {id}"),
-            Self::WrongCount(id) => write!(f, "the row {id} has not one value for each column"),
-            Self::NotANumber(id) => write!(f, "the row {id} has a value that is not a number"),
+            Self::WantedTwice(id) => write!(f, "two rows have the id {}", bounded(id)),
+            Self::WrongCount(id) => {
+                let id = bounded(id);
+                write!(f, "the row {id} has not one value for each column")
+            }
+            Self::NotANumber(id) => {
+                let id = bounded(id);
+                write!(f, "the row {id} has a value that is not a number")
+            }
         }
     }
 }
 
 impl Error for Misuse {}
 
-/// Why a table does not follow. None of them has a value of a row in it.
+/// Why a table does not follow. Of what a row says, none of them has more in it than the id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotFollowed {
     /// A row that the change needs is another one than at the comparison: it is there by now, it is gone, it is retired, or
@@ -475,8 +497,9 @@ pub enum NotFollowed {
     /// These wanted ids, in their order, have a row that is [not to be changed here](Table::only). Nothing takes such a row
     /// over, and nothing puts it right.
     Taken(Vec<String>),
-    /// The table with this name has a row without a text as its id, so the file is damaged or somebody has altered it.
-    NoId(&'static str),
+    /// The table with this name has a row without a text as its id, or one with another id than the index has for it. So the file
+    /// is damaged, or somebody has altered it.
+    WrongId(&'static str),
     /// A row that is not wanted any more keeps a value of a type that its column does not take, and SQLite does not write to
     /// it. One flipped bit in the file is enough for that. Nothing of the change may be stored, and the row stays as it is.
     /// This does not say whether the row could be put right if it were wanted.
@@ -502,9 +525,13 @@ impl fmt::Display for NotFollowed {
             Self::CameBetween => f.write_str("somebody else has changed a row meanwhile"),
             Self::Taken(ids) => {
                 let (first, count) = (ids.first().map_or("", String::as_str), ids.len());
+                let first = bounded(first);
                 write!(f, "{count} ids belong to other rows, the first is {first}")
             }
-            Self::NoId(table) => write!(f, "a row of the table {table} has no id"),
+            Self::WrongId(table) => write!(
+                f,
+                "a row of the table {table} has no text as its id, or another one than its index"
+            ),
             Self::NotRetired { table, id } => write!(
                 f,
                 "a row of the table {table} has a value of the wrong type and cannot be retired: {id}"
