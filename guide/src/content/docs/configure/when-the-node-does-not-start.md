@@ -30,7 +30,7 @@ After that, the line `the node does not start` in the log gives the cause:
 | `the disk did not answer in time` | The disk took more than 20 seconds for one step. Look for a program that keeps the store busy, or a disk that fails. |
 | `the clock of the system did not answer in time` | The system took more than 20 seconds to say what time it is and whether that is right. Start the machine again. If that does not help, look for a fault of the machine or its system. |
 | `the port of the API cannot be listened on` | Another program took the address while the node started. Stop it, or change `address` in `[api]`. |
-| A cause that begins with `there is no thread`. Or there is no such line, and the last one is `a panic` with `OS can't spawn worker thread`. | The system gives the node no more threads. Look at the free memory, and at the limit that the system or service manager sets for the node, such as `TasksMax` of systemd. |
+| A cause that begins with `there is no thread`. Or there is no such line, and the log has `a panic` with `OS can't spawn worker thread`. | If the process is still there, end it first with Ctrl+C or `SIGTERM`. The system gives the node no more threads. Look at the free memory. Look also at the limit that the system or the service manager sets for the node, such as `TasksMax` of systemd. |
 | `there are no threads` | The words after the colon say why. With `Too many open files`, raise the node's limit of open files in the system or the service manager, such as `LimitNOFILE` of systemd. |
 | `the driver does not start`, `a point cannot be taken`, `a point cannot be collected`, or `the fault rule cannot be bound` | The check of the configuration file finds such a mistake before the start. So this is a defect of the node: report the line. |
 | The name of a part and `ended`, such as `the API ended` | The part failed while the node started it. Start the node again. If the line comes back, report it. |
@@ -82,6 +82,12 @@ Do not go by the exit code. It is 1 also when every value was released and the s
 | `database disk image is malformed` | The file is damaged, and no version can read it. | Release them on the device yourself. |
 
 ## Put back a copy of the store
+
+First see whether the store is at fault at all. If the line in the log has `Resource temporarily unavailable` or
+`unable to open database file`, the store may be whole. The node may have too few threads or open files.
+
+Look at the limits that the system or the service manager sets for it, such as `TasksMax` and `LimitNOFILE` of systemd.
+Then start the node again. A copy does not help against a limit, and you lose what the store got since.
 
 Use a copy that was made while the node was stopped. Files that were copied while it ran can be a damaged store
 themselves, also with the `-wal` file. If a `-wal` file lies beside a copy of a stopped node, it belongs to the copy.
