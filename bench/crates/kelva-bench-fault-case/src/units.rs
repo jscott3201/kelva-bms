@@ -42,10 +42,15 @@ impl Unit {
         self.0
     }
 
+    /// Every unit, in the order of the list.
+    fn all() -> impl Iterator<Item = Self> {
+        let all = PLAIN.iter().chain(&RATES).chain(&OF_DESIGN_VALUES);
+        all.map(|unit| Self(unit))
+    }
+
     /// The unit that is spelled `word`, if the list has it.
     pub(crate) fn new(word: &str) -> Option<Self> {
-        let mut all = PLAIN.iter().chain(&RATES).chain(&OF_DESIGN_VALUES);
-        all.find(|unit| **unit == word).map(|unit| Self(unit))
+        Self::all().find(|unit| unit.0 == word)
     }
 
     /// The units that a reading or a command can have.
@@ -142,8 +147,8 @@ impl Points {
         Some(Self(all))
     }
 
-    /// The units that `point` has on equipment of these `classes`, or else on any. A point that no dictionary has can have
-    /// any plain unit, and so can one whose unit varies.
+    /// The units that `point` has on equipment of these `classes`, or else on any, each once and in the order of the list.
+    /// A point that no dictionary has can have any plain unit, and so can one whose unit varies.
     pub(crate) fn units_of(&self, point: &str, classes: &[&str]) -> Vec<Unit> {
         let found = self.0.iter().filter_map(|OfAClass { class, units }| {
             let is_asked = class.as_deref().is_some_and(|it| classes.contains(&it));
@@ -152,8 +157,11 @@ impl Points {
         let (asked, others): (Vec<_>, Vec<_>) = found.partition(|(is_asked, _)| *is_asked);
         let found = if asked.is_empty() { others } else { asked };
         let units: Option<Vec<Unit>> = found.into_iter().map(|(_, unit)| unit).collect();
-        units
-            .filter(|it| !it.is_empty())
-            .unwrap_or_else(Unit::plain)
+        match units {
+            Some(units) if !units.is_empty() => {
+                Unit::all().filter(|it| units.contains(it)).collect()
+            }
+            _ => Unit::plain(),
+        }
     }
 }

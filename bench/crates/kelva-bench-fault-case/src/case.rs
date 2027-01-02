@@ -1,5 +1,7 @@
 //! What a case says. Every time is in whole seconds from the start of the case.
 
+use std::time::SystemTime;
+
 use kelva_base::time_zone::{LocalDateTime, TimeZone};
 
 use crate::kind::Kind;
@@ -90,6 +92,8 @@ pub struct Clock {
     /// The local time at second 0. Clocks in the zone show it exactly once, and every time of a case is in the years 1 to
     /// 9999.
     pub start: LocalDateTime,
+    /// The instant of `start` in the zone.
+    pub instant: SystemTime,
     /// The zone, from the data that is bundled with this build, so that a case is judged alike on every machine.
     pub zone: TimeZone,
     /// How long the case is: 1 s to 366 days, and a multiple of `step_s`.
@@ -175,7 +179,8 @@ pub struct Fault {
     pub kind: Kind,
     /// How much. Always there in a simulated case when the kind has a size, and never when it has none.
     ///
-    /// The unit is one that the kind can have on some part. Whether it is the unit of this part was not checked.
+    /// Its unit is the one that the kind has on this part, by the dictionaries of the library. For a point that none of them
+    /// has, or whose unit varies, it is one that the kind can have on some point.
     pub size: Option<Quantity>,
     /// The words of the dataset. Only in a recorded case, and always there when the size is missing that the kind has.
     pub stated_as: Option<String>,

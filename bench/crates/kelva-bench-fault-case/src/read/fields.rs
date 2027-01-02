@@ -344,7 +344,9 @@ impl<'a> Field<'a> {
         let Some(allowed) = allowed.filter(|allowed| !allowed.contains(&unit)) else {
             return Ok(unit);
         };
-        let words: Vec<_> = allowed.iter().map(|unit| unit.as_str()).collect();
+        let mut words: Vec<_> = allowed.iter().map(|unit| unit.as_str()).collect();
+        // Of a point that can have any unit, `°C` and `K` stand beside each other and have the same difference.
+        words.dedup();
         self.refuse(BadValue, format!("the unit {}", words.join(" or ")))
     }
 }

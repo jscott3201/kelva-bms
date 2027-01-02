@@ -254,6 +254,17 @@ fn a_case_that_gives_the_answer_away_is_refused_wherever_it_does() {
     // A unit's name, another family, a longer word, a longer and a shorter number, and no or two hyphens are no rules.
     let text = "vav-2101 ABC-0001 xAHU-0001 AHU-00011 AHU-001 AHU0001 AHU--0001";
     taken(&with(PLAIN, "A team stays late.", text));
+    // `ſ` is an S in small letters.
+    let families = "AHU CHW ERV FCU FPB HP HW HX PMP RTU SYS TOWER VAV VFD \u{17F}y\u{17F}";
+    let dashes =
+        "\u{2010}\u{2011}\u{2012}\u{2013}\u{2014}\u{2015}\u{2043}\u{2212}\u{FE58}\u{FE63}\u{FF0D}";
+    for family in families.split(' ') {
+        for mark in " _-".chars().chain(dashes.chars()) {
+            let text = format!("{family}{mark}0001");
+            let text = place(&with(PLAIN, "A team stays late.", &text));
+            assert_eq!(text, "57 names-a-rule /context/0/says", "{family}{mark:?}");
+        }
+    }
 }
 
 #[test]
@@ -275,6 +286,11 @@ fn a_key_that_is_too_long_is_told_by_its_line_and_the_object_that_has_it() {
         place(&text(&format!("{at_most}k"))),
         "25 unknown-field /equipment/0/facts"
     );
+    // The keys of an object are measured before the first of them is judged.
+    let (label, long) = (with(PLAIN, "\"share\"", "\"state\""), "k".repeat(65));
+    assert_eq!(place(&label), "25 label-in-case /equipment/0/facts/state");
+    let both = with(&label, "has_coil", &long);
+    assert_eq!(place(&both), "26 unknown-field /equipment/0/facts");
     let of_two_bytes = "é".repeat(64);
     let error = refused(&text(&of_two_bytes));
     assert_eq!(error.pointer, format!("/equipment/0/facts/{of_two_bytes}"));
@@ -300,6 +316,38 @@ fn an_error_shows_no_value_and_cleans_a_key() {
         again.to_string(),
         "line 6: not-json: expected each key once, and \"\\u{202e}\" is there twice"
     );
+}
+
+#[test]
+fn an_error_cuts_a_long_key_and_a_long_place() {
+    let twice = format!("\"{0}\": 1, \"{0}\": 2, \"kind\"", "k".repeat(300));
+    let error = refused(&with(PLAIN, "\"kind\"", &twice));
+    let cut = "k".repeat(200);
+    assert!(
+        error
+            .expected
+            .ends_with(&format!("\"{cut}\" is there twice"))
+    );
+    let key = "k".repeat(64);
+    let deep =
+        format!(r#""{key}": {{"{key}": {{"{key}": {{"{key}": {{"state": 1}}}}}}}}, "schema""#);
+    let error = refused(&with(PLAIN, "\"schema\"", &deep));
+    assert_eq!(
+        error.pointer,
+        format!("{}/state", format!("/{key}").repeat(4))
+    );
+    let cut = format!("line 2, {}: label-in-case", &error.pointer[..200]);
+    assert!(error.to_string().starts_with(&cut));
+}
+
+#[test]
+fn an_offered_fix_is_for_an_item_that_the_case_lists() {
+    let (before, fix) = PLAIN.split_once("\"offered_fix\"").unwrap();
+    let of = |item| format!("{before}\"offered_fix\"{}", with(fix, "ahu1", item));
+    let expected = "70 no-place-to-act /offered_fix/equipment";
+    assert_eq!(place(&of("ahu9")), expected);
+    let fix = taken(&of("vav1")).offered_fix.unwrap();
+    assert_eq!(fix.equipment, "vav1");
 }
 
 /// So that no name is only in the list. The last four have a test of their own in another file.

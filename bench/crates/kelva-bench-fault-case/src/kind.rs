@@ -66,6 +66,14 @@ macro_rules! kinds {
             /// Every kind, each with its spelling in the format.
             pub const ALL: &[(&'static str, Self)] = &[$(($word, Self::$name)),*];
 
+            /// Its spelling in the format, such as `stuck`.
+            #[must_use]
+            pub const fn word(self) -> &'static str {
+                match self {
+                    $(Self::$name => $word,)*
+                }
+            }
+
             /// What it acts on.
             #[must_use]
             pub const fn acts_on(self) -> ActsOn {

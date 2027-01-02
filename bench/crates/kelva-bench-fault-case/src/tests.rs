@@ -1,6 +1,8 @@
 //! What a case can say and what it cannot, by files that the tests write themselves. The library's own examples come with
 //! its pin (AIO-1292).
 
+use std::fmt::Debug;
+
 use crate::{Case, CaseError};
 
 mod bounds;
@@ -144,9 +146,9 @@ fn taken(text: &str) -> Case {
     Case::parse(text.as_bytes()).unwrap_or_else(|error| panic!("{error}: {text}"))
 }
 
-/// Each of `parts` stands in what `case` holds, one behind the other.
-fn holds<'a>(case: &Case, parts: impl Iterator<Item = &'a str>) {
-    let text = format!("{case:?}");
+/// Each of `parts` stands in what `read` holds, one behind the other.
+fn holds<'a>(read: &impl Debug, parts: impl Iterator<Item = &'a str>) {
+    let text = format!("{read:?}");
     let mut rest = text.as_str();
     for part in parts.map(str::trim) {
         let (_, behind) = rest

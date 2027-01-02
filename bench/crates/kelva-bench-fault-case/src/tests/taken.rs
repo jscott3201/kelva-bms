@@ -1,14 +1,19 @@
 //! What a good case holds when it is read, and every kind of source, fact and line of context.
 
+use std::time::{Duration, UNIX_EPOCH};
+
 use super::{PLAIN, RECORDED, holds, place, rows, taken, with, written_out};
 use crate::read::words::ROLES;
 
-/// Everything that `PLAIN` holds, but for its zone data.
+/// Everything that `PLAIN` holds, but for the release of the zone data and the instant of the start. The data is never that
+/// of the machine.
 const ALL_OF_IT: &str = r#"
 Case { id: "cold-office", title: "The outdoor air damper stays shut",
 source: Simulated(Simulated { line: 5, plant: "kelva/gate-plant", identity: Version("0123456789abcdef"),
 weather: "winter", weather_digest: None, warmup_s: 86400, seed: Some(7) }),
-clock: Clock { line: 13, start: LocalDateTime(2027-01-12T00:00:00), zone: TimeZone { name: ZoneName("America/Chicago"),
+clock: Clock { line: 13, start: LocalDateTime(2027-01-12T00:00:00),
+zone: TimeZone { name: ZoneName("America/Chicago"), data: ZoneData { system: None,
+reason: NoSystemFiles },
 duration_s: 86400, step_s: 60 },
 equipment: [Equipment { line: 20, id: "ahu1", class: "brick:Air_Handling_Unit", serves: ["floor-2"],
 facts: [("share", Value(Quantity { value: Number(0.3), unit: Unit("1") })),
@@ -103,7 +108,9 @@ fn a_start_is_judged_by_the_clocks_of_its_own_zone() {
         taken(&with(&skipped, "America/Chicago", zone));
     }
     let midnight = with(PLAIN, "2027-01-12", "2018-11-04");
-    taken(&midnight);
+    // Chicago is at 05:00 before UTC until two hours later.
+    let five_utc = UNIX_EPOCH + Duration::from_secs(1_541_307_600);
+    assert_eq!(taken(&midnight).clock.instant, five_utc);
     let skipped = with(&midnight, "America/Chicago", "America/Sao_Paulo");
     assert_eq!(place(&skipped), "14 bad-value /clock/start");
 }

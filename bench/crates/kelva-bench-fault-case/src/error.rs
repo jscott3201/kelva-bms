@@ -8,7 +8,10 @@ use kelva_base::text;
 /// The longest place that is shown to a person, in characters.
 const LONGEST_SHOWN: usize = 200;
 
-/// Why a case is refused, and where. No value of the file is in it.
+/// Why a case is refused, and where.
+///
+/// No text of the file is in it but keys. Of its values only two can be there, as numbers in `expected`: the `step_s` and the
+/// `duration_s` of its clock, because other times are held against them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaseError {
     /// What is wrong.
@@ -73,7 +76,8 @@ macro_rules! names {
 }
 
 names! {
-    /// There is no regular file at the path, or it cannot be read.
+    /// There is no regular file at the path, or it cannot be read. Also when the library's dictionaries in this build cannot be
+    /// read, which is no mistake of the file.
     CannotRead = "cannot-read",
     /// The file is longer than 1 MiB. Nobody looked into it.
     FileTooLarge = "file-too-large",
@@ -109,9 +113,11 @@ names! {
     /// A value of another type or form, or out of its range.
     ///
     /// Also a text for people with a character that `kelva_base::text` calls unsafe, or with nothing in it that can be seen.
-    /// A no-break space, a soft hyphen and a character for private use pass here and not in the format's reader. A variation
-    /// selector from U+E0100 on passes there and not here. The address of a dataset is held to this too, and there only to
-    /// its form. Nothing acts on these texts.
+    /// The format's reader asks whether the text is printable, which is not quite the same. Among what passes here alone are a
+    /// no-break space and the other wide and narrow spaces (U+2009, U+3000), a soft hyphen, joiners (U+200D), and characters
+    /// for private use or without a meaning yet. Among what passes there alone are a variation selector from U+E0100 on and a
+    /// text of nothing but fillers (U+2800, U+3164). The two lists are not complete. The address of a dataset is held to this
+    /// too, and there only to its form. Nothing acts on these texts.
     BadValue = "bad-value",
     /// An interval that ends before it begins, or lies outside of the time that it may have.
     BadInterval = "bad-interval",

@@ -41,7 +41,7 @@ impl Case {
     pub fn read(path: &Path) -> Result<Self, CaseError> {
         let refused = |_| At::file(1).error(CannotRead, "a file that can be read");
         let bytes = bytes_of(path).map_err(refused)?;
-        case(&bytes, path.file_name())
+        case(&bytes, path.file_name(), Points::of_the_library())
     }
 
     /// Reads a case that is no file, so that nothing says which name it has to have.
@@ -50,7 +50,7 @@ impl Case {
     ///
     /// The first mistake.
     pub fn parse(bytes: &[u8]) -> Result<Self, CaseError> {
-        case(bytes, None)
+        case(bytes, None, Points::of_the_library())
     }
 }
 
@@ -60,7 +60,8 @@ fn bytes_of(path: &Path) -> io::Result<Vec<u8>> {
         true => Ok(()),
         false => Err(io::Error::other("no regular file")),
     };
-    // Before it is opened, because to open a pipe waits for somebody who writes. And after, in case that it was replaced.
+    // Before it is opened, because to open a pipe waits for somebody who writes. And after, in case that it was replaced. A
+    // pipe that takes the place of the file between the two still makes it wait.
     is_file(fs::metadata(path)?)?;
     let file = File::open(path)?;
     is_file(file.metadata()?)?;
@@ -69,7 +70,12 @@ fn bytes_of(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn case(bytes: &[u8], file_name: Option<&OsStr>) -> Result<Case, CaseError> {
+/// Reads a case from `bytes`, with the units that `points` have, if the dictionaries could be read.
+pub(crate) fn case(
+    bytes: &[u8],
+    file_name: Option<&OsStr>,
+    points: Option<&Points>,
+) -> Result<Case, CaseError> {
     let document = strict_json::read(bytes, BOUNDS).map_err(no_json)?;
     let object = document.refusing_repeated_keys().map_err(|again| {
         let expected = format!(
@@ -87,7 +93,6 @@ fn case(bytes: &[u8], file_name: Option<&OsStr>) -> Result<Case, CaseError> {
     answers::none_in(file, &object)?;
     let needed = "schema id title source clock equipment faults";
     case.has_only(needed, "readings context offered_fix", "")?;
-    let points = Points::of_the_library();
     let points = points.ok_or_else(|| file.error(CannotRead, "the library's dictionaries"))?;
 
     let id = case.need("id")?;

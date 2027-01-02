@@ -1,5 +1,7 @@
 //! `source` and `clock`: what a case is for, and when it is.
 
+use std::time::SystemTime;
+
 use kelva_base::time_zone::{Instants, LocalDateTime, SystemZones, TimeZone, ZoneName, choose};
 
 use super::fields::{Field, LONGEST_NAME, LONGEST_TEXT};
@@ -87,7 +89,7 @@ pub fn clock(field: Field<'_>) -> Result<Clock, CaseError> {
     };
     let start = clock.need("start")?;
     let its_start = start.raw_text().and_then(local_time);
-    let Some(its_start) = its_start.filter(|it| is_shown_once(*it, &its_zone)) else {
+    let Some((its_start, instant)) = its_start.and_then(|it| shown_once(it, &its_zone)) else {
         let expected = "YYYY-MM-DDTHH:MM:SS, which clocks in the zone show exactly once";
         return start.refuse(BadValue, expected);
     };
@@ -103,6 +105,7 @@ pub fn clock(field: Field<'_>) -> Result<Clock, CaseError> {
     Ok(Clock {
         line: field.at.line,
         start: its_start,
+        instant,
         zone: its_zone,
         duration_s,
         step_s,
@@ -130,7 +133,12 @@ fn local_time(text: &str) -> Option<LocalDateTime> {
     LocalDateTime::new(date, (number(11)?, number(14)?, number(17)?)).ok()
 }
 
-fn is_shown_once(start: LocalDateTime, zone: &TimeZone) -> bool {
-    (FIRST_DAY..=LAST_DAY).contains(&start.date())
-        && matches!(zone.instants(start), Ok(Instants::One(_)))
+/// `start` with its instant, when clocks in the `zone` show it exactly once and every time of the case is a date.
+fn shown_once(start: LocalDateTime, zone: &TimeZone) -> Option<(LocalDateTime, SystemTime)> {
+    match zone.instants(start) {
+        Ok(Instants::One(instant)) if (FIRST_DAY..=LAST_DAY).contains(&start.date()) => {
+            Some((start, instant))
+        }
+        _ => None,
+    }
 }

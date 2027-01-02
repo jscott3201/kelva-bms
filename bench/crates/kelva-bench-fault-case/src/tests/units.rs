@@ -1,18 +1,13 @@
 //! The units of points, from the library's dictionaries.
 
-use super::{PLAIN, place, taken, with};
+use super::{PLAIN, place, refused, taken, with};
+use crate::read::case;
 use crate::units::{Points, Unit};
 
 fn units(point: &str, classes: &[&str]) -> Vec<&'static str> {
     let points = Points::of_the_library().expect("the pinned dictionaries can be read");
-    let mut units: Vec<_> = points
-        .units_of(point, classes)
-        .iter()
-        .map(|unit| unit.as_str())
-        .collect();
-    units.sort_unstable();
-    units.dedup();
-    units
+    let units = points.units_of(point, classes);
+    units.into_iter().map(Unit::as_str).collect()
 }
 
 #[test]
@@ -51,17 +46,67 @@ fn a_change_of_a_reading_is_held_against_the_classes_of_the_case() {
 }
 
 #[test]
-fn dictionaries_that_cannot_be_read_are_told_and_not_passed_over() {
-    let with_unit = |unit: &str, imports: &str| {
-        format!(
-            r#"{{"equipment_class": null, "imports": [{imports}], "points": [{{"name": "A", "unit": "{unit}"}}]}}"#
-        )
+fn an_error_names_every_unit_once_and_the_same_way_in_every_run() {
+    let power = with(
+        PLAIN,
+        "Mixed_Air_Temperature_Sensor",
+        "Thermal_Power_Sensor",
+    );
+    let varies = with(PLAIN, "Mixed_Air_Temperature_Sensor", "Sensor__primary");
+    let varies = with(&varies, "\"unit\": \"K\"", "\"unit\": \"K/h\"");
+    for (text, expected) in [
+        (power, "the unit kW or tons"),
+        (
+            varies,
+            "the unit 1 or % or K or Pa or kPa or L/s or kW or tons or s or ppm",
+        ),
+    ] {
+        // Each `Points` is read anew, and walks its dictionaries in an order of its own.
+        for _ in 0..20 {
+            let points = Points::new(open_control_library::dictionaries());
+            let error = case(text.as_bytes(), None, points.as_ref()).unwrap_err();
+            assert_eq!(error, refused(&text));
+            assert_eq!(error.expected, expected);
+        }
+    }
+}
+
+/// A dictionary of a made-up `class`, or of none, with at most one point.
+fn dictionary(class: &str, imports: &str, points: &str) -> String {
+    let class = match class {
+        "" => "null".to_owned(),
+        name => format!(r#"{{"ontology": "brick", "name": "{name}"}}"#),
     };
-    let can_be_read = |text: &str| Points::new(&[("a", text.as_bytes())]).is_some();
-    assert!(can_be_read(&with_unit("degC", "")));
-    assert!(!can_be_read(&with_unit("furlong", "")));
-    assert!(!can_be_read(&with_unit("K", "\"points/gone.points.json\"")));
-    assert!(!can_be_read("{}"));
+    format!(r#"{{"equipment_class": {class}, "imports": [{imports}], "points": [{points}]}}"#)
+}
+
+#[test]
+fn a_point_that_the_class_imports_goes_before_the_same_one_elsewhere() {
+    let of_a_box = dictionary("Box", r#""points/zone.points.json""#, "");
+    let of_a_zone = dictionary("", "", r#"{"name": "Air", "unit": "K"}"#);
+    let of_a_fan = dictionary("Fan", "", r#"{"name": "Air", "unit": "Pa"}"#);
+    let all = [("box", &of_a_box), ("zone", &of_a_zone), ("fan", &of_a_fan)];
+    let points = Points::new(&all.map(|(family, text)| (family, text.as_bytes()))).unwrap();
+    let units = |class| points.units_of("Air", &[class]);
+    let pascal = Unit::new("Pa").unwrap();
+    assert_eq!(units("brick:Box"), [Unit::KELVIN]);
+    assert_eq!(units("brick:Fan"), [pascal]);
+    assert_eq!(units("brick:Pump"), [Unit::KELVIN, pascal]);
+}
+
+#[test]
+fn dictionaries_that_cannot_be_read_are_told_and_not_passed_over() {
+    let can_be_read = |unit: &str, imports: &str| {
+        let point = format!(r#"{{"name": "A", "unit": "{unit}"}}"#);
+        Points::new(&[("a", dictionary("", imports, &point).as_bytes())]).is_some()
+    };
+    assert!(can_be_read("degC", ""));
+    assert!(!can_be_read("furlong", ""));
+    assert!(!can_be_read("K", "\"points/gone.points.json\""));
+    assert!(Points::new(&[("a", b"{}")]).is_none());
+    let error = case(PLAIN.as_bytes(), None, None).unwrap_err();
+    let expected = "line 1: cannot-read: expected the library's dictionaries";
+    assert_eq!(error.to_string(), expected);
 }
 
 #[test]
