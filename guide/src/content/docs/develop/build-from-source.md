@@ -17,6 +17,24 @@ Install these:
 | [cargo-nextest](https://nexte.st) | Current | Rust tests |
 | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) | Current | Licence and advisory checks |
 
+You also need git, a C compiler, curl and `uuidgen`. On Debian and Ubuntu, this line installs them:
+
+```bash
+sudo apt update && sudo apt install git build-essential curl uuid-runtime
+```
+
+## Fetch the source
+
+Fetch the newest release, which this guide describes, and go into its folder:
+
+```bash
+git clone --branch v0.2.0 https://github.com/jscott3201/kelva-bms.git
+cd kelva-bms
+```
+
+To work on Kelva, clone `development` instead, as
+[CONTRIBUTING.md](https://github.com/jscott3201/kelva-bms/blob/development/CONTRIBUTING.md#build-and-test) says.
+
 ## Build and check
 
 1. From the repository root, run every check CI runs:
