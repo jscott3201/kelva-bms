@@ -1,11 +1,11 @@
 //! The largest drafts: an honest one is planned, and one that is made to fill the memory is refused.
 //!
 //! The tests that are ignored measure the memory of a plan and of the publish after it. It is that of the whole process,
-//! so each runs alone, and the first one says how much there is without a plan. On macOS, in the release build and from the
+//! so each runs alone, and the first one says how much there is without a plan. On Linux, in the release build and from the
 //! folder of the crate:
 //!
 //! ```text
-//! /usr/bin/time -l <the test program> --exact plan::tests::size::memory_of_the_heaviest_head --ignored --nocapture
+//! /usr/bin/time -v <the test program> --exact plan::tests::size::memory_of_the_heaviest_head --ignored --nocapture
 //! ```
 //!
 //! What they have shown is with the [limit](crate::load::HEAVIEST_LOAD). The one of a publish that needs its second round
@@ -17,6 +17,7 @@ use kelva_base::clock::Clock;
 
 use super::*;
 use crate::canonical;
+use crate::document::tests::of_parts;
 use crate::draft::{self, MOST_IN_A_DRAFT};
 use crate::load::{HEAVIEST_HEAD, HEAVIEST_LOAD};
 use crate::revision::tests::by_hand;
@@ -81,8 +82,8 @@ fn beside() -> usize {
     crate::load::beside_the_fields(&pt(1))
 }
 
-/// A section with so many rows, of the same keys as in [`fill`]. It is written into one text, so that not much is left
-/// over from here in what is measured.
+/// A section with so many rows, of the same keys as in [`fill`]. Each part is written into one text, so that not much is
+/// left over from here in what is measured.
 pub(crate) fn section(section: Section, record: &str, count: usize, row: &str) -> SectionDocument {
     section_of(section, record, count, row, KEY)
 }
@@ -95,15 +96,35 @@ pub(crate) fn section_of(
     row: &str,
     key: usize,
 ) -> SectionDocument {
+    rows(section, record, count, key, |_| row)
+}
+
+/// The same with a row for each number.
+pub(crate) fn rows<'a>(
+    section: Section,
+    record: &str,
+    count: usize,
+    key: usize,
+    row: impl Fn(usize) -> &'a str,
+) -> SectionDocument {
     let digits = key - 3;
-    let mut text = String::with_capacity(count * (row.len() + key + 11) + 100);
-    text += &format!("{{\"{record}\":{{");
-    for number in 0..count {
-        let comma = if number == 0 { "" } else { "," };
-        write!(text, "{comma}\"pt_{number:0digits$}\":{row}").unwrap();
-    }
-    text += "}}";
-    SectionDocument::with(section, text)
+    // A longer key is no id, so all of its rows are in one part.
+    let (names, parts): (Vec<_>, _) = match key {
+        KEY => ((0..100).map(|it| format!("{it:02}")).collect(), 100),
+        _ => (vec!["_".to_owned()], 1),
+    };
+    let parts = names.iter().zip(0..parts.min(count)).map(|(name, first)| {
+        let size = (count / parts + 1) * (row(first).len() + key + 11) + 100;
+        let mut text = String::with_capacity(size);
+        text += &format!("{{\"{record}\":{{");
+        for number in (first..count).step_by(parts) {
+            let comma = if number == first { "" } else { "," };
+            write!(text, "{comma}\"pt_{number:0digits$}\":{}", row(number)).unwrap();
+        }
+        text += "}}";
+        (&name[..], text)
+    });
+    of_parts(section, parts)
 }
 
 /// Each row is right, and all of them together are more than a section has room for. The plan says so before anybody
@@ -113,10 +134,10 @@ fn a_draft_that_makes_a_section_too_large_is_refused_until_enough_is_taken_back(
     let text = "n".repeat(crate::value::LONGEST_TEXT);
     let row = json!({ "name": text, "address": text, "range": text, "unit": text });
     let row = canonical::write(&row).unwrap();
-    // With its key, two quotation marks, a colon and a comma. Around all of them is `{"point":{` and `}}`, with one comma
-    // less.
+    // With its key, two quotation marks, a colon and a comma. Around those of each part is `{"point":{` and `}}`, with one
+    // comma less, and the keys end in a hundred ways.
     let each = row.len() + pt(1).len() + 4;
-    let most = (canonical::MAX_BYTES - 11) / each;
+    let most = (canonical::MAX_BYTES - 100 * 11) / each;
     let mut site = Site::empty();
     let draft = site.open(1);
     fill(&site, draft, 0, &new("point", most + 1, &row));
@@ -128,7 +149,7 @@ fn a_draft_that_makes_a_section_too_large_is_refused_until_enough_is_taken_back(
     let plan = site.plan(draft);
     assert_eq!(plan.rows.len(), most);
     let sections = site.sections_for(&plan.token).unwrap().sections;
-    assert!(sections[0].text().len() > canonical::MAX_BYTES - each);
+    assert!(sections[0].length() > canonical::MAX_BYTES - each);
 }
 
 /// A point and what it means, with nothing wrong, as large as they are in the measurements of the revisions.
@@ -166,7 +187,7 @@ fn site_with(head: &[SectionDocument], rows: &[Rows<'_>]) -> (Site, DraftRef) {
 /// Plans the draft and works out what is published of it, when somebody else has published `then` meanwhile.
 fn measure((mut site, draft): (Site, DraftRef), then: Option<&[SectionDocument]>) {
     let base = site.writer.read(revision::Base::read).unwrap();
-    let head = base.weight_with(&[]).unwrap();
+    let head = base.weight_with(&[]);
     let load = site
         .writer
         .read(|moment| draft::texts(moment, draft.id))

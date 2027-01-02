@@ -36,9 +36,9 @@
 //! the same limit. So there is no rollback over a section of which two versions are past it, and none that brings back so
 //! much that nobody could plan it. Of a row that is left out only digests are kept, however long it was in between.
 //!
-//! The most that a process took for one, measured like the largest plans, were 222 MB: for one row of a section of which
-//! two versions just fit. Bringing 60,000 heavy rows back took 157 MB, and 202 MB with rows of six other sections that
-//! are left out and were as long as can be in between. Leaving out as many rows as fit took 171 MB.
+//! The most that a process took for one, measured like the largest plans, were 204 MB: for one row of a section of which
+//! two versions just fit. Bringing 60,000 heavy rows back took 148 MB, and 145 MB with rows of six other sections that
+//! are left out and were as long as can be in between. Leaving out as many rows as fit took 150 MB.
 
 mod since;
 
@@ -136,7 +136,7 @@ pub(crate) fn reverse_of(
     let read = |of, section| rows::section(moment, of, section, |weight| room.take(weight));
     let (mut rows, mut missed) = (Vec::new(), Vec::new());
     // What a plan of the draft would load.
-    let mut load = base.weight_with(&[])?;
+    let mut load = base.weight_with(&[]);
     // The room of what stays in memory of the sections that are done.
     let mut kept = Vec::new();
     for section in Section::ALL.into_iter().filter(is_other) {

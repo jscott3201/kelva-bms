@@ -161,7 +161,8 @@ addresses are all on loopback: the device at `127.0.0.1:47809`, the node at `127
        "number": 13.0,
        "unit": { "code": "DEG_C", "scale": "absolute" }
      },
-     "age_ms": 1038
+     "age_ms": 1038,
+     "unit_stated": false
    }
    ```
 

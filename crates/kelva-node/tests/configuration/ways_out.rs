@@ -25,7 +25,7 @@ use crate::fixture::{Folder, RULE, STATUS, accepted, edit, good, id};
 use crate::made_up_zones::{LATER, MadeUpZones};
 use crate::no_head::{
     AGAIN, BACK_IN_PLACE, FORMER_FILE, IF_IT_COMES_BACK, LET_IT_WRITE, MAKE_ROOM, NAME_A_ZONE,
-    NO_START_GETS_OUT, OF_ANOTHER_NODE, OF_ANOTHER_PROGRAM, renamed, says,
+    NO_MORE_CHANGES, NO_START_GETS_OUT, OF_ANOTHER_NODE, OF_ANOTHER_PROGRAM, renamed, says,
 };
 use crate::node_user;
 use crate::site_store::SiteStore;
@@ -312,16 +312,16 @@ async fn a_change_of_the_same_row_and_one_after_the_other_while_a_start_publishe
 #[tokio::test]
 async fn what_no_start_can_publish_needs_the_former_file_and_the_node_runs_with_it() {
     let (old, new) = (accepted(&good()), renamed());
-    // The digest of the section as the new file has it.
+    // The digest of the one part that the new file changes.
     let twin = {
         let mut twin = Starts::after(&old).await;
         twin.start(&new).await.unwrap().unwrap();
-        let sql = "SELECT sections ->> 'drivers' FROM model_revision WHERE number = 2";
-        let digest = twin.ask(sql).remove(0);
-        digest.rsplit(':').next().unwrap().to_owned()
+        let sql = "SELECT hex(digest) FROM model_revision_part WHERE revision = 2";
+        let [digest] = twin.ask(sql).try_into().unwrap();
+        digest
     };
     for does in [
-        format!("INSERT INTO model_section_document VALUES (x'{twin}', '{{}}')"),
+        format!("INSERT INTO model_section_part VALUES (x'{twin}', '{{}}')"),
         "UPDATE model_draft SET site_revision = 2 WHERE state = 'published'".to_owned(),
     ] {
         let mut starts = Starts::after(&old).await;
@@ -333,7 +333,7 @@ async fn what_no_start_can_publish_needs_the_former_file_and_the_node_runs_with_
             };
             let is_it = matches!(
                 &**why,
-                Refused::Revision(NotPublished::OtherContent(_))
+                Refused::Revision(NotPublished::OtherContent(..))
                     | Refused::Draft(DraftRefused::IsAnotherDraft(2))
             );
             assert!(is_it, "{refused}");
@@ -341,6 +341,69 @@ async fn what_no_start_can_publish_needs_the_former_file_and_the_node_runs_with_
         }
         assert_eq!(starts.start(&old).await.unwrap(), None);
         assert_eq!(starts.count(), ["1", "0"]);
+    }
+}
+
+/// Above the head, and under an older number in a section that is empty in the head. Only the next revision would take it.
+#[tokio::test]
+async fn a_part_that_only_the_next_revision_would_take_leaves_the_former_file_and_a_new_store() {
+    let (old, new) = (accepted(&good()), renamed());
+    let puts = |number: u32, section: &str| {
+        let row = format!("({number}, '{section}', '_', zeroblob(32))");
+        format!("INSERT INTO model_revision_part VALUES {row}")
+    };
+    for (does, says_what) in [
+        (
+            puts(3, "access"),
+            "nothing is published: the node store has the part _ of the section access under ",
+        ),
+        (
+            puts(1, "access"),
+            "the site revision 2 is not as it was published: its section access is empty",
+        ),
+    ] {
+        let mut starts = Starts::after(&new).await;
+        starts.start(&old).await.unwrap().unwrap();
+        starts.by_hand(&does);
+        for _ in 0..2 {
+            let refused = starts.start(&new).await.unwrap_err();
+            says(
+                &refused,
+                &format!("{NOT_PUBLISHED}{says_what}"),
+                NO_MORE_CHANGES,
+            );
+        }
+        // The list of what may be commanded is in no revision.
+        let damper = format!("  \"{}\",\n]", id::<kind::Point>(4));
+        for former in [good(), edit(&good(), &damper, "]")] {
+            assert_eq!(starts.start(&accepted(&former)).await.unwrap(), None);
+        }
+        assert_eq!(starts.count(), ["2", "0"]);
+        // No file has ever run with this one.
+        let mut starts = Starts::new();
+        starts.by_hand(&does);
+        let refused = starts.start(&new).await.unwrap_err();
+        says(&refused, NOT_PUBLISHED, NO_MORE_CHANGES);
+    }
+    // Only one of the two indexes that a reader goes through has this one, and its name is longer than any.
+    for index in ["by_part", "by_revision"] {
+        let mut starts = Starts::new();
+        let index = format!("FROM sqlite_schema WHERE name = 'model_revision_part_{index}'");
+        starts.by_hand(&format!(
+            "PRAGMA ignore_check_constraints = ON; INSERT INTO model_revision_part VALUES (1, 'drivers', 'zzz', NULL);
+             CREATE TEMP TABLE was AS SELECT * {index}; PRAGMA writable_schema = ON; DELETE {index};
+             PRAGMA writable_schema = RESET; DELETE FROM model_revision_part; PRAGMA writable_schema = ON;
+             INSERT INTO sqlite_schema SELECT * FROM was; PRAGMA writable_schema = RESET;"
+        ));
+        let refused = starts.start(&old).await.unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .contains(" a part that cannot be read under "),
+            "{refused}"
+        );
+        says(&refused, NOT_PUBLISHED, NO_MORE_CHANGES);
+        assert_eq!(starts.count()[0], "0");
     }
 }
 

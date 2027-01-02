@@ -23,7 +23,8 @@ node trusts the clock. Without that the node
 3. Start the node, and wait for the line `the clock is trusted` with `reason="synchronised"`. After a start of the
    machine that can take a few minutes. Each start of the node has a line that says how the clock stands.
 
-Each line about the clock has a `reason`. The first three are trusted, and all others are not:
+The lines `the clock is trusted`, `the clock is not trusted yet` and `the clock is not trusted` have a `reason`. The node
+trusts the clock with the first three of these, and with none of the others:
 
 | `reason` | What it means | What to do |
 | --- | --- | --- |
@@ -42,6 +43,12 @@ Each line about the clock has a `reason`. The first three are trusted, and all o
 | `journal_unreadable` | The same, and an entry of the journal that the node needs to judge the chip cannot be read. | Look for errors of the disk, and at the time service. Without a time server, set the clock a minute off and then right again while the node runs, and restart the machine. |
 | `stepped` | Somebody has set the clock by more than 2 seconds, and it was not synchronised after that. | Look at the time service. |
 | `too_long_ago` | It was synchronised more than 7 days ago. | See why the time service does not reach its server. |
+
+The line `the clock was stepped` has a `reason` of its own. It says how the clock came to be set:
+
+- `first_synchronisation`: the time service set it, for the first time since the machine started. Nothing is wrong.
+- `while_the_node_was_down`: it was set while the node did not run.
+- `clock_set`: the time service or a person has set it while the node ran.
 
 The node looks at the clock chip once after each start of the machine. To set the clock by hand, use
 `timedatectl set-time`, which sets the chip too. It refuses while a time service is switched on, so switch that off with

@@ -76,6 +76,7 @@ pub fn outputs() -> Vec<Point> {
     };
     let degrees = |range| Accepts::Number {
         unit: Some(CELSIUS),
+        unit_is_stated: false,
         range: Some(range),
     };
     vec![

@@ -28,6 +28,7 @@ use kelva_points::table::{Intake, LatestValues, PointState, Quality};
 use kelva_points::text::FieldText;
 use tokio::time::sleep;
 
+mod stated_unit;
 mod units;
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -90,6 +91,7 @@ fn celsius() -> Accepts {
             unit: Unit::DegreesCelsius,
             scale: Scale::Absolute,
         }),
+        unit_is_stated: false,
         range: Some(-40.0..=80.0),
     }
 }
@@ -560,6 +562,7 @@ async fn a_number_passes_for_celsius_only_when_the_device_says_that_this_very_va
     let value = PropertyIdentifier::PRESENT_VALUE.to_raw();
     let plain = || Accepts::Number {
         unit: None,
+        unit_is_stated: false,
         range: None,
     };
     let (the_loop, vendors) = (of(12, value, None), of(300, value, None));

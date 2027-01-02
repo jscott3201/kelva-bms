@@ -19,7 +19,7 @@ repeat them. What a change must test is in the `kelva-safety-tests` skill
 | Profile | Used by | Behaviour |
 | --- | --- | --- |
 | `default` | you, while working | Stops at the first failure; names a test that runs past 30 seconds. |
-| `ci` | the gate | Runs everything and reports every failure; no retries; a test still running after two minutes is stopped and fails; a test that leaves a process or handle behind fails; failures are repeated at the end of the log. |
+| `ci` | the gate | Runs everything and reports every failure; no retries; a test still running after two minutes is stopped and fails; a test that leaves a process or handle behind fails; failures are repeated at the end of the log. Writes a report, from which the gate judges the time of each test ("How long a test may take" below). |
 | `repeat` | the gate's part `repeat` | Judges a test as `ci` does. Shows only the failures, and writes a report that the part reads ("Tests again and again under load" below). |
 
 No profile retries a failed test. A test that passes on a second try is a defect to fix, not to
@@ -73,18 +73,28 @@ hide: timing, ordering or a shared resource is wrong.
   (`kelva_base::store::faults`).
 - **A node that is killed.** After the `crash` of a test kit the node sends nothing more: the cable of `kelva-points` lets
   nothing through, also no write that waited in it, and the other two kits wait until the driver has ended. All three then
-  wait until every writer, the store's own connection and the thread of the checkpoint have let go of the store. So no test
-  starts the next node, or looks at the files, beside one that still closes. A connection that only reads is not counted.
-  The wait is `Closing` (`kelva_base::store::faults`). It takes real time, leaves a paused clock alone and has 10 s for the
-  driver and the store together. After that the test is red and says what still runs: a part of the node goes on, or the
-  test itself has a handle of the node, which it lets go of before the kill. A node of `kelva-node`'s tests that has ended
-  its process by itself is let go of with `Exits::let_go` first.
+  wait until every writer, the store's own connection and the thread of the checkpoint have let go of the store, and then
+  until every reader of it is closed, also one that reads nothing now. So no test starts the next node, or looks at the
+  files, beside one that still closes. A reader that began to open before the store did, or after the store began to close,
+  is not counted. The wait is `Closing` (`kelva_base::store::faults`). It takes real time and leaves a paused clock alone.
+  The driver and the store have 10 s together. After that the test is red and says what still runs: a part of the node goes
+  on, or the test itself has a handle of the node or a reader of its store, which it lets go of before the kill. A node of
+  `kelva-node`'s tests that has ended its process by itself is let go of with `Exits::let_go` first.
 - **How long a test may take.** At most 60 s on CI, on x86_64 and on ARM64. A test that takes longer is cut in two;
-  neither this figure nor the limit of nextest ("nextest profiles" above) is raised for it. What costs time in a test of a
-  whole node on the simulated clock is the frames of its rules, up to a second each, because a scan thread looks at the
-  clock once a second. So count the frames that a story needs before it is written. On 27 December 2026 the longest
-  part of the story below took 32.2 s on ARM64 and 34.3 s on x86_64, and the one with the real binary (`three_starts.rs`)
-  15.3 s and 13.1 s.
+  neither this figure nor the limit of nextest ("nextest profiles" above) is raised for it.
+  The gate's part `test` names each test that took longer, the longest first
+  ([`scripts/slow-tests.py`](../scripts/slow-tests.py)). One makes the daily run and the daily ARM64 run red ("Daily run"
+  below). For a pull request, a push and a run by hand it is a warning beside the run, because the machine may have been
+  slow. In all of them the run's summary has every name. On your machine it is a line at the end of the part. When
+  nextest ran the tests and its report is missing or broken, the run is red, whatever started it. Doctests are not in the
+  report, so nothing judges their time, and the parts `coverage` and `repeat` judge none.
+  Run `test` one at a time in a checkout, and not beside `coverage`: it deletes the report before its run, and both write
+  it to the same place. Of two at once the first can end red with "the report of nextest is missing", and one beside
+  `coverage` can be judged by the slower times of that run.
+  What costs time in a test of a whole node on the simulated clock is the frames of its rules, up to a second each,
+  because a scan thread looks at the clock once a second. So count the frames that a story needs before it is written.
+  On 27 December 2026 the longest part of the story below took 32.2 s on ARM64 and 34.3 s on x86_64, and the one with
+  the real binary (`three_starts.rs`) 15.3 s and 13.1 s.
 - **The story of the core.** `crates/kelva-node/tests/end_to_end/core_story.rs` walks what the core claims through a whole
   node, and compares the whole journal with the text in the test. A release that adds to these claims adds a part to it, or a
   test on the same harness, and no harness of its own. Each part ends with the store read from outside
@@ -305,6 +315,15 @@ read and the order of a step.
   `tests/plant/no_std.rs` looks for them in the code. It reads the files directly in `src/`, so it also refuses what it would not
   see: code from elsewhere (`path` and `include`, and in the manifest `path` and `build`), code that only some builds have (`cfg`
   and `debug_assert`), and a value from the environment of a build (`env` and `option_env`).
+- **Read it through the points.** `Loops::points` gives a row of 62 points with the names and units of the library's point
+  dictionaries: 12 of the air handler and 10 of each box. `src/points.rs` is the one place for a name or a unit, and
+  `tests/plant/points.rs` compares it with the dictionaries at the library's pin. When that is red after the pin moved, take
+  the name or the unit that the dictionary has now. A name that no dictionary has is marked as ours in the table and stands
+  in a list in that test. A row is that of the last step that was made, so a step that the plant refuses changes none of it.
+- **A fault goes through the overrides.** `src/overrides.rs` has what can be done to a sensor, the fan, an actuator, a command and
+  the water, and in which order when there are several on one. They are given in each step beside its commands, in
+  `StepInput::overrides`, and the plant keeps no times: the test that wants a fault from 09:00 to 10:00 gives it in each step of
+  that hour. Without an override the plant gives the bytes that it gave before there were any, which the kept digests hold.
 - **Well controlled days.** `tests/plant/days.rs` runs three days of each type and says in numbers what a well controlled day is. When
   it is red, the plant or its loops get other numbers, in `Params`, `Tuning` or `DayType`. The line is never moved to fit a fault rule.
 - **The kept digests.** `tests/plant/digest.rs` folds every value after each step of one run and compares the result with a
@@ -315,6 +334,18 @@ read and the order of a step.
 - **When a digest is red,** the physics changed, or the loops and their sensors when only the second one is. If nobody meant to,
   that is the fault. If the change is meant, put the number that the failed test prints into `DIGEST`, and say in the pull
   request which balance or loop changed and why. Never do so for a number that differs between two machines.
+
+## A fault case
+
+A fault case is a file `<id>.case.json` that says which faults a simulated or a measured building has, and when. Its format,
+`ocl/fault-case/v1`, is the library's, and so is the reader that judges the library's own cases. `kelva-bench-fault-case`
+reads the same files for the bench, strictly: what it does not know is an error and never passed over. An error has a name of
+the format, the line, the place as a JSON Pointer, and what was expected there. The crate's page
+([`lib.rs`](../bench/crates/kelva-bench-fault-case/src/lib.rs)) says what is refused and what is left to the library's reader.
+
+A case never says what a fault rule should find. A file that names a rule, or has a field of the labels, is refused.
+
+Its tests are tables: each row changes one thing in a whole case, and says the line, the name and the pointer of the error.
 
 ## Tests again and again under load
 
@@ -548,9 +579,10 @@ The workflow [`gate.yml`](../.github/workflows/gate.yml) runs the gate's parts a
   written outside the bundler have no maps, so a person classifies the packages behind them.
   Hygiene runs the self-test.
 - **Parallel Rust jobs.** Lint (the engine pin, bench containment, the crate graph, format, Clippy,
-  each crate alone, rustdoc, cargo-deny, clock reads and the release builds) and test (nextest, doctests)
-  run on separate runners with separate caches: check and release builds do not share artefacts with test
-  builds, so one cache would hold both and evict sooner. The lint cache keeps the dependencies'
+  each crate alone, rustdoc, cargo-deny, clock reads and the release builds) and test (nextest, doctests,
+  then the name of each test that took too long) run on separate runners with separate caches: check
+  and release builds do not share artefacts with test builds, so one cache would hold both and evict
+  sooner. The lint cache keeps the dependencies'
   release builds and release checks beside their check builds, so a warm run compiles only the
   workspace's own crates in release.
 - **Caches.** `Swatinem/rust-cache` keeps the dependency builds and the Cargo registry, keyed by

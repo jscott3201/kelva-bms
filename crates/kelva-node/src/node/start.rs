@@ -64,8 +64,8 @@ const SCAN_THREADS: NonZeroUsize = NonZeroUsize::MIN;
 
 /// Every table that a running node has in the store. When the node begins to open those of another crate, they
 /// belong in here too.
-pub(crate) const TABLES: [Shape; 19] = {
-    let ([documents, revisions], [drafts, changes]) = (revision::SHAPES, draft::SHAPES);
+pub(crate) const TABLES: [Shape; 20] = {
+    let ([parts, changed_parts, revisions], [drafts, changes]) = (revision::SHAPES, draft::SHAPES);
     let [
         programs,
         program_revisions,
@@ -81,7 +81,8 @@ pub(crate) const TABLES: [Shape; 19] = {
         journal::SUBJECT_SHAPE,
         journal::SERVICE_SHAPE,
         journal::IDENTITY_SHAPE,
-        documents,
+        parts,
+        changed_parts,
         revisions,
         drafts,
         changes,

@@ -1,13 +1,16 @@
 //! A disk that takes long or never answers, on the real clock.
 
+use std::pin::pin;
 use std::sync::mpsc;
 use std::time::Instant;
 
 use kelva_base::clock::Clock;
 use tokio::runtime::{Builder, Runtime};
-use tokio::time::sleep;
+use tokio::select;
+use tokio::time::{advance, pause, resume, sleep};
 
 use super::*;
+use crate::command::ledger::disk::{LONGEST_WAIT, TAKES_LONGER};
 
 /// What works again does so within this time, also on a busy machine.
 const SOON: Duration = Duration::from_secs(20);
@@ -224,4 +227,182 @@ async fn a_file_that_goes_while_nothing_happens_is_noticed() {
         folder.1.advance(Duration::from_secs(1));
     }
     assert_eq!(view.storage_error(), None);
+}
+
+/// What `asks` wants of the store comes in time, also on a busy machine: no second goes by while the call runs.
+async fn is_in_time<T>(asks: impl Future<Output = T>) -> T {
+    pause();
+    let came = asks.await;
+    resume();
+    came
+}
+
+/// What `asks` wants of the store is given up, and is done all the same. Its second goes by at once, so that the call does
+/// not come in time on a busy machine.
+async fn is_given_up(asks: impl Future<Output = ()>) {
+    let mut asks = pin!(TAKES_LONGER.scope(Duration::from_millis(1500), asks));
+    pause();
+    select! {
+        // This makes the call, before the clock goes on.
+        biased;
+        () = &mut asks => {}
+        () = advance(LONGEST_WAIT * 2) => asks.await,
+    }
+    resume();
+}
+
+/// The ends that are due have waited for a slow store for their second. Gives until when it rests.
+fn rests_from_now(ledger: &mut Ledger) -> Option<MonotonicTime> {
+    ledger.waited = REST;
+    ledger.ends_wait();
+    assert!(ledger.rests());
+    ledger.rests_until
+}
+
+/// Waits until a call that was given up has ended. The ledger does not know of that yet.
+async fn is_back(ledger: &Ledger) {
+    let began = Instant::now();
+    while matches!(&ledger.disk, Disk::Out(call) if !call.is_finished()) {
+        assert!(began.elapsed() < SOON);
+        sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Else the next end would wait for the store for a second of its own.
+#[tokio::test]
+async fn a_change_or_a_look_that_comes_back_late_leaves_the_rest_as_long_as_it_was() {
+    for is_look in [false, true] {
+        let folder = Folder::new();
+        let (mut ledger, _) = open(&folder);
+        let view = ledger.view();
+        let claims = vec![claim(1, 1), claim(2, 2)];
+        is_in_time(ledger.commit(claims)).await.unwrap();
+        if is_look {
+            folder.1.advance(LOOK_AGAIN);
+            is_given_up(ledger.retry()).await;
+        } else {
+            is_given_up(ledger.record(vec![over(claim(1, 1))])).await;
+        }
+        assert_eq!(view.storage_error(), Some(disk::no_answer()));
+        let until = rests_from_now(&mut ledger);
+        is_back(&ledger).await;
+
+        folder.1.advance(REST - Duration::from_nanos(1));
+        // A call that it made now would be out after this.
+        is_given_up(ledger.record(vec![over(claim(2, 2))])).await;
+        assert!(ledger.disk.is_free(), "the end waited, look: {is_look}");
+        assert_eq!(ledger.rests_until, until, "look: {is_look}");
+        // The disk works, and what was late is on it.
+        assert_eq!(view.storage_error(), None);
+        let unrecorded = view.unrecorded_claims().into_iter();
+        let unrecorded: Vec<_> = unrecorded.map(|claim| claim.id).collect();
+        assert_eq!(unrecorded, [claim(2, 2).id]);
+
+        folder.1.advance(Duration::from_nanos(1));
+        is_in_time(ledger.retry()).await;
+        assert_eq!(view.unrecorded_claims(), []);
+        let ended = over(claim(2, 2));
+        assert_eq!(look_up(&ledger, ended.id), Ok(Some(ended)));
+    }
+}
+
+/// Each end is stored before the device is asked for its release, and what came of that after it.
+#[test]
+fn ends_that_are_due_together_do_not_each_wait_for_a_store_that_is_always_late() {
+    on_the_real_clock().block_on(async {
+        let folder = Folder::new();
+        let mut ledger = opened(&folder);
+        let claims: Vec<_> = (1..=8).map(|number| claim(number, number)).collect();
+        is_in_time(ledger.commit(claims.clone())).await.unwrap();
+        // A busy machine can take a second for that.
+        ledger.no_end_waits();
+        let began = Instant::now();
+        let ends = async {
+            for claim in &claims {
+                let tried = Claim {
+                    release_tries: 1,
+                    ..claim.clone()
+                };
+                ledger.ends_wait();
+                ledger.record(vec![tried]).await;
+                // The device takes its time, and the late call is back before it, also on a busy machine.
+                sleep(Duration::from_millis(100)).await;
+                is_back(&ledger).await;
+                ledger.ends_wait();
+                ledger.record(vec![over(claim.clone())]).await;
+            }
+        };
+        TAKES_LONGER.scope(Duration::from_millis(1050), ends).await;
+        let took = began.elapsed();
+        assert!(took < Duration::from_secs(5), "{took:?}");
+
+        // None of them is left out.
+        let free = Instant::now();
+        while !ledger.view().unrecorded_claims().is_empty() {
+            assert!(free.elapsed() < SOON);
+            sleep(Duration::from_millis(5)).await;
+            ledger.retry().await;
+        }
+        for claim in claims {
+            assert_eq!(look_up(&ledger, claim.id), Ok(Some(over(claim))));
+        }
+    });
+}
+
+#[tokio::test]
+async fn a_late_change_that_found_the_store_busy_begins_a_new_rest() {
+    let folder = Folder::new();
+    let (mut ledger, _) = open(&folder);
+    let made = ledger.commit(vec![claim(1, 1)]);
+    is_in_time(made).await.unwrap();
+    let other = Connection::open(folder.file()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    is_given_up(ledger.record(vec![over(claim(1, 1))])).await;
+    rests_from_now(&mut ledger);
+    is_back(&ledger).await;
+    folder.1.advance(REST / 2);
+    ledger.retry().await;
+    assert_eq!(ledger.view().storage_error(), Some(StoreError::Busy));
+    let now = folder.1.clock().now().monotonic();
+    assert_eq!(ledger.rests_until, Some(now.saturating_add(REST)));
+}
+
+/// Only a write can have a call given up during a rest.
+#[tokio::test]
+async fn a_write_that_is_given_up_during_a_rest_leaves_it_as_long_as_it_was() {
+    let folder = Folder::new();
+    let (mut ledger, _) = open(&folder);
+    let until = rests_from_now(&mut ledger);
+    is_given_up(async {
+        let late = ledger.commit(vec![claim(1, 1)]).await;
+        assert_eq!(late, Err(ChangeError::NotKnown(disk::no_answer())));
+    })
+    .await;
+    assert_eq!(ledger.rests_until, until);
+    is_back(&ledger).await;
+    ledger.retry().await;
+    assert_eq!(ledger.view().storage_error(), None);
+    assert_eq!(ledger.rests_until, until);
+}
+
+/// The store takes a new claim at once although it was late before, and what waits goes with that.
+#[tokio::test]
+async fn a_change_that_a_write_stores_in_time_ends_the_rest_that_a_late_one_has_left() {
+    let folder = Folder::new();
+    let (mut ledger, _) = open(&folder);
+    let made = ledger.commit(vec![claim(1, 1), claim(2, 2)]);
+    is_in_time(made).await.unwrap();
+    is_given_up(ledger.record(vec![over(claim(1, 1))])).await;
+    rests_from_now(&mut ledger);
+    is_back(&ledger).await;
+    ledger.record(vec![over(claim(2, 2))]).await;
+    assert!(ledger.rests());
+    assert_eq!(ledger.view().unrecorded_claims().len(), 1);
+    let made = ledger.commit(vec![claim(3, 3)]);
+    is_in_time(made).await.unwrap();
+    assert_eq!(ledger.rests_until, None);
+    assert_eq!(ledger.view().unrecorded_claims(), []);
+    // The next end is stored at once.
+    is_in_time(ledger.record(vec![over(claim(3, 3))])).await;
+    assert_eq!(ledger.view().unrecorded_claims(), []);
 }

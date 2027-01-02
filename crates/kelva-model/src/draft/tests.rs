@@ -27,7 +27,8 @@ use rusqlite::types::ValueRef;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::document::SectionDocument;
+use crate::document::{SectionDocument, tests::of_text};
+use crate::revision::section_parts::PartName;
 use crate::revision::tests::{Folder, by_hand, publish_on};
 use crate::section::Section;
 use crate::tests::declared;
@@ -43,11 +44,19 @@ pub(crate) struct Site {
     pub(crate) stamps: Stamps,
 }
 
-fn tables() -> [Shape; 6] {
-    let [documents, revisions] = revision::SHAPES;
+fn tables() -> [Shape; 7] {
+    let [parts, changed_parts, revisions] = revision::SHAPES;
     let [drafts, changes] = SHAPES;
     let (entries, subjects) = (journal::SHAPE, journal::SUBJECT_SHAPE);
-    [documents, revisions, drafts, changes, entries, subjects]
+    [
+        parts,
+        changed_parts,
+        revisions,
+        drafts,
+        changes,
+        entries,
+        subjects,
+    ]
 }
 
 fn writer(folder: &Folder) -> Writer {

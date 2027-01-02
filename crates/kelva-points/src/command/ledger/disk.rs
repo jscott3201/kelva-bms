@@ -17,6 +17,12 @@ use crate::command::settings::LedgerError;
 /// waits for it. It is longer than a change waits for its turn, so that a busy store is told as that.
 pub(super) const LONGEST_WAIT: Duration = Duration::from_secs(1);
 
+#[cfg(test)]
+tokio::task_local! {
+    /// How much longer each call takes that is made in its scope, as with a slow disk. It has done its work by then.
+    pub(super) static TAKES_LONGER: Duration;
+}
+
 /// The one connection that changes the table. One call runs on it at a time, on a thread of its own.
 #[derive(Debug)]
 pub(super) enum Disk {
@@ -65,9 +71,13 @@ impl Disk {
                 return None;
             }
         };
+        #[cfg(test)]
+        let longer = TAKES_LONGER.try_with(|time| *time).unwrap_or_default();
         *self = Self::Out(spawn_blocking(move || {
             // The writer can be used after a panic: it has closed the connection on which that came, and opens the next.
             let done = catch_unwind(AssertUnwindSafe(|| work(&mut writer)));
+            #[cfg(test)]
+            std::thread::sleep(longer);
             (writer, done.unwrap_or(Done::Failed))
         }));
         self.wait().await

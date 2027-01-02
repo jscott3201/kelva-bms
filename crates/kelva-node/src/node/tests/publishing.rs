@@ -60,7 +60,7 @@ pub fn leave_no_site_revision(building: &Building) {
     let store = rusqlite::Connection::open(building.store()).unwrap();
     let done = store.execute_batch(
         "DROP TABLE model_draft_change; DROP TABLE model_draft; DROP TABLE model_revision;
-         DROP TABLE model_section_document; DELETE FROM base_journal WHERE kind GLOB 'model.*'",
+         DROP TABLE model_revision_part; DROP TABLE model_section_part; DELETE FROM base_journal WHERE kind GLOB 'model.*'",
     );
     done.unwrap();
 }
@@ -92,7 +92,7 @@ impl Building {
 
     fn set_each_document(&self, to: &str) {
         let store = rusqlite::Connection::open(self.store()).unwrap();
-        let sql = format!("UPDATE model_section_document SET document = {to}");
+        let sql = format!("UPDATE model_section_part SET document = {to}");
         assert!(store.execute(&sql, []).unwrap() > 0);
     }
 }

@@ -80,13 +80,31 @@ fn the_guide_lists_every_field() {
     let with_every_field = good();
     let keys = with_every_field
         .lines()
-        .filter_map(|line| line.split_once(" = "));
-    for (key, _) in keys {
+        .filter_map(|line| line.split_once(" = "))
+        .map(|(key, _)| key);
+    // It stands in the place of another one.
+    for key in keys.chain(["stated_unit"]) {
         let listed = rows.iter().any(|row| {
             let first = row.split(" | ").next().unwrap();
             first.contains(&format!("`{key}`"))
         });
         assert!(listed, "{PAGE} has no row for `{key}`");
+    }
+}
+
+/// Whoever states a unit that the device would contradict, or that hides a fault of the device, finds it here.
+#[test]
+fn the_guide_says_when_to_state_a_unit_and_what_a_statement_can_hide() {
+    let page = page().replace("\n  ", " ").replace('\n', " ");
+    for words in [
+        "State a unit only where the device says none.",
+        "Look at the number first",
+        "Take the statement out once the device names a unit",
+        "A device that lost its setup often says \"no units\" too. A statement that was left on the point then hides that.",
+        "refuses a command with `device_unit_differs` until the device names the unit itself",
+        "does not notice another device** that answers at the address with the same instance",
+    ] {
+        assert!(page.contains(words), "the page does not say: {words}");
     }
 }
 

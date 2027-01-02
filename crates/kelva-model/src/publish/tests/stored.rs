@@ -42,8 +42,9 @@ fn a_kill_leaves_all_of_a_publish_or_nothing_of_it() {
 #[test]
 fn a_publish_of_which_the_store_refuses_a_part_leaves_nothing() {
     for statement in [
-        "INSERT ON model_section_document",
+        "INSERT ON model_section_part",
         "INSERT ON model_revision",
+        "INSERT ON model_revision_part",
         "UPDATE ON model_draft",
         "INSERT ON base_journal",
     ] {

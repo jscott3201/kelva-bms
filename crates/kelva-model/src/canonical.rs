@@ -36,14 +36,15 @@ use std::fmt;
 use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
-/// The most bytes that a document has. A section with 10,000 points needs about a third of them.
+/// The most bytes that a document has, and that the parts of a section have together. A section with 10,000 points needs
+/// about a third of them.
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// How deep lists and objects may stand in each other. The document itself is the first.
 pub const MAX_DEPTH: usize = 32;
 
-/// The most values in a document, counting every list and object as one too. A section with 10,000 points needs
-/// about a third of them.
+/// The most values in a document, and in the parts of a section together, counting every list and object as one too. A
+/// section with 10,000 points needs about a third of them.
 ///
 /// A value takes many times the memory of the two bytes that it can have as text, so the length alone is no
 /// bound. With this one a document takes at most about 330 MB: that many objects with one member each.
@@ -87,8 +88,8 @@ pub(crate) fn write_row(
 pub(crate) type SomeRows<'a> = BTreeMap<&'a str, BTreeMap<&'a str, &'a Value>>;
 
 /// The canonical text of the document that has these rows and no other: what [`write()`] gives for it, with the same bounds
-/// and without a copy of a row.
-pub(crate) fn write_rows(records: SomeRows<'_>) -> Result<String, Refused> {
+/// and without a copy of a row. With it comes how many values that document has.
+pub(crate) fn write_rows(records: SomeRows<'_>) -> Result<(String, usize), Refused> {
     let mut writer = Writer::up_to(MAX_BYTES);
     // The document itself is a value, and so is each record.
     writer.values = 1;
@@ -97,7 +98,7 @@ pub(crate) fn write_rows(records: SomeRows<'_>) -> Result<String, Refused> {
         writer.members(rows.into_iter().collect(), depth, Writer::value)
     };
     match writer.members(records.into_iter().collect(), 0, record) {
-        Ok(()) => Ok(writer.text),
+        Ok(()) => Ok((writer.text, writer.values)),
         Err(reason) => Err(Refused { reason, at: None }),
     }
 }

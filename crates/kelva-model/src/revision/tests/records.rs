@@ -97,8 +97,8 @@ fn no_document_is_read_for_a_record_or_a_page() {
     let all = page_of(&mut writer, None, 10);
     let head = writer.read(head_record);
     for does in [
-        "UPDATE model_section_document SET document = 'nothing'",
-        "DELETE FROM model_section_document",
+        "UPDATE model_section_part SET document = 'nothing'",
+        "DELETE FROM model_section_part",
     ] {
         by_hand(
             &folder,

@@ -150,7 +150,7 @@ fn never_do_two_checkpoints_run_at_once_and_each_asks_for_no_more_than_the_next(
     let (store, mut writer) = open(&folder);
     let (has_come, goes) = hold(&store);
     // As long as somebody reads, the log keeps its pages. So each change finds a thousand.
-    let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+    let reader = plain(&folder, &[NOTES]);
     let moment = reader.unchecked_transaction().unwrap();
     assert_eq!(notes_of(&moment).unwrap().len(), 0);
     fill_the_log(&mut writer);
@@ -263,7 +263,7 @@ fn a_checkpoint_that_another_process_keeps_out_is_tried_again_and_told_as_well()
     let folder = Folder::new();
     let (store, mut writer) = open(&folder);
     let (has_come, goes) = hold(&store);
-    let reader = open_to_read(&folder.file(), &[NOTES]).unwrap();
+    let reader = plain(&folder, &[NOTES]);
     let moment = reader.unchecked_transaction().unwrap();
     assert_eq!(notes_of(&moment).unwrap().len(), 0);
     fill_the_log(&mut writer);

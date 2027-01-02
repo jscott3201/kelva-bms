@@ -67,18 +67,21 @@ fn numbers() -> impl Strategy<Value = (f64, f64)> {
 fn kind() -> impl Strategy<Value = (&'static str, String)> {
     let number = (
         select(vec!["analog-input", "analog-output", "analog-value"]),
-        option::of((select(Unit::ALL.to_vec()), any::<bool>())),
+        option::of((
+            select(Unit::ALL.to_vec()),
+            select(vec!["unit", "stated_unit"]),
+            select(vec!["absolute", "difference"]),
+        )),
         numbers(),
     );
     let number = number.prop_map(|(object, unit, (lowest, highest))| {
         let unit = match unit {
-            Some((unit, true)) => format!("{:?}\nscale = \"absolute\"", unit.code()),
-            Some((unit, false)) => format!("{:?}\nscale = \"difference\"", unit.code()),
-            None => "\"none\"".to_owned(),
+            Some((unit, key, scale)) => format!("{key} = {:?}\nscale = {scale:?}", unit.code()),
+            None => "unit = \"none\"".to_owned(),
         };
         (
             object,
-            format!("kind = \"number\"\nunit = {unit}\nrange = [{lowest:?}, {highest:?}]\n"),
+            format!("kind = \"number\"\n{unit}\nrange = [{lowest:?}, {highest:?}]\n"),
         )
     });
     let states = (

@@ -9,7 +9,7 @@ use super::*;
 
 /// The generation that the store has for a service.
 fn stored(folder: &Folder, part: &str) -> Option<i64> {
-    let connection = open_to_read(&folder.file(), &[WRITER_SHAPE]).unwrap();
+    let connection = plain(folder, &[WRITER_SHAPE]);
     let generation = "SELECT generation FROM base_writer WHERE part = ?";
     let found = connection.query_row(generation, [part], |row| row.get(0));
     found.optional().unwrap()

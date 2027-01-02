@@ -3,10 +3,10 @@
 
     python3 scripts/nextest_report.py    check its cases (gate hygiene, in the self-test of repeat-tests.py)
 
-repeat-tests.py imports `results_of`. The report has one <testsuite> for each test binary and round, named
-`<binary>@stress-<round>` in a stress run, and one <testcase> for each test that ran in it. A test that failed has a
-<failure>, and one that only left a handle behind an <error>. A test that did not begin is not in it, and neither
-is an ignored one.
+repeat-tests.py and slow-tests.py import `results_of`. The report has one <testsuite> for each test binary and round,
+named `<binary>@stress-<round>` in a stress run, and one <testcase> for each test that ran in it. A test that failed
+has a <failure>, and one that only left a handle behind an <error>. A test that did not begin is not in it, and
+neither is an ignored one.
 
 A test may print anything, and nextest puts what a red one printed into the report. So whatever is not as nextest
 0.9.154 writes it is refused, each with a reason of its own (`Reason`): no result is better than a wrong one. That

@@ -1,4 +1,4 @@
-//! The two tables, their rows, and what holds a row against its digests.
+//! The table of the revisions, its rows, and what holds a row against its digests.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -10,27 +10,13 @@ use kelva_base::store::Shape;
 use rusqlite::{Error, OptionalExtension, Transaction, named_params};
 use serde_json::Value;
 
+use super::parts::Lists;
 use super::{
     Build, Digests, MAX_PINS, MAX_WORDS, NotPublished, Part, Publication, Revision, RevisionRecord,
     Unreadable,
 };
-use crate::canonical;
 use crate::document::SectionDocument;
 use crate::section::Section;
-
-/// Every document that a revision has, once.
-pub(super) const DOCUMENTS: Shape = Shape {
-    name: "model_section_document",
-    table: "\
-CREATE TABLE model_section_document (
-    digest BLOB NOT NULL CHECK (length(digest) = 32),
-    document TEXT NOT NULL
-) STRICT",
-    indexes: &[(
-        "model_section_document_by_digest",
-        "CREATE UNIQUE INDEX model_section_document_by_digest ON model_section_document (digest)",
-    )],
-};
 
 /// The most bytes in the list of the section digests. It has about half of them.
 const MAX_LIST: usize = 1024;
@@ -49,6 +35,7 @@ CREATE TABLE model_revision (
     pins TEXT NOT NULL,
     sections TEXT NOT NULL,
     digest BLOB NOT NULL CHECK (length(digest) = 32),
+    changed_parts BLOB NOT NULL CHECK (length(changed_parts) = 32),
     record_digest BLOB NOT NULL CHECK (length(record_digest) = 32)
 ) STRICT",
     indexes: &[],
@@ -65,6 +52,8 @@ pub(super) struct Row {
     pins: String,
     sections: String,
     digest: Digest,
+    /// That of the parts that the revision changed, which are in a table of their own.
+    changed_parts: Digest,
     record_digest: Digest,
 }
 
@@ -96,7 +85,7 @@ fn find_row(moment: &Transaction<'_>, number: i64) -> Result<Option<Row>, Unread
     let fits = "\
 SELECT max(octet_length(publisher), octet_length(summary), octet_length(node_version)) <= ?2
     AND octet_length(pins) <= ?3 AND octet_length(sections) <= ?4
-    AND max(octet_length(digest), octet_length(record_digest)) <= 32
+    AND max(octet_length(digest), octet_length(changed_parts), octet_length(record_digest)) <= 32
 FROM model_revision WHERE number = ?1";
     let bounds = (number, MAX_WORDS as i64, MAX_PINS as i64, MAX_LIST as i64);
     match moment
@@ -118,27 +107,12 @@ FROM model_revision WHERE number = ?1";
             pins: row.get("pins")?,
             sections: row.get("sections")?,
             digest: Digest::from_bytes(row.get("digest")?),
+            changed_parts: Digest::from_bytes(row.get("changed_parts")?),
             record_digest: Digest::from_bytes(row.get("record_digest")?),
         })
     });
     row.optional()
         .map_err(|error| unreadable(error, number, Part::Record))
-}
-
-/// Stores `document`, unless it is there already. `false` when something else is there under its digest.
-pub(super) fn keep(change: &Transaction<'_>, document: &SectionDocument) -> rusqlite::Result<bool> {
-    let digest = document.digest();
-    let row = (digest.as_bytes(), document.text());
-    // One of another length is not read.
-    let same = "\
-SELECT CASE WHEN octet_length(document) = octet_length(?2) THEN document = ?2 ELSE FALSE END
-FROM model_section_document WHERE digest = ?1";
-    let is_same = change.query_row(same, row, |row| row.get(0)).optional()?;
-    if is_same.is_none() {
-        let insert = "INSERT INTO model_section_document (digest, document) VALUES (?1, ?2)";
-        change.execute(insert, row)?;
-    }
-    Ok(is_same.unwrap_or(true))
 }
 
 impl Row {
@@ -147,6 +121,7 @@ impl Row {
         head: u64,
         publication: &Publication<'_>,
         sections: &[Digest; Section::ALL.len()],
+        changed_parts: Digest,
     ) -> Result<Self, NotPublished> {
         // Nobody gets to the last number by publishing, so somebody has written the head.
         let number = i64::try_from(head)
@@ -171,6 +146,7 @@ impl Row {
             pins,
             digest: Digest::of(sections.as_bytes()),
             sections,
+            changed_parts,
             record_digest: Digest::from_bytes([0; 32]),
         };
         row.record_digest = row.digest_of_record();
@@ -180,7 +156,7 @@ impl Row {
     pub(super) fn insert(&self, change: &Transaction<'_>) -> rusqlite::Result<()> {
         let insert = "\
 INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summary, :node_version, :pins,
-    :sections, :digest, :record_digest)";
+    :sections, :digest, :changed_parts, :record_digest)";
         let columns = named_params! {
             ":number": self.number,
             ":published_utc_us": self.published_utc_us,
@@ -190,6 +166,7 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
             ":pins": self.pins,
             ":sections": self.sections,
             ":digest": self.digest.as_bytes(),
+            ":changed_parts": self.changed_parts.as_bytes(),
             ":record_digest": self.record_digest.as_bytes(),
         };
         change.execute(insert, columns).map(drop)
@@ -198,7 +175,7 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
     /// The digest of every other column, in their order, as a JSON list.
     fn digest_of_record(&self) -> Digest {
         let mut columns = vec![Value::from(self.number), self.published_utc_us.into()];
-        let digest = self.digest.to_string();
+        let [digest, changed_parts] = [self.digest, self.changed_parts].map(|it| it.to_string());
         let texts = [
             self.publisher.reveal_personal(),
             &self.summary,
@@ -206,6 +183,7 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
             &self.pins,
             &self.sections,
             &digest,
+            &changed_parts,
         ];
         columns.extend(texts.map(|text| Value::from(text.as_str())));
         Digest::of(Value::Array(columns).to_string().as_bytes())
@@ -221,11 +199,12 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
             revision,
             digest: self.digest,
             sections,
+            changed_parts: self.changed_parts,
         });
         digests.ok_or_else(|| altered(self.number, Part::Record))
     }
 
-    /// What the row says, when it is as it was written. It reads no document.
+    /// What the row says, when it is as it was written. It reads no part.
     pub(super) fn record(self) -> Result<RevisionRecord, Unreadable> {
         let digests = self.digests()?;
         let published_at = time_from_micros(self.published_utc_us);
@@ -258,13 +237,20 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
             summary,
             checked_by,
         } = self.record()?;
-        let mut documents = Section::ALL.map(|section| Arc::new(SectionDocument::empty(section)));
-        for (section, document) in Section::ALL.into_iter().zip(&mut documents) {
+        let there = Section::ALL.map(|section| {
             let digest = digests.cite(section).section_digest;
             let mut there = these.iter().map(|it| &it.documents[section as usize]);
-            *document = match there.find(|it| it.digest() == digest) {
-                Some(there) => Arc::clone(there),
-                None => Arc::new(self::document(moment, &digests, section)?),
+            there.find(|it| it.digest() == digest).map(Arc::clone)
+        });
+        let not_there = Section::ALL.into_iter().zip(&there);
+        let not_there = not_there.filter_map(|(section, there)| there.is_none().then_some(section));
+        let lists = Lists::read(moment, &digests, not_there)?;
+        let mut documents = Section::ALL.map(|section| Arc::new(SectionDocument::empty(section)));
+        let all = Section::ALL.into_iter().zip(there);
+        for ((section, there), document) in all.zip(&mut documents) {
+            *document = match there {
+                Some(there) => there,
+                None => Arc::new(lists.document(moment, section)?),
             };
         }
         Ok(Revision {
@@ -276,40 +262,6 @@ INSERT INTO model_revision VALUES (:number, :published_utc_us, :publisher, :summ
             documents,
         })
     }
-}
-
-/// What the revision with these digests says in `section`, when it is as it was written. A text that is longer
-/// than any document is not the node's, and is not even read.
-pub(crate) fn document(
-    moment: &Transaction<'_>,
-    digests: &Digests,
-    section: Section,
-) -> Result<SectionDocument, Unreadable> {
-    let digest = digests.cite(section).section_digest;
-    let sql = "\
-SELECT document FROM model_section_document WHERE digest = ?1 AND octet_length(document) <= ?2";
-    let row = (digest.as_bytes(), canonical::MAX_BYTES as i64);
-    let found = moment.query_row(sql, row, |row| row.get(0)).optional();
-    let (number, part) = (digests.revision as i64, Part::Section(section));
-    let found = found.map_err(|error| unreadable(error, number, part))?;
-    let found = found.map(|text| SectionDocument::with(section, text));
-    let found = found.filter(|found| found.digest() == digest);
-    found.ok_or_else(|| altered(number, part))
-}
-
-/// Whether the document of `section` is still there. It does not read what the document says.
-pub(super) fn expect(
-    change: &Transaction<'_>,
-    digests: &Digests,
-    section: Section,
-) -> Result<(), Unreadable> {
-    let digest = digests.cite(section).section_digest;
-    let sql = "SELECT EXISTS (SELECT 1 FROM model_section_document WHERE digest = ?)";
-    let is_there = change.query_row(sql, [digest.as_bytes()], |row| row.get(0))?;
-    if is_there {
-        return Ok(());
-    }
-    Err(altered(digests.revision as i64, Part::Section(section)))
 }
 
 /// The list of the section digests, of which the digest of the revision is made: the canonical text of an object
@@ -332,7 +284,7 @@ fn listed(list: &str) -> Option<[Digest; Section::ALL.len()]> {
     (list.len() == digests.len()).then_some(digests)
 }
 
-fn altered(number: i64, part: Part) -> Unreadable {
+pub(super) fn altered(number: i64, part: Part) -> Unreadable {
     Unreadable::Altered {
         revision: u64::try_from(number).unwrap_or(0),
         part,
@@ -341,7 +293,7 @@ fn altered(number: i64, part: Part) -> Unreadable {
 
 /// Why this part of the revision could not be read. A value of a kind that the node does not write there is one
 /// that somebody has altered.
-fn unreadable(error: Error, number: i64, part: Part) -> Unreadable {
+pub(super) fn unreadable(error: Error, number: i64, part: Part) -> Unreadable {
     match error {
         Error::InvalidColumnType(..)
         | Error::FromSqlConversionFailure(..)

@@ -26,6 +26,8 @@ The node refuses a command unless all of this holds:
   no sign-in yet, so nobody checks the name.
 - **The device can take it.** It answers, and the object takes commands. For a number the device also has to give the one
   code that the node has for the point's unit. So a command in percent is refused when the device gives relative humidity.
+  A unit that a person [stated](/configure/write-the-configuration-file/#state-a-unit-that-the-device-does-not-say) is not
+  enough.
 - **No other system holds the priority.** See [Values of other systems](#values-of-other-systems).
 - **The earlier command on the point is settled.** While nobody knows whether it can still land, the node takes no new one.
 - **There are not too many commands.** The node takes 30 in a minute from all programs together. You can set 1 to 600.
