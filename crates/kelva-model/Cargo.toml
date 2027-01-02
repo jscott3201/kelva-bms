@@ -20,7 +20,7 @@ sha2 = "0.10.9"
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-kelva-base = { path = "../kelva-base", features = ["journal-schemas", "simulated-clock"] }
+kelva-base = { path = "../kelva-base", features = ["fault-injection", "journal-schemas", "simulated-clock"] }
 # An operator's claim, which no change of the site configuration may end, and the device that it is on.
 kelva-drivers = { path = "../kelva-drivers" }
 kelva-points = { path = "../kelva-points" }

@@ -41,11 +41,11 @@ use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, OnceLock};
-use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kelva_base::clock::{Clock, MonotonicTime};
 use kelva_base::journal::{Body, Stamp, Stamps};
+use kelva_base::supervision::Thread;
 use kelva_runtime::journal::ScanOverran;
 use kelva_runtime::scan::Overran;
 use tracing::{error, info};
@@ -173,7 +173,9 @@ pub(super) struct Entries {
     /// The parts of which the log says that nobody stores their changes. Nobody will again, so it says that once.
     without_keeper: Vec<Part>,
     stop: Arc<Stop>,
-    keeper: JoinHandle<Option<Keeper>>,
+    thread: Thread,
+    /// Has what the thread gives back as its last step. One that died, or never had a journal, gives nothing.
+    keeper: Receiver<Keeper>,
 }
 
 impl Entries {
@@ -192,16 +194,19 @@ impl Entries {
         let called = Arc::clone(&stop);
         let failed = Arc::<AtomicU64>::default();
         let counts = Arc::clone(&failed);
+        let (give_back, keeper) = channel();
         let keeps = move || {
+            let Ok(journal) = journal.recv() else {
+                return;
+            };
             let mut keeper = Keeper {
-                journal: journal.recv().ok()?,
+                journal,
                 missing: Missing::default(),
                 failed: counts,
             };
             keeper.run(&waiting, &called);
-            Some(keeper)
+            let _ = give_back.send(keeper);
         };
-        let name = "kelva-entries".to_owned();
         Ok(Self {
             hand_over,
             stamps: None,
@@ -210,7 +215,8 @@ impl Entries {
             failed,
             without_keeper: Vec::new(),
             stop,
-            keeper: thread::Builder::new().name(name).spawn(keeps)?,
+            thread: Thread::spawn("kelva-entries", keeps)?,
+            keeper,
         })
     }
 
@@ -292,7 +298,9 @@ impl Entries {
         self.call_the_stop();
         // The thread hears that nothing more comes.
         drop((self.hand_over, self.queue));
-        let Ok(Some(keeper)) = self.keeper.join() else {
+        // When it died, it has given nothing back.
+        let _ = self.thread.join();
+        let Ok(keeper) = self.keeper.recv() else {
             return Err("the thread that had the journal died of a panic".to_owned());
         };
         let missing = keeper.missing.sum() + self.no_room.sum();
