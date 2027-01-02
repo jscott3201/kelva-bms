@@ -41,6 +41,8 @@
 //! [name](Heartbeat::of), also when that is started again. The gate refuses the feature anywhere else, and in the build of
 //! each binary that a site runs.
 //!
+//! The module `dying` is there with it too. It lets a thread die of something that panics again when it is dropped.
+//!
 //! # The figures of a service
 //!
 //! How often it may be started again, its waits and its stall limit are [settings](crate::settings). Until somebody can set
