@@ -15,7 +15,8 @@
 #                                   place with unsafe code, the files that may have the raw value of a
 #                                   secret or a personal value, the place of the files that only tests use,
 #                                   the list of the design notes, the guide's list of the settings, what the part
-#                                   `repeat` says and that nothing of it stays; needs no toolchain and no network
+#                                   `repeat` says and that nothing of it stays, which tests are named as slow
+#                                   and when that is red; needs no toolchain and no network
 #   bash .agents/gate.sh rust       the lint and test parts together
 #   bash .agents/gate.sh lint       the engine pin against the library's, the bench kept out of the
 #                                   node, the crate graph, fmt, clippy, each crate checked alone,
@@ -26,7 +27,8 @@
 #                                   built with warnings denied, and without the clocks that a test
 #                                   steps and the faults that it puts into a part. All of it is about
 #                                   the target it runs on, so the ARM64 run has it too.
-#   bash .agents/gate.sh test       nextest, doctests (full test builds)
+#   bash .agents/gate.sh test       nextest, doctests (full test builds), then the name of each test that
+#                                   took longer than a test may (docs/testing.md, "How long a test may take")
 #   bash .agents/gate.sh web        typecheck, lint and format check, build and tests of the web
 #                                   workspace, and the user guide's check and build (a broken
 #                                   internal link fails it); then each one's npm licences. It names
@@ -90,6 +92,7 @@ hygiene() {
   python3 scripts/check-npm-licences.py --self-test
   python3 scripts/coverage-table.py --self-test
   python3 scripts/repeat-tests.py --self-test
+  python3 scripts/slow-tests.py --self-test
   python3 scripts/check-test-modules.py
   python3 scripts/check-journal-kinds.py
   python3 scripts/check-design-index.py
@@ -171,9 +174,20 @@ release_build() {
     python3 scripts/check-shipped-build.py "$2"
 }
 
+# nextest ends with 0 when every test was green and with 100 when one was red. Then there is a report, and the time of
+# each test is judged from it. With any other status nextest has said why it has no result, and nobody asks for a
+# report. `||` switches `set -e` off for the command in front of it, so each status is kept, and the part ends with the
+# first that is red.
 rust_test() {
-  cargo nextest run --workspace --locked --profile ci --no-tests=fail
-  cargo test --workspace --doc --locked
+  local report=target/nextest/ci/junit.xml ran=0 docs=0 late=0
+  # Never the report of an earlier run.
+  rm -f "$report"
+  cargo nextest run --workspace --locked --profile ci --no-tests=fail || ran=$?
+  [ "$ran" -ne 0 ] || cargo test --workspace --doc --locked || docs=$?
+  case $ran in 0 | 100) python3 scripts/slow-tests.py "$report" || late=$? ;; esac
+  [ "$ran" -eq 0 ] || return "$ran"
+  [ "$docs" -eq 0 ] || return "$docs"
+  return "$late"
 }
 
 coverage() {
