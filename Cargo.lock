@@ -872,6 +872,7 @@ name = "kelva-bench-fault-case"
 version = "0.2.0"
 dependencies = [
  "kelva-base",
+ "kelva-bench-plant",
  "open-control-library",
  "proptest",
  "serde",
