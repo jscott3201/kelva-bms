@@ -47,9 +47,6 @@ pub async fn start(options: DeviceOptions) -> (SimulatedDevice, Client<LoopbackT
     (device, client)
 }
 
-/// How many ports a client on UDP tries before it gives up.
-pub const PORTS_TRIED: u8 = 5;
-
 /// A client on UDP at 127.0.0.1 and a free port of it, beside the device at `device_mac`.
 pub async fn udp_client(device_mac: Vec<u8>, timeout: Duration) -> Client<BipTransport> {
     udp_client_at(device_mac, timeout, free_port).await.unwrap()
@@ -62,7 +59,8 @@ pub async fn udp_client(device_mac: Vec<u8>, timeout: Duration) -> Client<BipTra
 ///
 /// # Errors
 ///
-/// The start failed for another reason, or each of [`PORTS_TRIED`] ports was taken.
+/// The start failed for another reason, or every port it tried was taken, which were
+/// [`SimulatedDevice::FREE_PORT_TRIES`] in all.
 pub async fn udp_client_at(
     device_mac: Vec<u8>,
     timeout: Duration,
@@ -77,7 +75,8 @@ pub async fn udp_client_at(
         tried += 1;
         match BACnetClient::start(client_config(timeout), transport).await {
             Err(Error::Transport(os))
-                if os.kind() == ErrorKind::AddrInUse && tried < PORTS_TRIED => {}
+                if os.kind() == ErrorKind::AddrInUse
+                    && tried < SimulatedDevice::FREE_PORT_TRIES => {}
             started => {
                 let bacnet = started?;
                 return Ok(Client { bacnet, device_mac });

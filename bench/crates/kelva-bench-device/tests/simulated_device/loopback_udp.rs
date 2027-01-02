@@ -11,7 +11,7 @@ use kelva_bench_device::{ACTIVE, DeviceOptions, INACTIVE, Point, SimulatedDevice
 use tokio::time::timeout;
 
 use crate::support::{
-    Client, PORTS_TRIED, REQUEST_TIMEOUT, free_port, udp_client, udp_client_at, went_unanswered,
+    Client, REQUEST_TIMEOUT, free_port, udp_client, udp_client_at, went_unanswered,
 };
 
 /// How long a request waits for an answer that must not come. Over loopback the device answers
@@ -112,7 +112,23 @@ async fn a_client_whose_every_port_is_taken_gives_up_after_five() {
     let refused = refused.err().unwrap();
     let is_taken = matches!(&refused, Error::Transport(os) if os.kind() == ErrorKind::AddrInUse);
     assert!(is_taken, "{refused}");
-    assert_eq!(probes, PORTS_TRIED);
+    assert_eq!(probes, SimulatedDevice::FREE_PORT_TRIES);
+}
+
+#[tokio::test]
+async fn a_client_whose_start_fails_for_another_reason_is_tried_once() {
+    let mut probes = 0;
+    // The stack binds one address only at a port that it is given, so it refuses port 0.
+    let probe = || {
+        probes += 1;
+        0
+    };
+    let refused = udp_client_at(Vec::new(), REQUEST_TIMEOUT, probe).await;
+    let refused = refused.err().unwrap();
+    let is_refused =
+        matches!(&refused, Error::Transport(os) if os.kind() == ErrorKind::InvalidInput);
+    assert!(is_refused, "{refused}");
+    assert_eq!(probes, 1);
 }
 
 #[tokio::test]
@@ -171,7 +187,7 @@ fn read_of_the_object_name() -> Vec<u8> {
 /// A request to the device's port on another address of this machine gets no answer, as the issue
 /// asks. This guards that outcome, not the bind: it would hold with the device on the wildcard
 /// address too, on every OS, because the stack drops a unicast that was not sent to the device's
-/// own address and the device's link takes frames from a loopback source only. The guard of the
+/// own address. The guard of the
 /// bind itself is `the_device_binds_127_0_0_1_itself_and_leaves_the_port_on_another_address`, on
 /// Linux. The request goes to this machine itself and never leaves it.
 #[tokio::test]
@@ -182,9 +198,7 @@ async fn a_request_to_another_address_of_this_machine_gets_no_answer() {
     };
     let device = start().await;
     let port = device.udp_address().unwrap().port();
-    // On the wildcard address, so that the request to `other` comes from an address that is not a
-    // loopback one.
-    let asker = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+    let asker = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .unwrap();
     let request = read_of_the_object_name();

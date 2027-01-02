@@ -447,8 +447,7 @@ async fn a_request_to_another_address_of_this_machine_gets_no_answer() {
     let mut request = vec![0x81, 0x0A, 0, 17, 1, 4, 0, 5, 1, 12, 0x0C];
     request.extend(((8 << 22) | place.instance).to_be_bytes());
     request.extend([0x19, 77]);
-    // On the wildcard address, so that the request to `other` comes from an address that is not a loopback one.
-    let socket = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await;
+    let socket = tokio::net::UdpSocket::bind((LOCALHOST, 0)).await;
     let socket = socket.unwrap();
     for (address, within, answers) in [
         (LOCALHOST, LONG, true),
