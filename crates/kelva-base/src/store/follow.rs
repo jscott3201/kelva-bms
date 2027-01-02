@@ -22,10 +22,17 @@
 //! # As they are stored
 //!
 //! Values are compared as SQLite has them and never as what they mean. So a word of no list, a text that is not UTF-8 or a
-//! value of another type is a difference like any other, and the row is put right. There are two exceptions, and both need a
-//! file that somebody has written to past the rules of the table. A row without a text as its id is
-//! [refused](NotFollowed::NoId). And SQLite writes to no row that keeps a value of a type that its column does not take. So
-//! such a value can be put right, and its row can be deleted, but while it is there the row cannot be retired.
+//! value of another type is a difference like any other, and the row is put right. A row without a text as its id is
+//! [refused](NotFollowed::NoId).
+//!
+//! One flipped bit in the file is enough to make a text a blob. SQLite checks the types of the whole row whenever it writes to
+//! one, also in the columns that the statement does not name. A wanted row is put right all the same, because its statement
+//! writes each of the [columns](Table::columns), and one that is to be [deleted](Gone::Deleted) is deleted. But one that is to
+//! be [retired](Gone::Retired) is [refused](NotFollowed::NotRetired): nothing here mends or deletes such a row by itself.
+//!
+//! Two kinds of that damage cannot be put right here at all, so a wanted row is refused too, with an error of the store. In a
+//! column that is not named here, its statement leaves the value there. And in a column with an index, SQLite does not find the
+//! entry of the row in the index, and refuses to put the row right or to delete it, as a damaged table.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -33,7 +40,7 @@ use std::error::Error;
 use std::fmt;
 
 use rusqlite::types::{Value, ValueRef};
-use rusqlite::{Transaction, params_from_iter};
+use rusqlite::{Transaction, ffi, params_from_iter};
 
 use super::{Shape, StoreError, Writer, bounded};
 
@@ -369,8 +376,8 @@ impl Difference<'_> {
     ///
     /// # Errors
     ///
-    /// [`NotFollowed::CameBetween`] and [`NotFollowed::Store`]. Some of the rows can be written by then, so give the error
-    /// back from the closure of the [change](Writer::change), which stores nothing then.
+    /// [`NotFollowed::CameBetween`], [`NotFollowed::NotRetired`] and [`NotFollowed::Store`]. Some of the rows can be written by
+    /// then, so give the error back from the closure of the [change](Writer::change), which stores nothing then.
     pub fn apply(&self, change: &Transaction<'_>, revision: u64) -> Result<(), NotFollowed> {
         let table = self.table;
         let why = |error| table.shape.why(change, error);
@@ -396,7 +403,21 @@ impl Difference<'_> {
                 let again = (what == What::Added).then_some(id);
                 let values = writes.iter().map(ValueRef::from);
                 let values = values.chain([id]).chain(word).chain(again);
-                let touched = statement.execute(params_from_iter(values)).map_err(why)?;
+                let touched = statement.execute(params_from_iter(values));
+                let touched = touched.map_err(|error| {
+                    // For any other statement it can be a wanted value that has the wrong type.
+                    let is_of_type =
+                        error.sqlite_extended_error_code() == Some(ffi::SQLITE_CONSTRAINT_DATATYPE);
+                    match why(error) {
+                        StoreError::Sqlite(_) if is_retired && is_of_type => {
+                            NotFollowed::NotRetired {
+                                table: table.shape.name,
+                                id: bounded(&String::from_utf8_lossy(&row.id)),
+                            }
+                        }
+                        error => error.into(),
+                    }
+                })?;
                 if touched != 1 {
                     return Err(NotFollowed::CameBetween);
                 }
@@ -454,8 +475,17 @@ pub enum NotFollowed {
     /// These wanted ids, in their order, have a row that is [not to be changed here](Table::only). Nothing takes such a row
     /// over, and nothing puts it right.
     Taken(Vec<String>),
-    /// The table with this name has a row without a text as its id, so somebody has altered the file.
+    /// The table with this name has a row without a text as its id, so the file is damaged or somebody has altered it.
     NoId(&'static str),
+    /// A row that is not wanted any more keeps a value of a type that its column does not take, and SQLite does not write to
+    /// it. One flipped bit in the file is enough for that. Nothing of the change may be stored, and the row stays as it is.
+    /// This does not say whether the row could be put right if it were wanted.
+    NotRetired {
+        /// The name of the table.
+        table: &'static str,
+        /// The id of the row. It comes from the file, so it is on one line and cut after 256 bytes.
+        id: String,
+    },
     /// The store did not do it.
     Store(StoreError),
 }
@@ -475,6 +505,10 @@ impl fmt::Display for NotFollowed {
                 write!(f, "{count} ids belong to other rows, the first is {first}")
             }
             Self::NoId(table) => write!(f, "a row of the table {table} has no id"),
+            Self::NotRetired { table, id } => write!(
+                f,
+                "a row of the table {table} has a value of the wrong type and cannot be retired: {id}"
+            ),
             Self::Store(error) => error.fmt(f),
         }
     }

@@ -170,26 +170,69 @@ fn a_value_that_the_table_does_not_take_is_refused_without_saying_it() {
     }
 }
 
-/// SQLite looks at every value of a row that it writes, also at those that stay. So the row of a damaged file that is not
-/// wanted any more is not retired while it has a value of another type. It is put right when it is wanted, and deleted.
+/// What one flipped bit in the file does to a row: its name has the same bytes and is no text any more.
+const FLIPPED: &str = "UPDATE {t} SET name = CAST(name AS BLOB) WHERE id <> 'a'";
+
+/// SQLite looks at every value of a row that it writes to, also at those that stay.
 #[test]
-fn a_row_with_a_value_of_another_type_is_not_retired_and_the_error_says_so() {
+fn a_row_with_a_text_made_a_blob_is_put_right_or_deleted_and_not_retired() {
+    // The id comes from the file too, so it can be any text.
+    let long = format!("b\n{}", "é".repeat(200));
+    let cut = format!("b\u{FFFD}{}", "é".repeat(127));
+    for (id, told) in [("b", "b"), (&long, &cut)] {
+        for table in [PUMPS, ALL_OURS, ZONES, DELETING] {
+            let (folder, _store, mut writer) = made();
+            let both = [row("a", "One", "on"), row(id, "Two", "on")];
+            follow(&mut writer, table, &both, 1).unwrap();
+            let right = stored(&folder, table);
+            tamper(&folder, table, FLIPPED);
+            let damaged = stored(&folder, table);
+            assert_ne!(damaged, right);
+            let followed = follow(&mut writer, table, &[], 2);
+            if table.gone == Gone::Deleted {
+                assert_eq!(followed, Ok([2, 0, 0, 0]));
+                assert_eq!(stored(&folder, table), BTreeMap::new());
+                continue;
+            }
+            let refused = NotFollowed::NotRetired {
+                table: "made_pump",
+                id: told.to_owned(),
+            };
+            let says = "a row of the table made_pump has a value of the wrong type and cannot be retired: ";
+            assert_eq!(refused.to_string(), format!("{says}{told}"));
+            assert_eq!(followed, Err(ChangeError::NotStored(refused)));
+            // Also the other row, which was retired before it, is as it was.
+            assert_eq!(stored(&folder, table), damaged);
+            assert_eq!(follow(&mut writer, table, &both, 3), Ok([0, 1, 0, 0]));
+            assert_eq!(stored(&folder, table), right);
+            assert_eq!(follow(&mut writer, table, &[], 4), Ok([2, 0, 0, 0]));
+        }
+    }
+}
+
+/// Not a number that breaks another rule, not a wanted value of the wrong type, and not a table that somebody has altered.
+#[test]
+fn no_other_error_is_taken_for_a_row_that_cannot_be_retired() {
     let (folder, _store, mut writer) = made();
     let both = [row("a", "One", "on"), row("b", "Two", "on")];
-    for table in BOTH {
-        follow(&mut writer, table, &both, 1).unwrap();
-        tamper(&folder, table, "UPDATE {t} SET name = x'00' WHERE id = 'b'");
+    follow(&mut writer, PUMPS, &both, 1).unwrap();
+    let mut wrong = both.clone();
+    wrong[1].1[0] = Value::Blob(vec![0]);
+    for (wanted, revision, rule) in [(&both[..1], 0, "CHECK"), (&wrong, 2, "BLOB")] {
+        let refused = follow(&mut writer, PUMPS, wanted, revision);
+        assert!(
+            matches!(&refused, Err(ChangeError::NotStored(NotFollowed::Store(StoreError::Sqlite(why)))) if why.contains(rule)),
+            "{refused:?}"
+        );
     }
-    let before = stored(&folder, PUMPS);
+    tamper(&folder, PUMPS, FLIPPED);
+    drop(other(
+        &folder,
+        "ALTER TABLE made_pump RENAME COLUMN mark TO note",
+    ));
+    let altered = NotFollowed::Store(StoreError::OtherShape("made_pump"));
     let refused = follow(&mut writer, PUMPS, &both[..1], 2);
-    assert!(
-        matches!(&refused, Err(ChangeError::NotStored(NotFollowed::Store(StoreError::Sqlite(why)))) if why.contains("made_pump.name")),
-        "{refused:?}"
-    );
-    assert_eq!(stored(&folder, PUMPS), before);
-    assert_eq!(follow(&mut writer, PUMPS, &both, 2), Ok([0, 1, 0, 0]));
-    assert_eq!(follow(&mut writer, PUMPS, &both[..1], 3), Ok([1, 0, 0, 0]));
-    assert_eq!(follow(&mut writer, ZONES, &both[..1], 2), Ok([1, 0, 0, 0]));
+    assert_eq!(refused, Err(ChangeError::NotStored(altered)));
 }
 
 /// A number of a revision that no column holds. It is not for the table to find out.
